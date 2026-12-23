@@ -1,0 +1,17 @@
+[package]
+name = "octopus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Swiss Army knife for AI and ML in Rust"
+
+[features]
+default = ["metrics", "stats"]
+metrics = ["dep:octopus-metrics"]
+stats = ["dep:octopus-stats"]
+
+[dependencies]
+octopus-core = { path = "../octopus-core" }
+octopus-metrics = { path = "../octopus-metrics", optional = true }
+octopus-stats = { path = "../octopus-stats", optional = true }

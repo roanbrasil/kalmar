@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Octopus logo">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f97316"/>
+      <stop offset="100%" stop-color="#fb7185"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="48" fill="url(#bg)"/>
+  <!-- Tentacles (8 modular crates) -->
+  <g fill="none" stroke="url(#accent)" stroke-width="14" stroke-linecap="round">
+    <path d="M90 144 C70 165, 52 175, 44 198"/>
+    <path d="M102 150 C88 178, 72 195, 72 216"/>
+    <path d="M116 154 C112 184, 104 202, 106 222"/>
+    <path d="M128 156 C128 184, 128 202, 128 224"/>
+    <path d="M140 154 C144 184, 152 202, 150 222"/>
+    <path d="M154 150 C168 178, 184 195, 184 216"/>
+    <path d="M166 144 C186 165, 204 175, 212 198"/>
+  </g>
+  <!-- Head -->
+  <circle cx="128" cy="108" r="52" fill="url(#accent)"/>
+  <!-- Eyes -->
+  <circle cx="109" cy="112" r="9" fill="#0f172a"/>
+  <circle cx="147" cy="112" r="9" fill="#0f172a"/>
+  <circle cx="112" cy="109" r="3" fill="#f8fafc"/>
+  <circle cx="150" cy="109" r="3" fill="#f8fafc"/>
+</svg>
