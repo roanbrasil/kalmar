@@ -7,11 +7,13 @@ repository.workspace = true
 description = "Swiss Army knife for AI and ML in Rust"
 
 [features]
-default = ["metrics", "stats"]
+default = ["metrics", "stats", "pipeline"]
 metrics = ["dep:octopus-metrics"]
 stats = ["dep:octopus-stats"]
+pipeline = ["dep:octopus-pipeline"]
 
 [dependencies]
 octopus-core = { path = "../octopus-core" }
 octopus-metrics = { path = "../octopus-metrics", optional = true }
 octopus-stats = { path = "../octopus-stats", optional = true }
+octopus-pipeline = { path = "../octopus-pipeline", optional = true }

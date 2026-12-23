@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "octopus-core",
  "octopus-metrics",
+ "octopus-pipeline",
  "octopus-stats",
 ]
 
@@ -17,6 +18,13 @@ version = "0.1.0"
 
 [[package]]
 name = "octopus-metrics"
+version = "0.1.0"
+dependencies = [
+ "octopus-core",
+]
+
+[[package]]
+name = "octopus-pipeline"
 version = "0.1.0"
 dependencies = [
  "octopus-core",

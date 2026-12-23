@@ -7,3 +7,6 @@ pub use octopus_metrics as metrics;
 
 #[cfg(feature = "stats")]
 pub use octopus_stats as stats;
+
+#[cfg(feature = "pipeline")]
+pub use octopus_pipeline as pipeline;
