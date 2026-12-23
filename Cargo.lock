@@ -10,6 +10,7 @@ dependencies = [
  "octopus-metrics",
  "octopus-pipeline",
  "octopus-stats",
+ "octopus-viz",
 ]
 
 [[package]]
@@ -32,6 +33,13 @@ dependencies = [
 
 [[package]]
 name = "octopus-stats"
+version = "0.1.0"
+dependencies = [
+ "octopus-core",
+]
+
+[[package]]
+name = "octopus-viz"
 version = "0.1.0"
 dependencies = [
  "octopus-core",

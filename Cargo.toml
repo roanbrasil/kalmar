@@ -5,6 +5,7 @@ members = [
     "crates/octopus-metrics",
     "crates/octopus-stats",
     "crates/octopus-pipeline",
+    "crates/octopus-viz",
     "crates/octopus",
 ]
 

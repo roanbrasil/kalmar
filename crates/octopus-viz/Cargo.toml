@@ -1,0 +1,10 @@
+[package]
+name = "octopus-viz"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Declarative Vega-Lite JSON chart specs for Octopus, HTML, and AIDE Studio"
+
+[dependencies]
+octopus-core = { path = "../octopus-core" }

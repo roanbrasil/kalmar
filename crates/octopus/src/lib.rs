@@ -10,3 +10,6 @@ pub use octopus_stats as stats;
 
 #[cfg(feature = "pipeline")]
 pub use octopus_pipeline as pipeline;
+
+#[cfg(feature = "viz")]
+pub use octopus_viz as viz;
