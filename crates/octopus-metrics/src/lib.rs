@@ -79,6 +79,78 @@ pub fn f1_score(y_true: &[bool], y_pred: &[bool]) -> Result<f64> {
     })
 }
 
+/// Binary cross-entropy / log-loss with probability clipping.
+pub fn log_loss(y_true: &[bool], y_prob: &[f64]) -> Result<f64> {
+    check_same_non_empty(y_true, y_prob)?;
+    let eps = 1e-15;
+    let total: f64 = y_true
+        .iter()
+        .zip(y_prob.iter())
+        .map(|(&t, &p)| {
+            let p = p.clamp(eps, 1.0 - eps);
+            if t {
+                -p.ln()
+            } else {
+                -(1.0 - p).ln()
+            }
+        })
+        .sum();
+    Ok(total / y_true.len() as f64)
+}
+
+/// Brier score for binary probability calibration (lower is better).
+pub fn brier_score(y_true: &[bool], y_prob: &[f64]) -> Result<f64> {
+    check_same_non_empty(y_true, y_prob)?;
+    let total: f64 = y_true
+        .iter()
+        .zip(y_prob.iter())
+        .map(|(&t, &p)| {
+            let y = if t { 1.0 } else { 0.0 };
+            (p - y).powi(2)
+        })
+        .sum();
+    Ok(total / y_true.len() as f64)
+}
+
+/// Binary ROC-AUC computed via rank-based Mann-Whitney U statistic.
+pub fn roc_auc(y_true: &[bool], y_score: &[f64]) -> Result<f64> {
+    check_same_non_empty(y_true, y_score)?;
+    let mut pairs: Vec<(f64, bool)> = y_score
+        .iter()
+        .copied()
+        .zip(y_true.iter().copied())
+        .collect();
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    let n_pos = y_true.iter().filter(|&&t| t).count();
+    let n_neg = y_true.len() - n_pos;
+    if n_pos == 0 || n_neg == 0 {
+        return Err(OctopusError::InvalidParameter {
+            name: "y_true",
+            reason: "must contain at least one positive and one negative sample".into(),
+        });
+    }
+
+    let mut pos_rank_sum = 0.0;
+    let mut i = 0;
+    while i < pairs.len() {
+        let mut j = i + 1;
+        while j < pairs.len() && (pairs[j].0 - pairs[i].0).abs() == 0.0 {
+            j += 1;
+        }
+        let avg_rank = (i + 1 + j) as f64 / 2.0;
+        for &(_, is_pos) in &pairs[i..j] {
+            if is_pos {
+                pos_rank_sum += avg_rank;
+            }
+        }
+        i = j;
+    }
+
+    let u = pos_rank_sum - (n_pos * (n_pos + 1)) as f64 / 2.0;
+    Ok(u / (n_pos * n_neg) as f64)
+}
+
 /// Mean Squared Error (MSE).
 pub fn mse(y_true: &[f64], y_pred: &[f64]) -> Result<f64> {
     check_same_non_empty(y_true, y_pred)?;
@@ -140,6 +212,31 @@ pub fn mrr(ranked_relevances: &[&[bool]]) -> Result<f64> {
     Ok(total / ranked_relevances.len() as f64)
 }
 
+/// Normalized Discounted Cumulative Gain at cutoff `k` (`NDCG@k`).
+pub fn ndcg_at_k(relevances: &[f64], k: usize) -> Result<f64> {
+    if relevances.is_empty() {
+        return Err(OctopusError::EmptyInput("relevances"));
+    }
+    if k == 0 {
+        return Err(OctopusError::InvalidParameter {
+            name: "k",
+            reason: "must be >= 1".into(),
+        });
+    }
+    let dcg = |vals: &[f64]| -> f64 {
+        vals.iter()
+            .take(k)
+            .enumerate()
+            .map(|(i, &rel)| (2.0_f64.powf(rel) - 1.0) / (i as f64 + 2.0).log2())
+            .sum()
+    };
+    let actual = dcg(relevances);
+    let mut ideal_vals = relevances.to_vec();
+    ideal_vals.sort_by(|a, b| b.total_cmp(a));
+    let ideal = dcg(&ideal_vals);
+    Ok(if ideal == 0.0 { 0.0 } else { actual / ideal })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,6 +252,15 @@ mod tests {
     }
 
     #[test]
+    fn probabilistic_metrics() {
+        let yt = [true, false, true, false];
+        let ys = [0.9, 0.1, 0.8, 0.2];
+        assert!((roc_auc(&yt, &ys).unwrap() - 1.0).abs() < 1e-12);
+        assert!(brier_score(&yt, &ys).unwrap() < 0.05);
+        assert!(log_loss(&yt, &ys).unwrap() < 0.25);
+    }
+
+    #[test]
     fn regression_basics() {
         let yt = [1.0, 2.0, 3.0];
         let yp = [1.0, 2.0, 3.0];
@@ -165,10 +271,10 @@ mod tests {
     }
 
     #[test]
-    fn mrr_basics() {
+    fn ranking_metrics() {
         let q1 = [false, true, false];
         let q2 = [true, false, false];
-        let score = mrr(&[&q1, &q2]).unwrap();
-        assert!((score - 0.75).abs() < 1e-12);
+        assert!((mrr(&[&q1, &q2]).unwrap() - 0.75).abs() < 1e-12);
+        assert!((ndcg_at_k(&[3.0, 2.0, 1.0], 3).unwrap() - 1.0).abs() < 1e-12);
     }
 }
