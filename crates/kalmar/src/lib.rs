@@ -41,6 +41,9 @@ pub use kalmar_text as text;
 #[cfg(feature = "ts")]
 pub use kalmar_ts as ts;
 
+#[cfg(feature = "notebook")]
+pub use kalmar_notebook as notebook;
+
 /// Compiles and runs the examples of the README files.
 #[cfg(all(doctest, feature = "default"))]
 mod readme {

@@ -17,7 +17,7 @@ All crates in this repository share one version number.
 
 - `kalmar-tensor` trains neural networks: `Params`, `Mlp`, `Optimizer::apply`, broadcasting, and matrix products in the tape. Results match PyTorch.
 - `kalmar` includes every other Kalmar crate. Before, `ml`, `tensor`, `opt`, `xai` and `track` were missing.
-- New crates `kalmar-io` (CSV), `kalmar-text` (tokens, text chunks, BM25 search) and `kalmar-ts` (time series smoothing, forecasts and anomalies).
+- New crates `kalmar-io` (CSV), `kalmar-text` (tokens, text chunks, BM25 search), `kalmar-ts` (time series smoothing, forecasts and anomalies) and `kalmar-notebook` (reads Markdown notebooks).
 - `kalmar_core::linalg`: matrix products and other kernels that use SIMD instructions.
 - `benchmarks/compare.py` compares results and speed with scikit-learn and PyTorch.
 

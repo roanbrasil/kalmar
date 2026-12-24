@@ -20,6 +20,7 @@ default = [
     "io",
     "text",
     "ts",
+    "notebook",
 ]
 metrics = ["dep:kalmar-metrics"]
 stats = ["dep:kalmar-stats"]
@@ -33,6 +34,7 @@ track = ["dep:kalmar-track"]
 io = ["dep:kalmar-io"]
 text = ["dep:kalmar-text"]
 ts = ["dep:kalmar-ts"]
+notebook = ["dep:kalmar-notebook"]
 
 [dependencies]
 kalmar-core = { version = "0.2.0", path = "../kalmar-core" }
@@ -48,3 +50,4 @@ kalmar-track = { version = "0.2.0", path = "../kalmar-track", optional = true }
 kalmar-io = { version = "0.2.0", path = "../kalmar-io", optional = true }
 kalmar-text = { version = "0.2.0", path = "../kalmar-text", optional = true }
 kalmar-ts = { version = "0.2.0", path = "../kalmar-ts", optional = true }
+kalmar-notebook = { version = "0.2.0", path = "../kalmar-notebook", optional = true }
