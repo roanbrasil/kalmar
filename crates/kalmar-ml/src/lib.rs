@@ -1,5 +1,8 @@
 //! Classical machine learning algorithms implementing `kalmar-core` traits.
 
+pub mod supervised;
+pub mod unsupervised;
+
 use kalmar_core::{Estimator, KalmarError, Matrix, Predictor, Result};
 
 /// Ordinary least squares linear regression trained via batch gradient descent.
