@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.jpg" width="128" alt="Kalmar logo"/>
+  <img src="assets/kalmar-logo.png" width="128" alt="Kalmar logo"/>
 </p>
 
 <h1 align="center">Kalmar</h1>
