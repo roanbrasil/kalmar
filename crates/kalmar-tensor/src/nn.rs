@@ -82,6 +82,79 @@ pub fn sgd_step(params: &mut [f64], grads: &[f64], lr: f64) -> Result<()> {
     Ok(())
 }
 
+/// Stateful Adam / AdamW optimizer with bias correction.
+#[derive(Debug, Clone)]
+pub struct Adam {
+    pub lr: f64,
+    pub beta1: f64,
+    pub beta2: f64,
+    pub eps: f64,
+    pub weight_decay: f64,
+    m: Vec<f64>,
+    v: Vec<f64>,
+    t: u64,
+}
+
+impl Adam {
+    pub fn new(num_params: usize, lr: f64) -> Self {
+        Self {
+            lr,
+            beta1: 0.9,
+            beta2: 0.999,
+            eps: 1e-8,
+            weight_decay: 0.0,
+            m: vec![0.0; num_params],
+            v: vec![0.0; num_params],
+            t: 0,
+        }
+    }
+
+    pub fn with_weight_decay(mut self, wd: f64) -> Self {
+        self.weight_decay = wd;
+        self
+    }
+
+    pub fn step(&mut self, params: &mut [f64], grads: &[f64]) -> Result<()> {
+        if params.len() != grads.len() || params.len() != self.m.len() {
+            return Err(KalmarError::LengthMismatch {
+                expected: self.m.len(),
+                got: grads.len(),
+            });
+        }
+        self.t += 1;
+        let b1t = self.beta1.powi(self.t as i32);
+        let b2t = self.beta2.powi(self.t as i32);
+        for i in 0..params.len() {
+            let g = grads[i];
+            self.m[i] = self.beta1 * self.m[i] + (1.0 - self.beta1) * g;
+            self.v[i] = self.beta2 * self.v[i] + (1.0 - self.beta2) * g * g;
+            let m_hat = self.m[i] / (1.0 - b1t);
+            let v_hat = self.v[i] / (1.0 - b2t);
+            if self.weight_decay > 0.0 {
+                params[i] *= 1.0 - self.lr * self.weight_decay;
+            }
+            params[i] -= self.lr * m_hat / (v_hat.sqrt() + self.eps);
+        }
+        Ok(())
+    }
+}
+
+/// Selectable optimizer enum allowing users to switch between SGD and Adam/AdamW.
+#[derive(Debug, Clone)]
+pub enum Optimizer {
+    Sgd { lr: f64 },
+    Adam(Adam),
+}
+
+impl Optimizer {
+    pub fn step(&mut self, params: &mut [f64], grads: &[f64]) -> Result<()> {
+        match self {
+            Self::Sgd { lr } => sgd_step(params, grads, *lr),
+            Self::Adam(adam) => adam.step(params, grads),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,5 +187,17 @@ mod tests {
         sgd_step(&mut params, &[0.5, -1.0], 0.1).unwrap();
         assert!((params[0] - 0.95).abs() < 1e-12);
         assert!((params[1] - 2.1).abs() < 1e-12);
+    }
+
+    #[test]
+    fn adam_and_optimizer_reduce_quadratic_loss() {
+        // Minimize f(x) = (x - 3)^2 -> grad = 2(x - 3)
+        let mut params = vec![0.0];
+        let mut opt = Optimizer::Adam(Adam::new(1, 0.2).with_weight_decay(0.0));
+        for _ in 0..80 {
+            let g = 2.0 * (params[0] - 3.0);
+            opt.step(&mut params, &[g]).unwrap();
+        }
+        assert!((params[0] - 3.0).abs() < 0.2);
     }
 }

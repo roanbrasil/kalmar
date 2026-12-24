@@ -1,5 +1,6 @@
 //! Lightweight N-dimensional tensor primitives (NumPy / PyTorch-style foundation).
 
+pub mod autograd;
 pub mod nn;
 
 use kalmar_core::{KalmarError, Result};
