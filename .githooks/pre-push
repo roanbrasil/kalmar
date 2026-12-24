@@ -1,0 +1,6 @@
+#!/bin/sh
+# Runs the same checks as CI before a push. Enable with:
+#   git config core.hooksPath .githooks
+set -e
+cargo fmt --all --check || { echo "pre-push: run 'cargo fmt --all' and commit the result"; exit 1; }
+cargo clippy --workspace --all-targets --locked -- -D warnings

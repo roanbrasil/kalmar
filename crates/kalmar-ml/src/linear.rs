@@ -56,7 +56,14 @@ pub struct FittedLinear {
     pub bias: f64,
 }
 
-fn fit_elastic(x: &Matrix, y: &[f64], l1: f64, l2: f64, lr: f64, epochs: usize) -> Result<FittedLinear> {
+fn fit_elastic(
+    x: &Matrix,
+    y: &[f64],
+    l1: f64,
+    l2: f64,
+    lr: f64,
+    epochs: usize,
+) -> Result<FittedLinear> {
     if x.rows == 0 || x.cols == 0 {
         return Err(KalmarError::EmptyInput("x"));
     }
@@ -250,8 +257,17 @@ mod tests {
         }
         .fit(&x, &y)
         .unwrap();
-        assert!((lasso.predict(&Matrix::new(1, 1, vec![5.0]).unwrap()).unwrap()[0] - 10.0).abs() < 0.3);
-        assert!((en.predict(&Matrix::new(1, 1, vec![5.0]).unwrap()).unwrap()[0] - 10.0).abs() < 0.3);
+        assert!(
+            (lasso
+                .predict(&Matrix::new(1, 1, vec![5.0]).unwrap())
+                .unwrap()[0]
+                - 10.0)
+                .abs()
+                < 0.3
+        );
+        assert!(
+            (en.predict(&Matrix::new(1, 1, vec![5.0]).unwrap()).unwrap()[0] - 10.0).abs() < 0.3
+        );
     }
 
     #[test]

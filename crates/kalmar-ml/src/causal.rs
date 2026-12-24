@@ -143,7 +143,9 @@ mod tests {
         assert!((ate - 10.0).abs() < 1e-12);
 
         let tl = TLearner::fit(&x, &y, &treated, 0.05, 1000).unwrap();
-        let cate = tl.predict_cate(&Matrix::new(1, 1, vec![1.5]).unwrap()).unwrap();
+        let cate = tl
+            .predict_cate(&Matrix::new(1, 1, vec![1.5]).unwrap())
+            .unwrap();
         assert!((cate[0] - 10.0).abs() < 0.5);
     }
 

@@ -195,13 +195,7 @@ enum IsoNode {
 }
 
 impl IsoNode {
-    fn build(
-        x: &Matrix,
-        idxs: &[usize],
-        depth: usize,
-        max_depth: usize,
-        rng: &mut Lcg,
-    ) -> Self {
+    fn build(x: &Matrix, idxs: &[usize], depth: usize, max_depth: usize, rng: &mut Lcg) -> Self {
         if depth >= max_depth || idxs.len() <= 1 {
             return Self::External(idxs.len());
         }
@@ -351,12 +345,7 @@ mod tests {
 
     #[test]
     fn isolation_forest_flags_outlier_higher() {
-        let x = Matrix::new(
-            6,
-            1,
-            vec![0.0, 0.1, -0.1, 0.2, 0.05, 100.0],
-        )
-        .unwrap();
+        let x = Matrix::new(6, 1, vec![0.0, 0.1, -0.1, 0.2, 0.05, 100.0]).unwrap();
         let forest = IsolationForest::default().fit(&x, &()).unwrap();
         let scores = forest.anomaly_scores(&x).unwrap();
         assert!(scores[5] > scores[0]);

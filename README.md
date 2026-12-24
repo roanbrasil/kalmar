@@ -51,3 +51,15 @@ let preds = model.predict(&Matrix::new(1, 1, vec![5.0])?)?;
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
+
+## Before you push
+
+CI runs `cargo fmt --check`, `clippy -D warnings` and the tests. To run the first two before each push:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT), at your option.
