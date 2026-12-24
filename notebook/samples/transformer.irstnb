@@ -1,0 +1,108 @@
+{
+  "format": "kalmar",
+  "version": 1,
+  "language": "rust",
+  "title": "Transformer · encoder e decoder",
+  "cells": [
+    {
+      "kind": "md",
+      "source": "# Transformer · do português ao inglês\n\nMonte um tradutor pequeno em Rust. Vamos acompanhar **eu vejo sol → I see sun** e trocar apenas **sol** por **lua**. Execute na ordem. Não há downloads, pesos externos ou necessidade de GPU.\n\n**Fluxo**   palavras → IDs → embeddings + posição → encoder → memória → decoder causal → atenção cruzada → distribuição → palavra.\n\nO objetivo é observar como o modelo usa a entrada. As duas frases são exemplos de treino. Acertá-las demonstra memorização, sem medir tradução de frases novas."
+    },
+    {
+      "kind": "md",
+      "source": "## 1. Tokens e alinhamento\n\nO vocabulário é compartilhado. Reservamos o ID 0 para início e 1 para fim. O encoder recebe a frase inteira. No treino, o decoder recebe o alvo deslocado uma posição para a direita (*teacher forcing*)."
+    },
+    {
+      "kind": "rust",
+      "source": "let words: Vec<&str> = vec![\"<bos>\",\"<eos>\",\"eu\",\"vejo\",\"sol\",\"lua\",\"I\",\"see\",\"sun\",\"moon\"];\nlet src: Vec<usize> = \"eu vejo sol <eos>\".split_whitespace().map(|s| words.iter().position(|w| *w==s).unwrap()).collect();\nlet alt: Vec<usize> = vec![2,3,5,1];\nlet gold: Vec<usize> = vec![0,6,7,8,1];\nlet other: Vec<usize> = vec![0,6,7,9,1];\nprintln!(\"Encoder {:?}   Decoder {:?}   Rótulos {:?}\",src,&gold[..4],&gold[1..]);"
+    },
+    {
+      "kind": "md",
+      "source": "## 2. Embeddings e posição\n\nCada token recebe 16 coordenadas. Somamos vetores de posição aprendidos para distinguir a ordem. Os mapas mostram uma linha por token. Verde indica valores positivos, laranja indica negativos. Observe a mudança de uma matriz para a outra."
+    },
+    {
+      "kind": "rust",
+      "source": "fn heat(x: &Tensor) { println!(\"@heat {:?}\",x.data().chunks(x.shape()[1]).collect::<Vec<_>>()); }\nlet mut weights: nn::Params = nn::Params::new(42);\nlet net: seq2seq::Model = seq2seq::Model::new(&mut weights,words.len(),6,16,2)?;\nlet before: seq2seq::Trace = net.inspect(&weights,&src,&gold[..4])?;\nprintln!(\"{} parâmetros · embedding puro\",weights.numel());\nheat(&before.embedding);\nprintln!(\"Com posição\");\nheat(&before.positioned);"
+    },
+    {
+      "kind": "md",
+      "source": "## 3. Encoder · Q, K e V\n\nA normalização RMSNorm precede as projeções. Cada cabeça usa 8 das 16 dimensões. **Q** representa o que cada posição procura. **K** permite comparar posições. **V** fornece o conteúdo que será combinado. Escolha a primeira cabeça e reconstrua a atenção sem usar a função pronta."
+    },
+    {
+      "kind": "rust",
+      "source": "let q0: Tensor = before.encoder.q.slice_axis(1,0..8)?;\nlet k0: Tensor = before.encoder.k.slice_axis(1,0..8)?;\nlet v0: Tensor = before.encoder.v.slice_axis(1,0..8)?;\nprintln!(\"Q, K e V · quatro tokens por oito canais\");\nheat(&q0);\nheat(&k0);\nheat(&v0);"
+    },
+    {
+      "kind": "md",
+      "source": "## 4. Escores, softmax e múltiplas cabeças\n\nCalcule **Q × Kᵀ / √8**, aplique softmax em cada linha e multiplique por V. Cada linha dos pesos deve somar 1. A segunda cabeça possui projeções próprias. No encoder, todas as posições podem interagir."
+    },
+    {
+      "kind": "rust",
+      "source": "let scores: Tensor = q0.matmul(&k0.transpose()?)?.scale(1.0 / 8f64.sqrt());\nlet probs: Tensor = scores.softmax_axis(1)?;\nlet mixed: Tensor = probs.matmul(&v0)?;\nprintln!(\"Escores\");\nheat(&scores);\nprintln!(\"Cabeça 1 · somas {:?}\",probs.sum_axis(1)?.data());\nheat(&probs);\nprintln!(\"Cabeça 2\");\nheat(&before.encoder.weights(1)?);\nprintln!(\"Conteúdo contextual da primeira cabeça\");\nheat(&mixed);\nassert!(probs.sub(&before.encoder.weights(0)?)?.data().iter().all(|v|v.abs()<1e-9));"
+    },
+    {
+      "kind": "md",
+      "source": "## 5. Resíduos e rede feed-forward\n\nConcatenamos as duas cabeças e projetamos o resultado. Somamos a entrada pelo caminho residual. A rede feed-forward aplica **16 → 32 → ReLU → 16** a cada posição e soma outro residual. Depois da normalização, obtemos a memória usada pelo decoder."
+    },
+    {
+      "kind": "rust",
+      "source": "println!(\"Memória do encoder {:?}\",before.memory.shape());\nheat(&before.memory);"
+    },
+    {
+      "kind": "md",
+      "source": "## 6. Decoder · máscara causal\n\nO decoder vê **&lt;bos&gt;, I, see, sun**. Na primeira linha só o início é visível. Na terceira linha o modelo deve prever *sun* sem ler o próprio *sun*. Os escores futuros recebem menos infinito antes do softmax e ficam com peso zero."
+    },
+    {
+      "kind": "rust",
+      "source": "let mask: Tensor = before.decoder.weights(0)?;\nheat(&mask);\nfor i in 0..4 { for j in i+1..4 { assert_eq!(mask.get(&[i,j])?,0.0); } }\nlet short: seq2seq::Trace = net.inspect(&weights,&src,&gold[..3])?;\nassert!(short.logits.sub(&before.logits.slice_axis(0,0..3)?)?.data().iter().all(|v|v.abs()<1e-9));\nprintln!(\"Remover o futuro preservou as três primeiras previsões.\");"
+    },
+    {
+      "kind": "md",
+      "source": "## 7. Atenção cruzada\n\nAqui as consultas vêm do decoder e as chaves e valores vêm da memória do encoder. As três linhas representam **início, I, see**. As quatro colunas representam **eu, vejo, sol, fim**. Não aplicamos a máscara causal sobre a frase de origem. Compare os pesos antes e depois do treino."
+    },
+    {
+      "kind": "rust",
+      "source": "println!(\"Consultas {:?} · chaves {:?} · valores {:?}\",short.cross.q.shape(),short.cross.k.shape(),short.cross.v.shape());\nheat(&short.cross.weights(0)?);\nprintln!(\"Probabilidades iniciais para a próxima palavra\");\nfor (i,p) in seq2seq::distribution(&short.logits,1.,5,1.)? { println!(\"{} {:.2}%\",words[i],p*100.); }"
+    },
+    {
+      "kind": "md",
+      "source": "## 8. Treinamento com Adam\n\nAlterne as duas traduções por 120 passos. A entropia cruzada compara os logits com os IDs seguintes. O autograd propaga os gradientes até os embeddings pelos dois caminhos de atenção. Reexecute a seção 2 para reinicializar o modelo."
+    },
+    {
+      "kind": "rust",
+      "source": "let mut adam: nn::Optimizer = nn::Optimizer::Adam(nn::Adam::new(weights.numel(),0.01));\nlet mut losses: Vec<f64> = Vec::new();\nfor i in 0..120 {\n    let (source,target) = if i%2==0 { (&src,&gold) } else { (&alt,&other) };\n    losses.push(net.train(&mut weights,&mut adam,source,target)?);\n}\nlet steps: Vec<f64> = (1..=120).map(f64::from).collect();\nprintln!(\"Perda inicial {:.4} · final {:.4}\",losses[0],losses[119]);\nchart(&scatter(\"Entropia cruzada\",&steps,&losses,\"Passo\",\"Perda\")?);"
+    },
+    {
+      "kind": "md",
+      "source": "## 9. Contraste entre as traduções\n\nFixe o prefixo **I see**. Mude apenas a palavra de origem. Inspecione os pesos de atenção e a próxima palavra. Os pesos mostram como o conteúdo foi combinado, sem provar por si só a causa de cada decisão."
+    },
+    {
+      "kind": "rust",
+      "source": "for input in [&src,&alt] {\n    let trace = net.inspect(&weights,input,&gold[..3])?;\n    println!(\"Origem {}\", words[input[2]]);\n    heat(&trace.cross.weights(0)?);\n    for (i,p) in seq2seq::distribution(&trace.logits,1.,3,1.)? { println!(\"{} {:.3}%\",words[i],100.*p); }\n}"
+    },
+    {
+      "kind": "md",
+      "source": "## 10. Temperatura, top-k e top-p\n\nDividir os logits por uma temperatura maior deixa a distribuição menos concentrada. Top-k limita o número de candidatos. Top-p conserva o menor prefixo cuja massa atinge o limiar, depois normaliza os pesos. Edite os valores para comparar."
+    },
+    {
+      "kind": "rust",
+      "source": "let trained: seq2seq::Trace = net.inspect(&weights,&src,&gold[..3])?;\nfor (temp,k,p) in [(0.5,5,1.),(2.,5,1.),(2.,2,0.9)] {\n    println!(\"T={} k={} p={}\",temp,k,p);\n    for (id,prob) in seq2seq::distribution(&trained.logits,temp,k,p)? { println!(\"{} {:.3}%\",words[id],100.*prob); }\n}"
+    },
+    {
+      "kind": "md",
+      "source": "## 11. Geração autorregressiva\n\nComece apenas com o token inicial. A cada passo, selecione o maior logit e acrescente a palavra ao prefixo. Pare ao emitir o marcador de fim. O decoder não recebe a tradução correta durante essa etapa."
+    },
+    {
+      "kind": "rust",
+      "source": "for (input,expected) in [(&src,&gold),(&alt,&other)] {\n    let ids = net.generate(&weights,input,0,1)?;\n    for end in 1..=ids.len() { println!(\"{}\",ids[..end].iter().map(|&i|words[i]).collect::<Vec<_>>().join(\" \")); }\n    assert_eq!(&ids,expected);\n}"
+    },
+    {
+      "kind": "md",
+      "source": "## 12. Experimento livre\n\nInverta a ordem da frase ou remova o substantivo. O modelo só viu duas entradas. Observe qual tradução ele escolhe quando falta informação. Depois tente trocar a cabeça 0 pela cabeça 1 nas visualizações."
+    },
+    {
+      "kind": "rust",
+      "source": "let experiment: Vec<usize> = vec![2,3,1];\nnet.generate(&weights,&experiment,0,1)?.iter().map(|&i|words[i]).collect::<Vec<_>>()"
+    }
+  ]
+}

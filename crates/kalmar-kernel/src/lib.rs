@@ -70,6 +70,12 @@ impl Drop for Kernel {
     }
 }
 impl Kernel {
+    pub fn gpu_container(&self) -> Option<String> {
+        self.name
+            .starts_with("kalmar-run-")
+            .then(|| self.name.clone())
+    }
+
     pub fn start(
         name: String,
         gpu: bool,
@@ -100,6 +106,27 @@ impl Kernel {
             &name,
         ]);
         if gpu {
+            let check = Command::new("timeout")
+                .args([
+                    "12",
+                    "docker",
+                    "image",
+                    "inspect",
+                    "--format",
+                    "{{.Id}}",
+                    "kalmar-rust:local",
+                ])
+                .output()
+                .map_err(|e| e.to_string())?;
+            if !check.status.success() {
+                return Err(
+                    if String::from_utf8_lossy(&check.stderr).contains("No such image") {
+                        "Missing kalmar-rust:local. Run bash notebook/build.sh --gpu.".into()
+                    } else {
+                        "Docker unavailable. Check docker info and NVIDIA Container Toolkit.".into()
+                    },
+                );
+            }
             cmd.args(["--runtime=nvidia", "--gpus", "all"]);
             for (i, path) in libs.iter().enumerate() {
                 cmd.args([

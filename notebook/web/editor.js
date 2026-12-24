@@ -37,19 +37,28 @@ async function bindings() {
   );
 }
 let catalog;
-async function completeRust(t) {
+async function completeRust(t, index) {
   const before = t.value.slice(0, t.selectionStart),
     pos = t.selectionStart;
   const match = before.match(/(?:(\w+)(\.|::))?(\w*)$/);
   const [, obj, op, prefix] = match;
-  const vars = await bindings();
+  const start = "fn main(){\n" + doc.cells.slice(0, index)
+    .filter(c => c.kind === "rust").map(c => c.source).join("\n") + "\n";
+  const lines = (start + before).split("\n");
+  const [vars, semantic] = await Promise.all([
+    bindings().catch(() => new Map()),
+    api("lsp", JSON.stringify({
+      source: start + t.value + "\n}",
+      position: {line: lines.length - 1, character: lines.at(-1).length}
+    })).catch(() => []),
+  ]);
   if (
     !t.isConnected ||
     t.selectionStart !== pos ||
     t.value.slice(0, pos) !== before
   )
     return;
-  const rows = [];
+  const rows = semantic.filter(r => /^[A-Za-z_]\w*$/.test(r.name));
   if (!op)
     for (const [name, signature] of vars)
       rows.push({ name, signature, variable: true });
@@ -66,7 +75,7 @@ async function completeRust(t) {
   }
   const menu = $("suggest");
   menu.replaceChildren();
-  for (const r of rows.filter((r) => r.name.startsWith(prefix))) {
+  for (const r of rows.filter((r,i) => r.name.startsWith(prefix) && rows.findIndex(v => v.name === r.name) === i)) {
     const b = el("button", r.name + "   ·   " + r.signature);
     b.onclick = () => {
       menu.close();
@@ -128,10 +137,24 @@ async function debugCell(c) {
   list.replaceChildren();
   log.textContent = "";
   const stops = new Set();
+  $("stackTrace").textContent = "";
+  $("breakLine").value = 1;
+  $("stackReplay").onclick = async () => {
+    const line = Number($("breakLine").value);
+    $("stackTrace").textContent = "GDB…";
+    try {
+      $("stackTrace").textContent = await api("debug", JSON.stringify({
+        source: "fn main(){\n" + c.source + "\n}", line: line + 1
+      }));
+    } catch (e) {
+      $("stackTrace").textContent = e.message;
+    }
+  };
   steps.forEach(({ line, source }, i) => {
     const b = el("button", line + "   " + source);
     b.setAttribute("aria-pressed", "false");
     b.onclick = () => {
+      $("breakLine").value = line;
       if (stops.has(i)) stops.delete(i);
       else stops.add(i);
       b.setAttribute("aria-pressed", String(stops.has(i)));
@@ -217,15 +240,15 @@ async function switchDevice() {
     )
   )
     return;
-  const dialog = $("compute");
   setBusy(true);
-  dialog.inert = true;
+  $("device").disabled = $("applyDevice").disabled = true;
   msg.textContent = "Preparando o novo kernel…";
   try {
     if (preparation) await preparation;
     const r = await api("device", gpu ? "gpu" : "cpu");
     epoch++;
     gpuMode = r.gpu;
+    $("device").value = gpuMode ? "gpu" : "cpu";
     serial = 0;
     executions.length = 0;
     $("fileList").replaceChildren();
@@ -235,10 +258,10 @@ async function switchDevice() {
     msg.textContent =
       "Kernel pronto. Execute novamente as células para reconstruir o estado.";
   } catch (e) {
-    msg.textContent = "Troca falhou. " + e;
+    msg.textContent = (gpu ? "GPU" : "CPU") + " unavailable · " + e.message +
+      " · Active kernel: " + (gpuMode ? "GPU" : "CPU");
   } finally {
-    dialog.inert = false;
-    $("device").value = gpuMode ? "gpu" : "cpu";
+    $("device").disabled = $("applyDevice").disabled = false;
     setBusy(false);
   }
 }
@@ -344,3 +367,21 @@ function chatCard(parent, defaultTarget, prompt) {
     }
   };
 }
+
+async function monitorDevice() {
+  const panel = $("compute");
+  if (panel?.open && !document.hidden) {
+    try {
+      const {cpu, gpus} = await api("metrics");
+      $("utilization").textContent = [
+        "CPU " + (cpu ?? "—") + "%",
+        ...gpus.map(g => g.name + " · GPU " + (g.load ?? "—") +
+          "% · VRAM " + (g.used ?? "—") + " / " + (g.total ?? "—") + " MiB"),
+      ].join("  •  ");
+    } catch {
+      $("utilization").textContent = "CPU / GPU —";
+    }
+  }
+  setTimeout(monitorDevice, 2000);
+}
+window.addEventListener("load", monitorDevice);

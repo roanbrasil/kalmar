@@ -24,7 +24,7 @@ function showPanel(id) {
   if (id === "library") $("labQuery").focus();
 }
 function updateTitle() {
-  document.title = (doc.title || "Sem título") + " · Kalmar";
+  document.title = (doc.title || "Sem título") + " · Kalmar Saturn Rustbook";
   $("tutorial").classList.toggle(
     "active",
     doc.title === "Transformer · encoder e decoder",
@@ -66,7 +66,7 @@ async function refreshFiles() {
     for (const { name, size } of files) {
       const row = el("div"),
         title = el("strong", name);
-      row.append(title, el("span", size.toLocaleString("pt-BR") + " bytes"));
+      row.append(title, el("span", size.toLocaleString(document.documentElement.lang) + " bytes"));
       function action(label, fn) {
         let b = el("button", label);
         b.onclick = fn;
@@ -181,7 +181,7 @@ async function runNext() {
 function goToCell() {
   const i = Number(
     prompt(
-      "Número da célula (1 a " + doc.cells.length + ")",
+      translateUi("Número da célula (1 a " + doc.cells.length + ")"),
       String(selected + 1),
     ),
   );
@@ -194,6 +194,7 @@ function showOutput(hide) {
 function theme() {
   const dark = document.body.classList.toggle("night");
   localStorage.setItem("kalmar-theme", dark ? "night" : "day");
+  $("appearance").setAttribute("aria-pressed", String(dark));
 }
 function toggleSource() {
   const hidden = document.body.classList.toggle("resultsOnly");
@@ -217,7 +218,7 @@ function commands() {
   return {
     Arquivo: [
       ["Novo notebook", () => lab("Novo notebook")],
-      ["Abrir notebook…", () => files.click()],
+      ["Abrir notebook Rust (.irstnb)…", () => files.click()],
       ["Abrir exemplo…", () => showPanel("library")],
       [
         "Renomear",
@@ -237,10 +238,11 @@ function commands() {
       ["Histórico de versões", openTools],
       null,
       ["Enviar CSV ou Parquet…", () => uploads.click()],
-      ["Baixar notebook (.ipynb)", () => downloadBook(false)],
-      ["Baixar sem saídas", () => downloadBook(false, true)],
-      ["Baixar código Rust (.rs)", () => downloadBook(true)],
+      ["Baixar notebook (.irstnb)", () => downloadBook(false)],
+      ["Baixar sem saídas (.irstnb)", () => downloadBook(true)],
       ["Imprimir ou salvar PDF", () => print()],
+      ["Google Drive…", openDrive],
+      [tabSync.channel ? "Desativar colaboração entre abas" : "Colaborar entre abas…", toggleTabSync],
       ["Compartilhar sessão", share],
     ],
     Editar: [
@@ -450,7 +452,7 @@ function openMenu(b) {
   const popup = $("actions"),
     rect = b.getBoundingClientRect();
   popup.replaceChildren();
-  for (const entry of registry[b.textContent])
+  for (const entry of registry[b.dataset.category])
     popup.append(entry ? commandButton(entry) : el("hr"));
   popup.hidden = false;
   popup.scrollTop = 0;
@@ -472,7 +474,7 @@ function filterCommands() {
   root.replaceChildren();
   for (const [name, entries] of Object.entries(registry))
     for (const e of entries) {
-      if (e && normalizeQuery([name, e[0], e[2]].join(" ")).includes(q))
+      if (e && normalizeQuery([translateUi(name), translateUi(e[0]), e[2]].join(" ")).includes(q))
         root.append(commandButton(e, name));
     }
   if (!root.children.length) root.textContent = "Nenhum comando encontrado.";
@@ -504,10 +506,29 @@ function navigate(e, container) {
   }
 }
 function initWorkspace() {
+  if (!$("preferences")) {
+    const preferences = el("div");
+    preferences.id = "preferences";
+    const language = el("select");
+    language.id = "language";
+    language.setAttribute("aria-label","Idioma");
+    language.title = "Idioma";
+    for (const [id,name] of Object.entries({en:"English",fr:"Français",pt:"Português",es:"Español"}))
+      language.add(new Option(name,id));
+    const appearance = el("button","◐");
+    appearance.id = "appearance";
+    appearance.title = "Fundo preto";
+    appearance.setAttribute("aria-label","Fundo preto");
+    appearance.onclick = theme;
+    preferences.append(language,appearance);
+    document.querySelector("#top header").append(preferences);
+  }
+  installTabSync();
   document.body.classList.toggle(
     "night",
     localStorage.getItem("kalmar-theme") === "night",
   );
+  $("appearance").setAttribute("aria-pressed", String(document.body.classList.contains("night")));
   panel(!narrow.matches && sessionStorage.getItem("kalmar-sidebar") !== "off");
   narrow.addEventListener("change", () => panel(!narrow.matches));
   addEventListener("resize", () => {
@@ -528,6 +549,7 @@ function initWorkspace() {
   registry = commands();
   for (const [name, entries] of Object.entries(registry)) {
     const b = el("button", name);
+    b.dataset.category = name;
     b.setAttribute("role", "menuitem");
     b.setAttribute("aria-haspopup", "menu");
     b.setAttribute("aria-expanded", "false");
@@ -669,4 +691,214 @@ function runHistory() {
     list.append(d);
   }
   if (!$("runHistory").open) $("runHistory").showModal();
+}
+
+// Only exchange revision hints. The authenticated server remains authoritative.
+const tabSync = {channel: null, conflict: false, failed: false};
+function installTabSync() {
+  const originalSave = save;
+  save = async function () {
+    if (tabSync.conflict) return;
+    const before = doc.revision;
+    await originalSave();
+    if (doc.revision !== before) {
+      tabSync.failed = false;
+      tabSync.channel?.postMessage(doc.revision);
+    } else if (!writing && !dirty) {
+      tabSync.failed = true;
+      if (tabSync.channel) pullRevision().catch(notice);
+    }
+  };
+  const bar = el("div");
+  bar.id = "tabSync";
+  bar.hidden = true;
+  const status = el("span");
+  status.setAttribute("role", "status");
+  const backup = el("button", "Baixar minha cópia");
+  backup.onclick = () => downloadBook(false);
+  const reload = el("button", "Recarregar");
+  reload.onclick = () => {
+    if (busy || writing) return notice("Aguarde a operação atual.");
+    if (confirm("Descartar alterações locais e carregar a versão salva?"))
+      pullRevision(true).catch(notice);
+  };
+  const stop = el("button", "Desativar");
+  stop.onclick = toggleTabSync;
+  bar.append(status, backup, reload, stop);
+  document.body.append(bar);
+}
+function showSync(conflict) {
+  tabSync.conflict = conflict;
+  const bar = $("tabSync");
+  bar.hidden = !tabSync.channel;
+  bar.firstChild.textContent = conflict
+    ? "Outra versão foi salva. Salvamento pausado para preservar sua cópia."
+    : "Colaboração entre abas ativa";
+  bar.children[1].hidden = bar.children[2].hidden = !conflict;
+}
+function toggleTabSync() {
+  if (tabSync.channel) {
+    tabSync.channel.close();
+    tabSync.channel = null;
+    showSync(false);
+    registry = commands();
+    return;
+  }
+  if (!window.BroadcastChannel) return notice("Navegador sem BroadcastChannel.");
+  if (!confirm("Sincronizar versões salvas entre abas deste navegador? Ative em cada aba. O código recebido nunca é executado automaticamente.")) return;
+  tabSync.channel = new BroadcastChannel("kalmar-notebook-revisions");
+  registry = commands();
+  tabSync.channel.onmessage = ({data}) => {
+    if (Number.isSafeInteger(data) && data > (doc.revision ?? 0))
+      pullRevision().catch(notice);
+  };
+  showSync(false);
+  return pullRevision();
+}
+async function pullRevision(discard = false) {
+  const channel = tabSync.channel;
+  const local = discard && JSON.stringify(doc);
+  const remote = (await api("load")).doc;
+  if (!channel || channel !== tabSync.channel || !remote?.cells ||
+      !(remote.revision > (doc.revision ?? 0))) return;
+  if (writing || busy || (discard ? JSON.stringify(doc) !== local :
+      dirty || tabSync.failed || tabSync.conflict)) {
+    showSync(true);
+    return;
+  }
+  clearTimeout(timer);
+  remember();
+  doc = remote;
+  selected = Math.max(0, Math.min(selected, doc.cells.length - 1));
+  dirty = tabSync.failed = false;
+  showSync(false);
+  render();
+  $("saved").textContent = "Sincronizado";
+}
+
+// Google Identity Services is loaded only on request. Tokens live in this closure.
+function openDrive() {
+  const dialog = el("dialog");
+  dialog.id = "driveDialog";
+  const title = el("h2", "Google Drive");
+  title.id = "driveHeading";
+  dialog.setAttribute("aria-labelledby", title.id);
+  const close = el("button", "Fechar");
+  close.onclick = () => dialog.close();
+  const label = el("label", "ID do cliente OAuth para Web");
+  const client = el("input");
+  client.value = localStorage.getItem("kalmar-drive-id") || "";
+  client.placeholder = "…apps.googleusercontent.com";
+  label.append(client);
+  const info = el("p", "Autorize a origem " + location.origin + ". O Kalmar acessa apenas arquivos criados ou compartilhados com este aplicativo.");
+  const status = el("p");
+  status.setAttribute("role", "status");
+  const list = el("div");
+  list.className = "driveList";
+  let token = "", expires = 0;
+  function action(text, fn) {
+    const button = el("button", text);
+    button.onclick = async () => {
+      if (dialog.hasAttribute("aria-busy")) return;
+      dialog.setAttribute("aria-busy", "true");
+      status.textContent = "Aguarde…";
+      try {
+        await fn();
+      } catch(e) {
+        status.textContent = e.message;
+      } finally {
+        dialog.removeAttribute("aria-busy");
+      }
+    };
+    return button;
+  }
+  async function request(path, options) {
+    if (!token || Date.now() >= expires) throw Error("Conecte novamente sua conta.");
+    const response = await fetch("https://www.googleapis.com/" + path, {
+      ...options, headers: {...options?.headers, Authorization: "Bearer " + token},
+      redirect: "error", credentials: "omit", referrerPolicy: "no-referrer",
+    });
+    if (!response.ok) throw Error(response.status === 401 ? "Sessão expirada. Conecte novamente." : "Erro no Google Drive (HTTP " + response.status + ").");
+    return response.json();
+  }
+  async function loadPage(pageToken = "") {
+    const query = new URLSearchParams({
+      q: "trashed = false and name contains '.irstnb'",
+      fields: "nextPageToken,files(id,name,size)", orderBy: "modifiedTime desc",
+      pageSize: "50",
+    });
+    if (pageToken) query.set("pageToken", pageToken);
+    const page = await request("drive/v3/files?" + query);
+    const rows = page.files.filter(f => /\.irstnb$/i.test(f.name)).map(file =>
+      action(file.name, async () => {
+        if (Number(file.size) > 16 * 1024 * 1024) throw Error("Arquivo maior que 16 MiB.");
+        const book = await request("drive/v3/files/" + encodeURIComponent(file.id) + "?alt=media");
+        if (!dialog.open) return;
+        if (busy || writing) throw Error("Aguarde a operação atual.");
+        const cells = importIrstnb(book);
+        replace(file.name.replace(/\.irstnb$/i, ""), cells, book.metadata);
+        if (doc.cells === cells) dialog.close();
+        else status.textContent = "Importação cancelada.";
+      }));
+    list.replaceChildren(...rows);
+    if (page.nextPageToken) list.append(action("Próxima página", () => loadPage(page.nextPageToken)));
+    status.textContent = rows.length ? "Escolha um notebook para abrir." : "Nenhum notebook nesta página.";
+  }
+  const refresh = action("Atualizar", () => loadPage());
+  const upload = action("Salvar uma cópia", async () => {
+    const name = (doc.title || "Sem título") + ".irstnb";
+    if (!confirm("Enviar " + name + " com todas as células e saídas ao Google Drive?")) {
+      status.textContent = "Envio cancelado.";
+      return;
+    }
+    const boundary = "kalmar" + crypto.randomUUID().replaceAll("-", "");
+    const part = "--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n";
+    const body = part + JSON.stringify({name}) + "\r\n" + part + JSON.stringify(exportIrstnb(doc)) + "\r\n--" + boundary + "--\r\n";
+    await request("upload/drive/v3/files?uploadType=multipart", {
+      method:"POST", body, headers: {"Content-Type": "multipart/related; boundary=" + boundary}
+    });
+    status.textContent = "Cópia salva. Atualize a lista para abrir.";
+  });
+  upload.hidden = refresh.hidden = true;
+  const connect = action("Conectar", async () => {
+    const id = client.value.trim();
+    if (!/^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(id))
+      throw Error("Informe o ID público de um cliente OAuth Web.");
+    if (!window.google?.accounts?.oauth2) {
+      const script = el("script");
+      script.src = "https://accounts.google.com/gsi/client";
+      await new Promise((resolve,reject) => {
+        script.onload = resolve;
+        script.onerror = () => reject(Error("Falha ao carregar o login do Google."));
+        document.head.append(script);
+      });
+      connect.textContent = "Autorizar Google Drive";
+      status.textContent = "Clique em Autorizar para abrir a janela do Google.";
+      return;
+    }
+    const response = await new Promise((resolve,reject) => {
+      google.accounts.oauth2.initTokenClient({
+        client_id: id, scope: "https://www.googleapis.com/auth/drive.file",
+        include_granted_scopes: false, callback: resolve,
+        error_callback: () => reject(Error("Janela de autorização bloqueada ou fechada.")),
+      }).requestAccessToken();
+    });
+    if (!dialog.open) return;
+    if (!response.access_token) throw Error("Autorização recusada.");
+    localStorage.setItem("kalmar-drive-id", id);
+    token = response.access_token;
+    expires = Date.now() + Number(response.expires_in) * 1000;
+    upload.hidden = refresh.hidden = false;
+    client.readOnly = true;
+    connect.textContent = "Reconectar";
+    list.replaceChildren();
+    await loadPage();
+  });
+  dialog.onclose = () => {
+    token = "";
+    dialog.remove();
+  };
+  dialog.append(title,info,label,connect,upload,refresh,close,status,list);
+  document.body.append(dialog);
+  dialog.showModal();
 }

@@ -4,9 +4,9 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { webcrypto } from "node:crypto";
 
-const { importIpynb, exportIpynb, renderBundle } = runInNewContext(
+const { importIrstnb, exportIrstnb, renderBundle } = runInNewContext(
   readFileSync(new URL("../web/format.js", import.meta.url), "utf8") +
-    "\n({importIpynb,exportIpynb,renderBundle})",
+    "\n({importIrstnb,exportIrstnb,renderBundle})",
   {
     crypto: webcrypto,
     el: (tag, textContent) => ({ tag, textContent, style: {} }),
@@ -26,44 +26,23 @@ const outputs = [
     data: { "text/html": "<script>throw 1</script>" },
   },
 ];
-const book = {
-  nbformat: 4,
-  nbformat_minor: 5,
-  metadata: { language_info: { name: "rust" }, widgets: { id: 1 } },
-  cells: [
-    {
-      id: "inputs",
-      cell_type: "code",
-      metadata: { tags: ["inputs"] },
-      execution_count: 1,
-      source: ["1+1"],
-      outputs,
-    },
-    {
-      id: "notes",
-      cell_type: "markdown",
-      metadata: {},
-      source: "Hi",
-      attachments: { "a.png": { "image/png": "AAAA" } },
-    },
-    { id: "raw", cell_type: "raw", metadata: {}, source: "raw" },
-  ],
-};
-test("retain metadata and output bundles and generate distinct cell IDs", () => {
-  const doc = { metadata: book.metadata, cells: importIpynb(book) };
-  doc.cells.push({ ...doc.cells[0] });
-  const result = exportIpynb(doc, false);
-  assert.equal(result.cells[0].source, "1+1");
-  assert.equal(result.cells[0].metadata.tags[0], "inputs");
-  assert.deepEqual(result.cells[0].outputs, outputs);
-  assert.deepEqual(result.cells[1].attachments, book.cells[1].attachments);
-  assert.equal(result.cells[2].cell_type, "raw");
-  assert.notEqual(result.cells[3].id, "inputs");
-  const clean = exportIpynb(doc, true);
+const book = exportIrstnb({title:"Rust", revision:4, metadata:{widgets:{id:1}},cells:[
+  {id:"a",kind:"rust",source:"1+1",out:outputs,num:1},
+  {id:"a",kind:"md",source:"# Texto"},
+  {kind:"rust",source:"42",out:"42"},
+]});
+test("native Rust notebook round trip", () => {
+  const cells = importIrstnb(book);
+  assert.equal(book.revision, undefined);
+  assert.equal(cells[0].source, "1+1");
+  assert.deepEqual(cells[0].out, outputs);
+  assert.notEqual(cells[0].id, cells[1].id);
+  assert.equal(cells[2].out,"42");
+  const clean = exportIrstnb(book, true);
   assert.equal(clean.metadata.widgets, undefined);
-  assert.equal(clean.cells[0].outputs.length, 0);
-  assert.equal(clean.cells[0].execution_count, null);
-  assert.equal(doc.metadata.widgets.id, 1);
+  assert.equal(clean.cells[0].out, undefined);
+  assert.equal(clean.cells[0].num, undefined);
+  assert.equal(book.metadata.widgets.id, 1);
 });
 test("display only raster images and inert text", () => {
   const children = [];
@@ -76,7 +55,7 @@ test("display only raster images and inert text", () => {
 });
 test("malformed input is rejected before replacing the document", () => {
   assert.throws(() =>
-    importIpynb({ cells: [{ cell_type: "code", source: 42 }] }),
+    importIrstnb({ ...book, cells: [{ kind: "rust", source: 42 }] }),
   );
-  assert.throws(() => importIpynb({ ...book, nbformat: 3 }));
+  assert.throws(() => importIrstnb({ ...book, version: 3 }));
 });

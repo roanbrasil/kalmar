@@ -7,7 +7,9 @@ use kalmar_core::{KalmarError, Matrix, Predictor, Result};
 #[cfg(feature = "tract")]
 mod tract;
 #[cfg(feature = "tract")]
-pub use tract::TractRunner;
+pub use tract::{OnnxGraph, TractRunner};
+#[cfg(feature = "tract")]
+pub use tract_onnx::prelude::Tensor as OnnxTensor;
 
 /// Lightweight metadata describing an ONNX model's input/output schema.
 #[derive(Debug, Clone, PartialEq, Eq)]

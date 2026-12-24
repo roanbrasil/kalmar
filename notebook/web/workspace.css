@@ -700,7 +700,7 @@ section span {
 @media (max-width: 850px) {
   #mobileLogo {
     display: block;
-    width: 76px;
+    width: 100px;
     height: auto;
   }
   #titlebox {
@@ -739,4 +739,29 @@ section span {
   .gutter {
     display: none;
   }
+}
+
+#driveDialog {width:min(480px,92vw);max-height:85dvh;overflow:auto}
+#driveDialog label {display:block;font-weight:600;margin:1rem 0}
+#driveDialog input {display:block;width:100%;margin-top:.5rem}
+#driveDialog p {color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
+#driveDialog button {margin:2px}
+#driveDialog>button:first-of-type {color:white;background:var(--action)}
+#driveDialog[aria-busy] button:not(:last-of-type) {opacity:.65}
+.driveList button {display:block;width:100%;text-align:left;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+#tabSync:not([hidden]) {display:flex;position:fixed;bottom:12px;right:12px;z-index:15;max-width:calc(100vw - 24px);font-size:13px;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;box-shadow:var(--shadow);border-radius:9px;background:var(--paper);color:var(--accent);border:1px solid var(--line)}
+
+:root {--canvas:#fff}
+body.night {--canvas:#000;--paper:#000;--side:#0a0d13}
+#preferences {display:flex;align-items:center;gap:4px;flex-shrink:0;margin-inline-start:auto}
+#language {color:var(--ink);background:var(--paper);font-size:13px;padding:5px;border:1px solid var(--line);border-radius:7px}
+#appearance {font-size:20px;padding:2px 7px;line-height:1.25;color:var(--accent);border:1px solid var(--line)}
+#appearance[aria-pressed=true] {color:white;background:var(--soft)}
+#top header {flex-wrap:wrap}
+@media(max-width:600px){
+  #top header {gap:4px}
+  #titlebox {flex:1 1 100px}
+  #preferences {order:-1}
+  #expandPanel,#mobileLogo,#titlebox {order:-2}
+  #language {max-width:100px}
 }

@@ -1,86 +1,34 @@
-// Keep notebook output bundles intact for interchange. The web view renders a safe subset.
-function importIpynb(book) {
-  if (
-    (book.nbformat != null && book.nbformat !== 4) ||
-    !Array.isArray(book.cells)
-  )
-    throw Error("Selecione um notebook no formato ipynb 4.");
+// Kalmar Rust Notebook v1. Session keys, checkpoints and runtime settings stay local.
+function importIrstnb(book) {
+  if (book?.format !== "kalmar" || book.version !== 1 ||
+      book.language !== "rust" || !Array.isArray(book.cells) ||
+      (book.title != null && typeof book.title !== "string"))
+    throw Error("Selecione um notebook Rust .irstnb versão 1.");
   return book.cells.map((c) => {
-    if (
-      !["markdown", "raw", "code"].includes(c.cell_type) ||
-      !(
-        typeof c.source === "string" ||
-        (Array.isArray(c.source) &&
-          c.source.every((s) => typeof s === "string"))
-      )
-    )
-      throw Error("Célula inválida no notebook.");
-    const cell = {
-      source: [c.source].flat().join(""),
-      kind: c.cell_type === "code" ? "rust" : "md",
-      raw: c.cell_type === "raw",
-      metadata: c.metadata || {},
-      attachments: c.attachments,
-      id: c.id,
-    };
-    if (cell.kind === "rust") {
-      if (
-        c.outputs != null &&
-        (!Array.isArray(c.outputs) ||
-          c.outputs.some((o) => !o || typeof o.output_type !== "string"))
-      )
-        throw Error("Saída de célula inválida.");
-      cell.out = c.outputs || [];
-      cell.num = c.execution_count;
-      cell.ok = !cell.out.some((o) => o.output_type === "error");
-    }
-    return cell;
+    if (!c || !["rust", "md"].includes(c.kind) || typeof c.source !== "string" ||
+        (c.out != null && typeof c.out !== "string" &&
+          (!Array.isArray(c.out) || c.out.some(o => typeof o?.output_type !== "string"))))
+      throw Error("Célula inválida no notebook Rust.");
+    const {id, kind, source, metadata, attachments, raw, out, ok, num, time} = c;
+    return {id, kind, source, metadata, attachments, raw, out, ok, num, time};
   });
 }
-function exportIpynb(document, clean) {
-  const metadata = {
-    ...(document.metadata || { language_info: { name: "rust" } }),
-  };
+function exportIrstnb(document, clean = false) {
+  const metadata = { ...document.metadata };
   if (clean) delete metadata.widgets;
   const ids = new Set();
-  const cells = document.cells.map((c) => {
+  const cells = document.cells.map(c => {
     let id = c.id;
-    if (
-      typeof id !== "string" ||
-      !/^[a-zA-Z0-9_-]{1,64}$/.test(id) ||
-      ids.has(id)
-    )
+    if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(id) || ids.has(id))
       id = crypto.randomUUID();
     ids.add(id);
-    const base = { id, metadata: c.metadata || {}, source: c.source };
-    if (c.kind === "md")
-      return {
-        ...base,
-        cell_type: c.raw ? "raw" : "markdown",
-        attachments: c.attachments,
-      };
-    let outputs = [];
-    if (!clean && c.out) {
-      if (Array.isArray(c.out)) outputs = c.out;
-      else if (c.ok === false)
-        outputs = [
-          {
-            output_type: "error",
-            ename: "Rust",
-            evalue: c.out,
-            traceback: c.out.split("\n"),
-          },
-        ];
-      else outputs = [{ output_type: "stream", name: "stdout", text: c.out }];
-    }
-    return {
-      ...base,
-      cell_type: "code",
-      execution_count: clean ? null : (c.num ?? null),
-      outputs,
-    };
+    const {kind, source, metadata, attachments, raw, out, ok, num, time} = c;
+    const cell = {id, kind, source, metadata, attachments, raw};
+    if (!clean && kind === "rust") Object.assign(cell, {out, ok, num, time});
+    return cell;
   });
-  return { nbformat: 4, nbformat_minor: 5, metadata, cells };
+  return { format: "kalmar", version: 1, language: "rust",
+    title: document.title || "Sem título", metadata, cells };
 }
 function renderBundle(o, outputs) {
   const text = (v) => (Array.isArray(v) ? v.join("") : String(v ?? ""));

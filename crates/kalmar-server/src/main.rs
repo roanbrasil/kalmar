@@ -1,5 +1,7 @@
 mod editor;
+mod metrics;
 mod models;
+mod tooling;
 use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, Path, State},
@@ -91,6 +93,11 @@ async fn api(
                 }
                 lock.as_mut().ok_or_else(||bad("Kernel sem arquivos"))?.delete_file(std::str::from_utf8(&body).map_err(bad)?).map_err(bad)?;
                 return Ok(Json(Value::Null))
+            }
+            "lsp" | "debug" => return tooling::run(&op,&body).map(Json).map_err(bad),
+            "metrics" => {
+                let name=app.kernel.try_lock().ok().and_then(|k|k.as_ref().and_then(Kernel::gpu_container));
+                return Ok(Json(metrics::sample(name)));
             }
             "device" => {
                 let gpu = match body.as_ref() {
@@ -298,8 +305,8 @@ async fn main() -> std::io::Result<()> {
             get(|| async { Html(include_str!("../../../notebook/web/index.html")) }),
         )
         .route(
-            "/transformer.ipynb",
-            get(|| async { include_str!("../../../notebook/samples/transformer.ipynb") }),
+            "/transformer.irstnb",
+            get(|| async { include_str!("../../../notebook/samples/transformer.irstnb") }),
         )
         .route(
             "/editor.js",
@@ -307,6 +314,15 @@ async fn main() -> std::io::Result<()> {
                 (
                     [("content-type", "text/javascript")],
                     include_str!("../../../notebook/web/editor.js"),
+                )
+            }),
+        )
+        .route(
+            "/assets/kalmar-saturn-rustbook.png",
+            get(|| async {
+                (
+                    [("content-type", "image/png")],
+                    include_bytes!("../../../assets/kalmar-saturn-rustbook.png").as_slice(),
                 )
             }),
         )
@@ -352,6 +368,15 @@ async fn main() -> std::io::Result<()> {
                 (
                     [("content-type", "text/javascript")],
                     include_str!("../../../notebook/web/format.js"),
+                )
+            }),
+        )
+        .route(
+            "/i18n.js",
+            get(|| async {
+                (
+                    [("content-type", "text/javascript")],
+                    include_str!("../../../notebook/web/i18n.js"),
                 )
             }),
         )

@@ -125,3 +125,70 @@ impl OnnxRunner for TractRunner {
         }
     }
 }
+
+/// Reusable graph for trusted neural networks with named inputs and outputs.
+/// Tensors retain their native shape and datum type (including token IDs).
+pub struct OnnxGraph {
+    inputs: Vec<String>,
+    outputs: Vec<String>,
+    plan: TypedRunnableModel<TypedModel>,
+}
+impl OnnxGraph {
+    pub fn load(path: impl AsRef<Path>) -> Result<Self> {
+        let model = tract_onnx::onnx().model_for_path(path).map_err(invalid)?;
+        let names = |ports: &[OutletId]| -> Result<Vec<String>> {
+            let mut names = vec![];
+            for port in ports {
+                let name = model
+                    .outlet_label(*port)
+                    .unwrap_or(&model.node(port.node).name)
+                    .to_owned();
+                if names.contains(&name) {
+                    return Err(invalid("ambiguous graph port"));
+                }
+                names.push(name);
+            }
+            Ok(names)
+        };
+        let inputs = names(model.input_outlets().map_err(invalid)?)?;
+        let outputs = names(model.output_outlets().map_err(invalid)?)?;
+        let plan = model
+            .into_optimized()
+            .map_err(invalid)?
+            .into_runnable()
+            .map_err(invalid)?;
+        Ok(Self {
+            inputs,
+            outputs,
+            plan,
+        })
+    }
+    pub fn inputs(&self) -> &[String] {
+        &self.inputs
+    }
+    pub fn outputs(&self) -> &[String] {
+        &self.outputs
+    }
+    pub fn run(
+        &self,
+        mut tensors: std::collections::BTreeMap<String, Tensor>,
+    ) -> Result<std::collections::BTreeMap<String, Tensor>> {
+        if tensors.len() != self.inputs.len() {
+            return Err(invalid("incorrect input count"));
+        }
+        let mut args = tvec![];
+        for name in &self.inputs {
+            let tensor = tensors
+                .remove(name)
+                .ok_or_else(|| invalid(format!("missing input {name}")))?;
+            args.push(tensor.into_tvalue());
+        }
+        let values = self.plan.run(args).map_err(invalid)?;
+        Ok(self
+            .outputs
+            .iter()
+            .cloned()
+            .zip(values.into_iter().map(|v| v.into_tensor()))
+            .collect())
+    }
+}

@@ -6,9 +6,9 @@
   />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'none';script-src 'self' 'unsafe-inline';style-src 'self' 'unsafe-inline';connect-src 'self';img-src 'self' data:;base-uri 'none';form-action 'none'"
+    content="default-src 'none';script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client;style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style;connect-src 'self' https://www.googleapis.com https://accounts.google.com/gsi/;frame-src https://accounts.google.com/gsi/;img-src 'self' data:;base-uri 'none';form-action 'none'"
   />
-  <title>Kalmar • Laboratório Rust</title>
+  <title>Kalmar Saturn Rustbook</title>
   <style>
     * {
       box-sizing: border-box;
@@ -437,10 +437,10 @@
   <aside id="sidebar" aria-label="Painel do notebook">
     <div class="brand">
       <img
-        alt="Kalmar"
-        width="147"
-        height="49"
-        src="/assets/kalmar-logo.png"
+        alt="Kalmar Saturn Rustbook"
+        width="184"
+        height="61"
+        src="/assets/kalmar-saturn-rustbook.png"
       /><button
         title="Recolher painel"
         aria-label="Recolher painel"
@@ -492,7 +492,7 @@
       </p>
     </div>
     <input hidden id="upload" type="file" accept=".csv,.parquet" />
-    <input hidden id="openfile" type="file" accept=".ipynb,.json" />
+    <input hidden id="openfile" type="file" accept=".irstnb" />
     <button id="lower" onclick="palette()">
       Pesquisar comandos <kbd>Ctrl K</kbd>
     </button>
@@ -508,12 +508,13 @@
         >
           ☰
         </button>
-        <img id="mobileLogo" src="/assets/kalmar-logo.png" alt="Kalmar" />
+        <img id="mobileLogo" src="/assets/kalmar-saturn-rustbook.png" alt="Kalmar Saturn Rustbook" />
         <input id="titlebox" aria-label="Título" /><span
           id="saved"
           role="status"
         ></span>
-        <button class="saveButton" onclick="save()">Salvar</button>
+        <button id="openNotebook" class="primary" onclick="$('openfile').click()" title="Carregar notebook .irstnb do computador">Abrir notebook</button>
+        <button class="saveButton" onclick="downloadBook()">Baixar .irstnb</button>
         <button onclick="$('compute').showModal()">Computação</button>
         <button class="shareButton" onclick="share()">Compartilhar</button>
       </header>
@@ -598,7 +599,7 @@
       <option value="gpu">GPU NVIDIA local</option>
     </select>
     <button id="applyDevice" onclick="switchDevice()">Aplicar</button>
-    <p id="deviceMessage" role="status"></p>
+    <p id="deviceMessage" role="status"></p><output id="utilization"></output>
     <h3>Destino dos prompts</h3>
     <p>
       Escolha um servidor de inferência para as células @chat. O kernel Rust
@@ -675,7 +676,7 @@
       completa nomes ou indenta. Ctrl + Shift + - divide a célula. Ctrl + S
       salva.
     </p>
-    <button onclick="downloadBook(false,true)">Baixar sem saídas</button>
+    <button onclick="downloadBook(true)">Baixar sem saídas</button>
   </dialog>
   <dialog id="suggest" aria-label="Sugestões Rust"></dialog>
   <dialog id="tensorView">
@@ -691,6 +692,9 @@
       sessão. Fechar mantém o estado.
     </p>
     <div id="steps"></div>
+    <label>GDB · Line <input type="number" min="1" value="1" id="breakLine" style="width:5em"></label>
+    <button id="stackReplay">Stack · Rust</button>
+    <pre id="stackTrace"></pre>
     <button id="step">Passo</button><button id="resume">Continuar</button>
     <pre id="debugLog"></pre>
     <h4>Variáveis</h4>
@@ -699,6 +703,7 @@
   </dialog>
   <script src="/format.js"></script>
   <script src="/editor.js"></script>
+  <script src="/i18n.js"></script>
   <script src="/workspace.js"></script>
   <script>
     const $ = (id) => document.getElementById(id),
@@ -871,23 +876,38 @@
         ? "◌ Executando…"
         : "● Rust  ·  " + (gpuMode ? "GPU" : "CPU");
     }
-    function replace(title, cells, metadata) {
+    const transformerName = "Transformer · encoder e decoder";
+    function replace(title, cells, metadata, example = null) {
       if (busy) return;
-      if (
-        doc.cells &&
-        !confirm(
-          "Substituir as células atuais? Exporte uma cópia para preservá-las.",
-        )
-      )
+      const previous = doc.example;
+      if (example && previous === example) return;
+      if (doc.cells && !previous &&
+          !confirm(translateUi("Substituir as células atuais? Exporte uma cópia para preservá-las.")))
         return;
+      const history = doc.examples ??= {};
+      if (previous && doc.cells) {
+        history[previous] = {
+          title: doc.title, cells: doc.cells, metadata: doc.metadata,
+          selected, savedAt: Date.now(),
+        };
+      }
+      const cached = example && history[example];
+      if (cached) delete history[example];
       remember();
-      doc.metadata = metadata;
-      doc.title = title;
-      doc.cells = cells;
-      recordLab(title);
-      selected = 0;
+      doc.example = example;
+      doc.metadata = cached ? cached.metadata : metadata;
+      doc.title = cached ? cached.title : title;
+      doc.cells = cached ? cached.cells : cells;
+      recordLab(example || title);
+      selected = cached?.selected || 0;
+      serial = doc.cells.reduce((n, c) => Number.isSafeInteger(c.num) ? Math.max(n, c.num) : n, 0);
       render();
+      notice(cached ? translateUi("Resultados salvos. As variáveis dependem do kernel atual.") : "");
       change();
+      if (previous) {
+        clearTimeout(timer);
+        save();
+      }
     }
     function lab(name) {
       replace(
@@ -896,19 +916,16 @@
           kind: source.startsWith("#") ? "md" : "rust",
           source,
         })),
+        undefined, name === "Novo notebook" ? null : name,
       );
     }
     async function tutorial() {
-      const response = await fetch("/transformer.ipynb");
+      if (doc?.examples?.[transformerName])
+        return replace(transformerName, [], undefined, transformerName);
+      const response = await fetch("/transformer.irstnb");
       if (!response.ok) throw Error("Exemplo indisponível");
       const data = await response.json();
-      replace(
-        "Transformer · encoder e decoder",
-        data.cells.map((c) => ({
-          kind: c.cell_type === "markdown" ? "md" : "rust",
-          source: c.source,
-        })),
-      );
+      replace(transformerName, importIrstnb(data), data.metadata, transformerName);
     }
     for (const [i, name] of Object.keys(examples).entries()) {
       let b = el("button", String(i + 1).padStart(2, "0") + "　" + name);
@@ -955,6 +972,7 @@
     function remember() {
       if (!doc?.cells) return;
       prior.push({
+        example: doc.example,
         metadata: doc.metadata,
         title: doc.title,
         cells: structuredClone(doc.cells),
@@ -966,7 +984,7 @@
       const from = redo ? future : prior,
         to = redo ? prior : future;
       if (!from.length || busy) return;
-      to.push({ metadata: doc.metadata, title: doc.title, cells: doc.cells });
+      to.push({ example: doc.example, metadata: doc.metadata, title: doc.title, cells: doc.cells });
       Object.assign(doc, from.pop());
       selected = 0;
       render();
@@ -1382,7 +1400,7 @@
         t.onkeydown = async (e) => {
           if (c.kind === "rust" && e.ctrlKey && e.code === "Space") {
             e.preventDefault();
-            completeRust(t).catch(notice);
+            completeRust(t, i).catch(notice);
             return;
           }
           if (editorKey(e, t, i)) return;
@@ -1670,22 +1688,11 @@
         e.target.value = "";
       }
     };
-    function downloadBook(rs, clean = false) {
-      let data = rs
-        ? doc.cells
-            .map((c) =>
-              c.kind === "md"
-                ? c.source
-                    .split("\n")
-                    .map((l) => "// " + l)
-                    .join("\n")
-                : c.source,
-            )
-            .join("\n\n")
-        : JSON.stringify(exportIpynb(doc, clean));
+    function downloadBook(clean = false) {
+      const data = JSON.stringify(exportIrstnb(doc, clean), null, 2);
       let a = el("a");
       a.href = URL.createObjectURL(new Blob([data]));
-      a.download = doc.title + (rs ? ".rs" : ".ipynb");
+      a.download = (doc.title || "Kalmar").replace(/\.irstnb$/i, "") + ".irstnb";
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     }
@@ -1694,19 +1701,9 @@
       if (!file) return;
       try {
         const book = JSON.parse(await file.text());
-        const cells = importIpynb(book);
-        const lang = book.metadata?.language_info?.name;
-        if (
-          lang &&
-          lang !== "rust" &&
-          !confirm(
-            "Arquivo " +
-              lang +
-              ". O Kalmar só executa Rust. Abrir para leitura e edição?",
-          )
-        )
-          return;
-        replace(file.name.replace(/\.ipynb$/i, ""), cells, book.metadata);
+        if (!/\.irstnb$/i.test(file.name)) throw Error("Use um arquivo .irstnb.");
+        const cells = importIrstnb(book);
+        replace(book.title || file.name.slice(0, -7), cells, book.metadata);
       } catch (e) {
         notice(e);
       } finally {
@@ -1730,7 +1727,10 @@
       loadProvider();
       setBusy(false);
       if (doc.cells) {
-        recordLab(doc.title);
+        if (doc.example === undefined && (Object.hasOwn(examples, doc.title) || doc.title === transformerName))
+          doc.example = doc.title;
+        serial = doc.cells.reduce((n, c) => Number.isSafeInteger(c.num) ? Math.max(n, c.num) : n, 0);
+        recordLab(doc.example || doc.title);
         render();
       } else lab("Energia solar");
       prepare();

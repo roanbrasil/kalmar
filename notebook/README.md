@@ -1,12 +1,18 @@
-# Kalmar Notebook
+# Kalmar Saturn Rustbook
 
-Editor web com células Rust e Markdown. Cada processo do servidor controla um documento e um kernel Evcxr persistente. Os exemplos usam as crates do workspace. O formato de intercâmbio é ipynb. O editor importa os textos das células e exporta também as saídas de texto. Arquivos .rs são trechos de código para o REPL.
+![Kalmar Saturn Rustbook](../assets/kalmar-saturn-rustbook.png)
+
+O editor inicia em inglês com fundo branco. O cabeçalho permite alternar entre inglês, francês, português e espanhol e escolher fundo preto. Ao trocar de exemplo, a sessão preserva células, resultados e contagens de execução. O arquivo `.irstnb` contém apenas o notebook ativo. Voltar a um exemplo recupera os resultados exibidos. As variáveis continuam vinculadas ao kernel em uso.
+
+Para usar o analisador semântico com Ctrl+Espaço, instale `rust-analyzer` e `rust-src` no toolchain usado por `.kalmar/rust`. A inspeção GDB recompila uma célula Rust independente em ambiente isolado. Use uma linha executável e consulte a pilha e as variáveis locais. Veja também [Google Drive e colaboração entre abas](DRIVE-TABS.md).
+
+Editor web com células Rust e Markdown. Cada processo do servidor controla um documento e um kernel Evcxr persistente. Os exemplos usam as crates do workspace. Use **Abrir notebook** e **Baixar .irstnb**. O formato nativo é JSON UTF-8 com `format: "kalmar"`, `language: "rust"`, `version: 1`, título e células `rust` ou `md`. A sessão local é salva automaticamente. Para abrir o editor, rode `bash notebook/open.sh --cpu` na raiz e mantenha o terminal aberto. Arquivos .rs são trechos de código para o REPL.
 
 ## Área de trabalho
 
 A barra de menus agrupa Arquivo, Editar, Exibir, Inserir, Célula, Executar, Kernel, Ferramentas e Ajuda. Use **Ctrl+K** para pesquisar comandos, **Exibir** para trocar o tema ou a numeração de linhas e **Arquivos** para enviar, reutilizar, baixar ou excluir CSV e Parquet da sessão. A exclusão exige confirmação. Reiniciar limpa os uploads. O histórico de execução da aba registra até 50 células.
 
-Ao importar ipynb 4, a interface preserva metadados, IDs válidos, anexos e as saídas originais até limpar ou reexecutar a célula. HTML importado aparece como texto. A opção de exportar sem saídas remove resultados, contagens e o estado de widgets, mas o código e os demais metadados ainda podem conter informações pessoais. Revise-os antes de compartilhar.
+Ao importar .irstnb, a interface preserva metadados, IDs válidos, anexos e as saídas originais até limpar ou reexecutar a célula. HTML importado aparece como texto. A opção de exportar sem saídas remove resultados, contagens e o estado de widgets, mas o código e os demais metadados ainda podem conter informações pessoais. Revise-os antes de compartilhar.
 
 ## Nesta máquina
 
@@ -97,7 +103,7 @@ Com a imagem GPU pronta, ajuste KALMAR_CUDA_LIB se necessário para apontar ao d
 
 ## Estudar um Transformer em Rust
 
-Na barra lateral, escolha **Transformer · encoder e decoder** e execute tudo em uma sessão nova. O [notebook](samples/transformer.ipynb) mostra tokens, embeddings, posições, projeções Q/K/V, atenção bidirecional, máscara causal, atenção cruzada, blocos residuais e treino com Adam. Compare os mapas das duas cabeças e acompanhe a geração até o token de fim. Varie a temperatura, top-k e top-p. As duas frases medem memorização. O treino desse exemplo usa CPU mesmo em sessões com CUDA.
+Na barra lateral, escolha **Transformer · encoder e decoder** e execute tudo em uma sessão nova. O [notebook](samples/transformer.irstnb) mostra tokens, embeddings, posições, projeções Q/K/V, atenção bidirecional, máscara causal, atenção cruzada, blocos residuais e treino com Adam. Compare os mapas das duas cabeças e acompanhe a geração até o token de fim. Varie a temperatura, top-k e top-p. As duas frases medem memorização. O treino desse exemplo usa CPU mesmo em sessões com CUDA.
 
 O servidor inicia o Evcxr em segundo plano. O cache preparado na construção contém dependências compiladas. Cada sessão extrai uma cópia privada e executa as células ao vivo. Aguarde o preparo inicial antes de medir o tempo das células. Para renovar apenas o cache CPU após atualizar as crates, rode `bash notebook/cache-cpu.sh`.
 
