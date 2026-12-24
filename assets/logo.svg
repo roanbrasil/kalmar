@@ -1,39 +1,63 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Octopus logo">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Octopus Kraken logo">
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#070a14"/>
-      <stop offset="100%" stop-color="#111827"/>
+    <radialGradient id="ocean" cx="50%" cy="35%" r="70%">
+      <stop offset="0%" stop-color="#132a3e"/>
+      <stop offset="60%" stop-color="#0b1523"/>
+      <stop offset="100%" stop-color="#050911"/>
+    </radialGradient>
+    <linearGradient id="krakenBody" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f97316"/>
+      <stop offset="55%" stop-color="#ea580c"/>
+      <stop offset="100%" stop-color="#9a3412"/>
     </linearGradient>
-    <linearGradient id="octo" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#22d3ee"/>
-      <stop offset="50%" stop-color="#6366f1"/>
-      <stop offset="100%" stop-color="#a855f7"/>
+    <linearGradient id="tentacleGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fb923c"/>
+      <stop offset="100%" stop-color="#e11d48"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.2"/>
+      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.2"/>
     </linearGradient>
   </defs>
 
-  <rect width="256" height="256" rx="48" fill="url(#bg)"/>
+  <!-- Background badge -->
+  <rect width="256" height="256" rx="48" fill="url(#ocean)"/>
+  <circle cx="128" cy="116" r="88" fill="none" stroke="#38bdf8" stroke-opacity="0.12" stroke-width="2"/>
 
-  <!-- 8 curved tentacles -->
-  <g fill="none" stroke="url(#octo)" stroke-width="14" stroke-linecap="round">
-    <path d="M84 140 C58 148, 40 166, 36 186"/>
-    <path d="M94 146 C72 168, 56 188, 60 212"/>
-    <path d="M108 152 C98 180, 90 198, 96 220"/>
-    <path d="M122 154 C120 182, 118 202, 120 222"/>
-    <path d="M134 154 C136 182, 138 202, 136 222"/>
-    <path d="M148 152 C158 180, 166 198, 160 220"/>
-    <path d="M162 146 C184 168, 200 188, 196 212"/>
-    <path d="M172 140 C198 148, 216 166, 220 186"/>
+  <!-- Outer sweeping Kraken tentacles -->
+  <g fill="none" stroke="url(#tentacleGlow)" stroke-linecap="round">
+    <path d="M84 148 C48 142, 28 112, 34 78 C36 66, 46 60, 52 68 C46 92, 62 118, 92 128" stroke-width="11"/>
+    <path d="M172 148 C208 142, 228 112, 222 78 C220 66, 210 60, 204 68 C210 92, 194 118, 164 128" stroke-width="11"/>
+    <path d="M88 158 C56 168, 36 188, 28 216" stroke-width="12"/>
+    <path d="M168 158 C200 168, 220 188, 228 216" stroke-width="12"/>
+    <path d="M104 162 C86 188, 72 206, 68 230" stroke-width="11"/>
+    <path d="M152 162 C170 188, 184 206, 188 230" stroke-width="11"/>
+    <path d="M118 164 C112 192, 108 210, 110 232" stroke-width="10"/>
+    <path d="M138 164 C144 192, 148 210, 146 232" stroke-width="10"/>
   </g>
 
-  <!-- Octopus mantle / head (distinct pear-dome silhouette) -->
-  <path
-    d="M128 38 C86 38, 68 72, 74 114 C78 140, 98 156, 128 156 C158 156, 178 140, 182 114 C188 72, 170 38, 128 38 Z"
-    fill="url(#octo)"
-  />
+  <!-- Kraken angular mantle / crown -->
+  <path d="M128 32
+           L158 58
+           C172 78, 174 108, 164 134
+           L150 158
+           L128 168
+           L106 158
+           L92 134
+           C82 108, 84 78, 98 58 Z"
+        fill="url(#krakenBody)"/>
 
-  <!-- Eyes -->
-  <circle cx="106" cy="112" r="10" fill="#070a14"/>
-  <circle cx="150" cy="112" r="10" fill="#070a14"/>
-  <circle cx="109" cy="109" r="3.2" fill="#e0f2fe"/>
-  <circle cx="153" cy="109" r="3.2" fill="#e0f2fe"/>
+  <!-- Ridge highlights on mantle -->
+  <path d="M128 42 L144 68 C150 84, 150 100, 144 114" fill="none" stroke="#fdba74" stroke-opacity="0.45" stroke-width="4" stroke-linecap="round"/>
+  <path d="M128 42 L112 68 C106 84, 106 100, 112 114" fill="none" stroke="#fdba74" stroke-opacity="0.45" stroke-width="4" stroke-linecap="round"/>
+
+  <!-- Fierce glowing eyes -->
+  <polygon points="98,118 120,126 112,134 96,128" fill="#0f172a"/>
+  <polygon points="158,118 136,126 144,134 160,128" fill="#0f172a"/>
+  <polygon points="103,121 116,126 111,130 101,126" fill="#38bdf8"/>
+  <polygon points="153,121 140,126 145,130 155,126" fill="#38bdf8"/>
+
+  <!-- Stylized abyssal wave line -->
+  <path d="M18 206 Q54 192, 90 206 T162 206 T238 206" fill="none" stroke="url(#wave)" stroke-width="4" stroke-linecap="round"/>
 </svg>
