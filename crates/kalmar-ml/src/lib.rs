@@ -3,6 +3,8 @@
 
 pub mod conformal;
 pub mod ensemble;
+pub mod online;
+pub mod semi;
 pub mod supervised;
 pub mod trees;
 pub mod unsupervised;
