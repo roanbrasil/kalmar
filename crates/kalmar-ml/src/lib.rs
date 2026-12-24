@@ -5,6 +5,7 @@ pub mod causal;
 mod check;
 pub mod conformal;
 pub mod ensemble;
+pub mod extra;
 #[cfg(test)]
 mod fixtures;
 mod labels;
