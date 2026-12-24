@@ -33,7 +33,13 @@ pub fn histogram(title: &str, values: &[f64], max_bins: usize) -> Result<String>
 }
 
 /// Generates a Vega-Lite v5 scatter plot specification.
-pub fn scatter(title: &str, xs: &[f64], ys: &[f64], x_label: &str, y_label: &str) -> Result<String> {
+pub fn scatter(
+    title: &str,
+    xs: &[f64],
+    ys: &[f64],
+    x_label: &str,
+    y_label: &str,
+) -> Result<String> {
     if xs.is_empty() {
         return Err(KalmarError::EmptyInput("xs"));
     }

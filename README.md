@@ -10,15 +10,16 @@
 
 | Crate | Purpose | Status |
 | :--- | :--- | :--- |
-| `kalmar-core` | Base traits (`Estimator`, `Transformer`, `Predictor`, `ProbabilisticPredictor`), `Matrix`, `KalmarError` | ✅ Fase 1 |
-| `kalmar-metrics` | Classification, regression, ranking & RAG metrics (`accuracy`, `f1_score`, `mse`, `r2_score`, `mrr`) | ✅ Fase 1 |
-| `kalmar-stats` | Descriptive stats, correlations, and drift detection (`mean`, `std_dev`, `pearson`, `psi`) | ✅ Fase 1 |
-| `kalmar` | Umbrella crate re-exporting all tentacle crates behind feature flags | ✅ Fase 1 |
-| `kalmar-pipeline` | `Pipeline`, `ColumnTransformer`, scalers, encoders, cross-validation | 📋 Planned |
-| `kalmar-viz` | Declarative Vega-Lite JSON specs for HTML & AIDE Studio | 📋 Planned |
-| `kalmar-xai` | Permutation importance, SHAP-like explanations, PDP/ICE | 📋 Planned |
-| `kalmar-opt` | Grid, Random, and TPE/Bayesian HPO | 📋 Planned |
-| `kalmar-track` | Local-first experiment tracking & model registry (`.kalmar/`) | 📋 Planned |
+| `kalmar-core` | Base traits (`Estimator`, `Transformer`, `Predictor`, `ProbabilisticPredictor`), `Matrix`, `KalmarError` | Implemented |
+| `kalmar-tensor` | Dense `Tensor`: `add`, `sub`, `mul`, `scale`, `matmul`, `transpose`, `reshape`, `relu`, `sigmoid`, `sum`, `mean` | Implemented (basic) |
+| `kalmar-metrics` | `accuracy`, `precision`, `recall`, `f1_score`, `log_loss`, `brier_score`, `roc_auc`, `mse`, `rmse`, `mae`, `r2_score`, `mrr`, `ndcg_at_k` | Implemented; PR-AUC, ECE and clustering metrics are open (#3) |
+| `kalmar-stats` | `mean`, `variance`, `std_dev`, `pearson`, `spearman`, `psi`, `js_divergence`, `moving_average` | Implemented; hypothesis tests, GLM and time series are open (#2) |
+| `kalmar-pipeline` | `StandardScaler`, `MinMaxScaler`, `KFold` | Started; `Pipeline`, `ColumnTransformer` and encoders are open (#1) |
+| `kalmar-viz` | Vega-Lite v5 spec generators: `histogram`, `scatter`, `bar_chart`, `confusion_matrix_spec` | Started (#4) |
+| `kalmar-xai` | `permutation_importance`, `partial_dependence` | Started; KernelSHAP and ICE are open (#5) |
+| `kalmar-opt` | `grid_search`, `random_search` over a `ParamSpace` | Started; TPE/Bayesian search is open (#6) |
+| `kalmar-track` | Local-first `Tracker` with runs (`log_param`, `log_metric`, `log_tag`, `best_run`) and a model registry | Started (#7) |
+| `kalmar` | Umbrella crate: re-exports `core` and, behind feature flags, `metrics`, `stats`, `pipeline` and `viz` | `xai`, `opt`, `track` and `tensor` are not re-exported yet |
 
 ## Quick check
 
@@ -29,3 +30,7 @@ cargo test --workspace
 ## Note on naming
 
 On `crates.io`, `kalmar` and `kalmar-core` are already taken. Candidate crate names that are currently available on `crates.io`: `kalmar-ml`, `tako-ml`, `octoml`.
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT), at your option.
