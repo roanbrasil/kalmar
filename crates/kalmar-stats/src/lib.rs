@@ -1,6 +1,15 @@
 //! Descriptive statistics, correlation, time series, and distribution drift detection.
 
+pub mod hypothesis;
 pub mod math;
+mod special;
+pub mod timeseries;
+
+pub use hypothesis::{
+    anova, chi2_goodness_of_fit, chi2_independence, ks_2samp, mann_whitney_u, t_test_ind,
+    t_test_paired, TestResult,
+};
+pub use timeseries::{exponential_smoothing, seasonal_decompose, SeasonalDecomposition};
 
 use kalmar_core::{KalmarError, Result};
 
@@ -91,6 +100,59 @@ pub fn spearman(x: &[f64], y: &[f64]) -> Result<f64> {
     let rx = average_ranks(x);
     let ry = average_ranks(y);
     pearson(&rx, &ry)
+}
+
+/// Kendall rank correlation (tau-b, which corrects for ties) in `[-1.0, 1.0]`. Takes `O(n^2)` time.
+pub fn kendall(x: &[f64], y: &[f64]) -> Result<f64> {
+    if x.is_empty() {
+        return Err(KalmarError::EmptyInput("x"));
+    }
+    if x.len() != y.len() {
+        return Err(KalmarError::LengthMismatch {
+            expected: x.len(),
+            got: y.len(),
+        });
+    }
+    let (mut score, mut untied_x, mut untied_y) = (0.0, 0.0, 0.0);
+    for i in 1..x.len() {
+        for j in 0..i {
+            let (dx, dy) = (x[i] - x[j], y[i] - y[j]);
+            if dx != 0.0 {
+                untied_x += 1.0;
+            }
+            if dy != 0.0 {
+                untied_y += 1.0;
+            }
+            if dx != 0.0 && dy != 0.0 {
+                score += dx.signum() * dy.signum();
+            }
+        }
+    }
+    let denom: f64 = f64::sqrt(untied_x) * f64::sqrt(untied_y);
+    Ok(if denom == 0.0 { 0.0 } else { score / denom })
+}
+
+/// Wasserstein-1 (earth mover's) distance between two samples, in the unit of the data.
+pub fn wasserstein_1d(a: &[f64], b: &[f64]) -> Result<f64> {
+    if a.is_empty() {
+        return Err(KalmarError::EmptyInput("a"));
+    }
+    if b.is_empty() {
+        return Err(KalmarError::EmptyInput("b"));
+    }
+    // Area between the two empirical distribution functions.
+    let mut steps: Vec<(f64, f64)> = a
+        .iter()
+        .map(|&v| (v, 1.0 / a.len() as f64))
+        .chain(b.iter().map(|&v| (v, -1.0 / b.len() as f64)))
+        .collect();
+    steps.sort_by(|p, q| p.0.total_cmp(&q.0));
+    let (mut gap, mut area) = (0.0_f64, 0.0);
+    for pair in steps.windows(2) {
+        gap += pair[0].1;
+        area += gap.abs() * (pair[1].0 - pair[0].0);
+    }
+    Ok(area)
 }
 
 /// Population Stability Index (PSI) between two discrete probability distributions.
@@ -186,5 +248,18 @@ mod tests {
     fn moving_average_basics() {
         let ma = moving_average(&[1.0, 2.0, 3.0, 4.0], 2).unwrap();
         assert_eq!(ma, vec![1.5, 2.5, 3.5]);
+    }
+
+    #[test]
+    fn kendall_and_wasserstein_match_scipy() {
+        let x = [1.0, 2.0, 2.0, 3.0, 4.0, 5.0];
+        let y = [2.0, 1.0, 3.0, 3.0, 5.0, 4.0];
+        assert!((kendall(&x, &y).unwrap() - 0.6428571428571429).abs() < 1e-12);
+
+        let a = [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.7];
+        let b = [5.0, 5.2, 5.9, 6.4, 5.7];
+        assert!((wasserstein_1d(&a, &b).unwrap() - 0.1575).abs() < 1e-12);
+        assert!(wasserstein_1d(&a, &a).unwrap().abs() < 1e-12);
+        assert!(wasserstein_1d(&a, &[]).is_err());
     }
 }

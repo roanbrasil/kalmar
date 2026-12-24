@@ -1,6 +1,6 @@
 //! Evaluation metrics for classification, regression, and ranking / RAG.
 
-use kalmar_core::{KalmarError, Result};
+use kalmar_core::{KalmarError, Matrix, Result};
 
 fn check_same_non_empty<T, U>(y_true: &[T], y_pred: &[U]) -> Result<()> {
     if y_true.is_empty() {
@@ -151,6 +151,59 @@ pub fn roc_auc(y_true: &[bool], y_score: &[f64]) -> Result<f64> {
     Ok(u / (n_pos * n_neg) as f64)
 }
 
+/// Average precision, the step-wise area under the precision-recall curve.
+///
+/// Unlike trapezoidal PR-AUC, it does not interpolate between points, which would be optimistic.
+pub fn average_precision(y_true: &[bool], y_score: &[f64]) -> Result<f64> {
+    check_same_non_empty(y_true, y_score)?;
+    let n_pos = y_true.iter().filter(|&&t| t).count();
+    if n_pos == 0 {
+        return Err(KalmarError::InvalidParameter {
+            name: "y_true",
+            reason: "must contain at least one positive sample".into(),
+        });
+    }
+    let mut pairs: Vec<(f64, bool)> = y_score
+        .iter()
+        .copied()
+        .zip(y_true.iter().copied())
+        .collect();
+    pairs.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let (mut tp, mut seen, mut ap) = (0usize, 0usize, 0.0);
+    // Equal scores share one threshold, so they enter the curve together.
+    for group in pairs.chunk_by(|a, b| a.0 == b.0) {
+        let hits = group.iter().filter(|(_, pos)| *pos).count();
+        tp += hits;
+        seen += group.len();
+        ap += (hits as f64 / n_pos as f64) * (tp as f64 / seen as f64);
+    }
+    Ok(ap)
+}
+
+/// Expected Calibration Error with `n_bins` equal-width bins over the positive-class probability.
+pub fn expected_calibration_error(y_true: &[bool], y_prob: &[f64], n_bins: usize) -> Result<f64> {
+    check_same_non_empty(y_true, y_prob)?;
+    if n_bins == 0 {
+        return Err(KalmarError::InvalidParameter {
+            name: "n_bins",
+            reason: "must be >= 1".into(),
+        });
+    }
+    if y_prob.iter().any(|p| !(0.0..=1.0).contains(p)) {
+        return Err(KalmarError::InvalidParameter {
+            name: "y_prob",
+            reason: "probabilities must be in 0.0..=1.0".into(),
+        });
+    }
+    // Sum of (outcome - probability) per bin; the bin sizes cancel out in the weighted average.
+    let mut gaps = vec![0.0; n_bins];
+    for (&t, &p) in y_true.iter().zip(y_prob) {
+        let bin = ((p * n_bins as f64) as usize).min(n_bins - 1);
+        gaps[bin] += f64::from(u8::from(t)) - p;
+    }
+    Ok(gaps.iter().map(|g| g.abs()).sum::<f64>() / y_true.len() as f64)
+}
+
 /// Mean Squared Error (MSE).
 pub fn mse(y_true: &[f64], y_pred: &[f64]) -> Result<f64> {
     check_same_non_empty(y_true, y_pred)?;
@@ -210,6 +263,128 @@ pub fn mrr(ranked_relevances: &[&[bool]]) -> Result<f64> {
         })
         .sum();
     Ok(total / ranked_relevances.len() as f64)
+}
+
+fn hits_at_k(relevances: &[bool], k: usize) -> Result<usize> {
+    if k == 0 {
+        return Err(KalmarError::InvalidParameter {
+            name: "k",
+            reason: "must be >= 1".into(),
+        });
+    }
+    Ok(relevances.iter().take(k).filter(|&&r| r).count())
+}
+
+/// Fraction of the first `k` results that are relevant. Missing results count as misses.
+pub fn precision_at_k(relevances: &[bool], k: usize) -> Result<f64> {
+    Ok(hits_at_k(relevances, k)? as f64 / k as f64)
+}
+
+/// Fraction of all `total_relevant` items found in the first `k` results. Pass the number of
+/// relevant items in the whole corpus, not only among the retrieved ones.
+pub fn recall_at_k(relevances: &[bool], k: usize, total_relevant: usize) -> Result<f64> {
+    let hits = hits_at_k(relevances, k)?;
+    if total_relevant < relevances.iter().filter(|&&r| r).count() || total_relevant == 0 {
+        return Err(KalmarError::InvalidParameter {
+            name: "total_relevant",
+            reason: "must be >= 1 and cover every relevant result in the list".into(),
+        });
+    }
+    Ok(hits as f64 / total_relevant as f64)
+}
+
+fn distance(a: &[f64], b: &[f64]) -> f64 {
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| (x - y).powi(2))
+        .sum::<f64>()
+        .sqrt()
+}
+
+/// Maps labels to `0..k` and returns them with the size of each cluster.
+fn cluster_sizes(x: &Matrix, labels: &[usize]) -> Result<(Vec<usize>, Vec<usize>)> {
+    if x.rows != labels.len() {
+        return Err(KalmarError::LengthMismatch {
+            expected: x.rows,
+            got: labels.len(),
+        });
+    }
+    let mut distinct = labels.to_vec();
+    distinct.sort_unstable();
+    distinct.dedup();
+    if distinct.len() < 2 || distinct.len() >= x.rows {
+        return Err(KalmarError::InvalidParameter {
+            name: "labels",
+            reason: "needs at least 2 clusters and fewer clusters than samples".into(),
+        });
+    }
+    let mut sizes = vec![0; distinct.len()];
+    let dense = labels
+        .iter()
+        .map(|l| {
+            let c = distinct.partition_point(|d| d < l);
+            sizes[c] += 1;
+            c
+        })
+        .collect();
+    Ok((dense, sizes))
+}
+
+/// Mean silhouette coefficient in `[-1.0, 1.0]` with Euclidean distance; higher is better. A
+/// cluster with one sample scores 0. Takes `O(n^2)` time.
+pub fn silhouette_score(x: &Matrix, labels: &[usize]) -> Result<f64> {
+    let (labels, sizes) = cluster_sizes(x, labels)?;
+    let mut total = 0.0;
+    for (i, &own) in labels.iter().enumerate() {
+        if sizes[own] == 1 {
+            continue;
+        }
+        let mut sums = vec![0.0; sizes.len()];
+        for (j, &c) in labels.iter().enumerate() {
+            sums[c] += distance(x.row(i), x.row(j));
+        }
+        let a = sums[own] / (sizes[own] - 1) as f64;
+        let b = (0..sizes.len())
+            .filter(|&c| c != own)
+            .map(|c| sums[c] / sizes[c] as f64)
+            .fold(f64::INFINITY, f64::min);
+        let scale = a.max(b);
+        if scale > 0.0 {
+            total += (b - a) / scale;
+        }
+    }
+    Ok(total / labels.len() as f64)
+}
+
+/// Davies-Bouldin index: average similarity of each cluster to its closest one. Lower is better.
+/// It is infinite when two clusters share a centroid.
+pub fn davies_bouldin_score(x: &Matrix, labels: &[usize]) -> Result<f64> {
+    let (labels, sizes) = cluster_sizes(x, labels)?;
+    let k = sizes.len();
+    let mut centroids = vec![vec![0.0; x.cols]; k];
+    for (i, &c) in labels.iter().enumerate() {
+        for (m, v) in centroids[c].iter_mut().zip(x.row(i)) {
+            *m += v / sizes[c] as f64;
+        }
+    }
+    let mut spread = vec![0.0; k];
+    for (i, &c) in labels.iter().enumerate() {
+        spread[c] += distance(x.row(i), &centroids[c]) / sizes[c] as f64;
+    }
+    let mut total = 0.0;
+    for a in 0..k {
+        let mut worst = 0.0_f64;
+        for b in (0..k).filter(|&b| b != a) {
+            let separation = distance(&centroids[a], &centroids[b]);
+            worst = worst.max(if separation == 0.0 {
+                f64::INFINITY
+            } else {
+                (spread[a] + spread[b]) / separation
+            });
+        }
+        total += worst;
+    }
+    Ok(total / k as f64)
 }
 
 /// Normalized Discounted Cumulative Gain at cutoff `k` (`NDCG@k`).
@@ -276,5 +451,48 @@ mod tests {
         let q2 = [true, false, false];
         assert!((mrr(&[&q1, &q2]).unwrap() - 0.75).abs() < 1e-12);
         assert!((ndcg_at_k(&[3.0, 2.0, 1.0], 3).unwrap() - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn average_precision_matches_scikit_learn_with_ties() {
+        let y = [false, false, true, true, false, true, false, true];
+        let s = [0.1, 0.4, 0.35, 0.8, 0.4, 0.4, 0.2, 0.9];
+        assert!((average_precision(&y, &s).unwrap() - 0.8166666666666667).abs() < 1e-12);
+        assert!(average_precision(&[false], &[0.5]).is_err());
+    }
+
+    #[test]
+    fn calibration_error_averages_bin_gaps() {
+        // Bin [0, 0.5): mean probability 0.2, no positives. Bin [0.5, 1]: 0.9 against 0.5.
+        let y = [false, false, true, false];
+        let p = [0.1, 0.3, 0.8, 1.0];
+        assert!((expected_calibration_error(&y, &p, 2).unwrap() - 0.3).abs() < 1e-12);
+        assert!(expected_calibration_error(&y, &[0.1, 0.3, 0.8, 1.1], 2).is_err());
+    }
+
+    #[test]
+    fn retrieval_metrics_at_k() {
+        let hits = [true, false, true];
+        assert!((precision_at_k(&hits, 2).unwrap() - 0.5).abs() < 1e-12);
+        assert!((precision_at_k(&hits, 4).unwrap() - 0.5).abs() < 1e-12);
+        assert!((recall_at_k(&hits, 3, 4).unwrap() - 0.5).abs() < 1e-12);
+        assert!(recall_at_k(&hits, 3, 1).is_err());
+        assert!(precision_at_k(&hits, 0).is_err());
+    }
+
+    #[test]
+    fn clustering_scores_match_scikit_learn() {
+        #[rustfmt::skip]
+        let data = vec![
+            0.0, 0.0, 0.0, 1.0, 1.0, 0.0,
+            8.0, 8.0, 8.0, 9.0, 9.0, 8.0,
+            4.0, 4.0,
+        ];
+        let x = Matrix::new(7, 2, data).unwrap();
+        let labels = [7, 7, 7, 2, 2, 2, 5];
+        assert!((silhouette_score(&x, &labels).unwrap() - 0.6837952975562581).abs() < 1e-12);
+        assert!((davies_bouldin_score(&x, &labels).unwrap() - 0.1226260253416609).abs() < 1e-12);
+        assert!(silhouette_score(&x, &[1; 7]).is_err());
+        assert!(davies_bouldin_score(&x, &[1, 2]).is_err());
     }
 }
