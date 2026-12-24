@@ -1,6 +1,7 @@
 //! Classical machine learning algorithms implementing `kalmar-core` traits.
 
 pub mod conformal;
+pub mod ensemble;
 pub mod supervised;
 pub mod trees;
 pub mod unsupervised;
