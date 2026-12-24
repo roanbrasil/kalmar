@@ -14,20 +14,26 @@ let model = LinearRegression.fit(&x, &y)?;
 let preds = model.predict(&Matrix::new(1, 1, vec![5.0])?)?;
 ```
 
-## Autograd + Adam (`kalmar-tensor`)
+## Train a neural network (`kalmar-tensor`)
 
 ```rust
+use kalmar_tensor::Tensor;
 use kalmar_tensor::autograd::Tape;
-use kalmar_tensor::nn::{Adam, Optimizer};
+use kalmar_tensor::nn::{Adam, Mlp, Optimizer, Params};
 
-let mut tape = Tape::new();
-let x = tape.var(2.0);
-let y = tape.var(3.0);
-let xy = tape.mul(x, y);
-let out = tape.relu(tape.add(xy, x));
-let grads = tape.backward(out); // df/dx = 4.0, df/dy = 2.0
+// XOR with one hidden layer.
+let x = Tensor::from_vec(vec![4, 2], vec![0., 0., 0., 1., 1., 0., 1., 1.])?;
+let y = [0, 1, 1, 0];
+let mut params = Params::new(42);
+let model = Mlp::new(&mut params, &[2, 16, 2])?;
+let mut optimizer = Optimizer::Adam(Adam::new(params.numel(), 0.05));
 
-let mut params = vec![0.0];
-let mut opt = Optimizer::Adam(Adam::new(1, 0.1));
-opt.step(&mut params, &[grads[x.0]])?;
+for _ in 0..300 {
+    let mut tape = Tape::with_params(&params);
+    let input = tape.constant(x.clone());
+    let logits = model.forward(&mut tape, input)?;
+    let loss = tape.cross_entropy(logits, &y)?;
+    let gradients = tape.backward(loss)?;
+    optimizer.apply(&mut params, &gradients)?;
+}
 ```

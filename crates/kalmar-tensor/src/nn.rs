@@ -1,8 +1,124 @@
-//! Lightweight neural network primitives: softmax, cross-entropy, `Linear`, and `SGD`.
+//! Neural network layers, parameters and optimizers.
+//!
+//! ```
+//! use kalmar_tensor::autograd::Tape;
+//! use kalmar_tensor::nn::{Adam, Mlp, Optimizer, Params};
+//! use kalmar_tensor::Tensor;
+//!
+//! // XOR with one hidden layer.
+//! let x = Tensor::from_vec(vec![4, 2], vec![0., 0., 0., 1., 1., 0., 1., 1.])?;
+//! let y = [0, 1, 1, 0];
+//! let mut params = Params::new(42);
+//! let model = Mlp::new(&mut params, &[2, 16, 2])?;
+//! let mut optimizer = Optimizer::Adam(Adam::new(params.numel(), 0.05));
+//!
+//! let mut loss = f64::INFINITY;
+//! for _ in 0..300 {
+//!     let mut tape = Tape::with_params(&params);
+//!     let input = tape.constant(x.clone());
+//!     let logits = model.forward(&mut tape, input)?;
+//!     let error = tape.cross_entropy(logits, &y)?;
+//!     loss = tape.value(error).data()[0];
+//!     let gradients = tape.backward(error)?;
+//!     optimizer.apply(&mut params, &gradients)?;
+//! }
+//! assert!(loss < 0.01);
+//! # Ok::<(), kalmar_core::KalmarError>(())
+//! ```
 
 use kalmar_core::{KalmarError, Result};
 
+use crate::autograd::{Gradients, Tape, Var};
 use crate::Tensor;
+
+/// Handle to a tensor in [`Params`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ParamId(pub(crate) usize);
+
+/// Trainable tensors of a model. Layers keep only the [`ParamId`]s, so two layers can share a
+/// weight, and an optimizer updates everything in one place.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Params {
+    tensors: Vec<Tensor>,
+    random_state: u64,
+}
+
+impl Params {
+    /// Empty set. `seed` makes the random initialization reproducible.
+    pub fn new(seed: u64) -> Self {
+        Self {
+            tensors: Vec::new(),
+            random_state: seed,
+        }
+    }
+
+    pub fn add(&mut self, value: Tensor) -> ParamId {
+        self.tensors.push(value);
+        ParamId(self.tensors.len() - 1)
+    }
+
+    /// Adds a tensor with values drawn uniformly from `-bound..bound`.
+    pub fn add_uniform(&mut self, shape: Vec<usize>, bound: f64) -> ParamId {
+        let mut value = Tensor::zeros(shape);
+        for v in &mut value.data {
+            *v = bound * (2.0 * self.next_unit() - 1.0);
+        }
+        self.add(value)
+    }
+
+    /// Panics if `id` comes from another set that is larger than this one.
+    pub fn get(&self, id: ParamId) -> &Tensor {
+        &self.tensors[id.0]
+    }
+
+    /// Replaces a tensor by one of the same shape, for example to load trained weights.
+    pub fn set(&mut self, id: ParamId, value: Tensor) -> Result<()> {
+        let current = &mut self.tensors[id.0];
+        if current.shape() != value.shape() {
+            return Err(KalmarError::InvalidParameter {
+                name: "value",
+                reason: format!(
+                    "shape {:?} differs from {:?}",
+                    value.shape(),
+                    current.shape()
+                ),
+            });
+        }
+        *current = value;
+        Ok(())
+    }
+
+    /// Number of tensors.
+    pub fn len(&self) -> usize {
+        self.tensors.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.tensors.is_empty()
+    }
+
+    /// Number of trainable values in all tensors.
+    pub fn numel(&self) -> usize {
+        self.tensors.iter().map(Tensor::numel).sum()
+    }
+
+    /// Uniform in `0.0..1.0` (SplitMix64).
+    fn next_unit(&mut self) -> f64 {
+        self.random_state = self.random_state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.random_state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^= z >> 31;
+        (z >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// Logarithm of the softmax. Exact also where the softmax itself rounds to 0.
+pub(crate) fn log_softmax(logits: &[f64]) -> Vec<f64> {
+    let max = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let log_sum = logits.iter().map(|l| (l - max).exp()).sum::<f64>().ln();
+    logits.iter().map(|l| l - max - log_sum).collect()
+}
 
 /// Numerically stable softmax over a slice of logits.
 pub fn softmax(logits: &[f64]) -> Result<Vec<f64>> {
@@ -109,48 +225,72 @@ pub fn cross_entropy(logits: &[f64], target_idx: usize) -> Result<f64> {
             reason: format!("out of bounds for {} classes", logits.len()),
         });
     }
-    let probs = softmax(logits)?;
-    Ok(-probs[target_idx].max(1e-15).ln())
+    Ok(-log_softmax(logits)[target_idx])
 }
 
 /// Dense affine layer: `y = x @ W^T + b` where `W` has shape `[out_features, in_features]`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Linear {
-    pub weight: Tensor,
-    pub bias: Vec<f64>,
+    pub weight: ParamId,
+    pub bias: ParamId,
 }
 
 impl Linear {
-    pub fn new(weight: Tensor, bias: Vec<f64>) -> Result<Self> {
-        if weight.shape().len() != 2 {
+    /// Random layer with the default initialization of PyTorch.
+    pub fn new(params: &mut Params, in_features: usize, out_features: usize) -> Result<Self> {
+        if in_features == 0 || out_features == 0 {
             return Err(KalmarError::InvalidParameter {
-                name: "weight",
-                reason: "must be a 2D tensor [out_features, in_features]".into(),
+                name: "features",
+                reason: "must be >= 1".into(),
             });
         }
-        let out_features = weight.shape()[0];
-        if bias.len() != out_features {
-            return Err(KalmarError::LengthMismatch {
-                expected: out_features,
-                got: bias.len(),
-            });
-        }
-        Ok(Self { weight, bias })
+        let bound = 1.0 / (in_features as f64).sqrt();
+        Ok(Self {
+            weight: params.add_uniform(vec![out_features, in_features], bound),
+            bias: params.add_uniform(vec![out_features], bound),
+        })
     }
 
     /// Forward pass for a batch `x` of shape `[batch, in_features]`.
-    pub fn forward(&self, x: &Tensor) -> Result<Tensor> {
-        let wt = self.weight.transpose()?;
-        let out = x.matmul(&wt)?;
-        let rows = out.shape()[0];
-        let cols = out.shape()[1];
-        let mut data = out.data().to_vec();
-        for r in 0..rows {
-            for c in 0..cols {
-                data[r * cols + c] += self.bias[c];
-            }
+    pub fn forward(&self, tape: &mut Tape, x: Var) -> Result<Var> {
+        let (weight, bias) = (tape.param(self.weight), tape.param(self.bias));
+        let product = tape.matmul_transposed(x, weight)?;
+        tape.add(product, bias)
+    }
+}
+
+/// Stack of [`Linear`] layers with ReLU between them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mlp {
+    pub layers: Vec<Linear>,
+}
+
+impl Mlp {
+    /// `sizes` holds the number of inputs, of units in each hidden layer, and of outputs.
+    pub fn new(params: &mut Params, sizes: &[usize]) -> Result<Self> {
+        if sizes.len() < 2 {
+            return Err(KalmarError::InvalidParameter {
+                name: "sizes",
+                reason: "needs at least the input and output sizes".into(),
+            });
         }
-        Tensor::from_vec(vec![rows, cols], data)
+        let layers = sizes
+            .windows(2)
+            .map(|pair| Linear::new(params, pair[0], pair[1]))
+            .collect::<Result<_>>()?;
+        Ok(Self { layers })
+    }
+
+    /// Forward pass for a batch of shape `[batch, inputs]`. The last layer has no activation.
+    pub fn forward(&self, tape: &mut Tape, x: Var) -> Result<Var> {
+        let mut out = x;
+        for (i, layer) in self.layers.iter().enumerate() {
+            if i > 0 {
+                out = tape.relu(out);
+            }
+            out = layer.forward(tape, out)?;
+        }
+        Ok(out)
     }
 }
 
@@ -208,20 +348,21 @@ impl Adam {
             });
         }
         self.t += 1;
-        let b1t = self.beta1.powi(self.t as i32);
-        let b2t = self.beta2.powi(self.t as i32);
-        for i in 0..params.len() {
-            let g = grads[i];
-            self.m[i] = self.beta1 * self.m[i] + (1.0 - self.beta1) * g;
-            self.v[i] = self.beta2 * self.v[i] + (1.0 - self.beta2) * g * g;
-            let m_hat = self.m[i] / (1.0 - b1t);
-            let v_hat = self.v[i] / (1.0 - b2t);
-            if self.weight_decay > 0.0 {
-                params[i] *= 1.0 - self.lr * self.weight_decay;
-            }
-            params[i] -= self.lr * m_hat / (v_hat.sqrt() + self.eps);
-        }
+        self.update(0, params, grads);
         Ok(())
+    }
+
+    /// Updates the values whose state starts at `offset`.
+    fn update(&mut self, offset: usize, params: &mut [f64], grads: &[f64]) {
+        let b1t = 1.0 - self.beta1.powf(self.t as f64);
+        let b2t = 1.0 - self.beta2.powf(self.t as f64);
+        let state = self.m[offset..].iter_mut().zip(&mut self.v[offset..]);
+        for ((p, &g), (m, v)) in params.iter_mut().zip(grads).zip(state) {
+            *m = self.beta1 * *m + (1.0 - self.beta1) * g;
+            *v = self.beta2 * *v + (1.0 - self.beta2) * g * g;
+            *p *= 1.0 - self.lr * self.weight_decay;
+            *p -= self.lr * (*m / b1t) / ((*v / b2t).sqrt() + self.eps);
+        }
     }
 }
 
@@ -238,6 +379,31 @@ impl Optimizer {
             Self::Sgd { lr } => sgd_step(params, grads, *lr),
             Self::Adam(adam) => adam.step(params, grads),
         }
+    }
+
+    /// Updates all parameters that have a gradient. Adam must be created for `params.numel()`
+    /// values.
+    pub fn apply(&mut self, params: &mut Params, gradients: &Gradients) -> Result<()> {
+        if let Self::Adam(adam) = self {
+            if adam.m.len() != params.numel() {
+                return Err(KalmarError::LengthMismatch {
+                    expected: adam.m.len(),
+                    got: params.numel(),
+                });
+            }
+            adam.t += 1;
+        }
+        let mut offset = 0;
+        for (i, tensor) in params.tensors.iter_mut().enumerate() {
+            if let Some(grad) = gradients.param(ParamId(i)) {
+                match self {
+                    Self::Sgd { lr } => sgd_step(&mut tensor.data, grad.data(), *lr)?,
+                    Self::Adam(adam) => adam.update(offset, &mut tensor.data, grad.data()),
+                }
+            }
+            offset += tensor.numel();
+        }
+        Ok(())
     }
 }
 
@@ -261,18 +427,149 @@ mod tests {
     }
 
     #[test]
-    fn linear_forward_and_sgd_step() {
-        let w = Tensor::from_vec(vec![2, 2], vec![1.0, 2.0, 3.0, 4.0]).unwrap();
-        let layer = Linear::new(w, vec![0.5, -0.5]).unwrap();
-        let x = Tensor::from_vec(vec![1, 2], vec![1.0, 1.0]).unwrap();
-        let y = layer.forward(&x).unwrap();
-        assert_eq!(y.shape(), &[1, 2]);
-        assert_eq!(y.data(), &[3.5, 6.5]);
+    fn cross_entropy_stays_exact_for_very_unlikely_targets() {
+        assert!((cross_entropy(&[0.0, 100.0], 0).unwrap() - 100.0).abs() < 1e-12);
+    }
 
+    #[test]
+    fn sgd_step_moves_against_the_gradient() {
         let mut params = vec![1.0, 2.0];
         sgd_step(&mut params, &[0.5, -1.0], 0.1).unwrap();
         assert!((params[0] - 0.95).abs() < 1e-12);
         assert!((params[1] - 2.1).abs() < 1e-12);
+    }
+
+    #[test]
+    fn linear_layer_applies_weight_and_bias() {
+        let mut params = Params::new(0);
+        let layer = Linear::new(&mut params, 2, 2).unwrap();
+        let weight = Tensor::from_vec(vec![2, 2], vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+        params.set(layer.weight, weight).unwrap();
+        let bias = Tensor::from_vec(vec![2], vec![0.5, -0.5]).unwrap();
+        params.set(layer.bias, bias).unwrap();
+        assert!(params.set(layer.bias, Tensor::ones(vec![3])).is_err());
+
+        let mut tape = Tape::with_params(&params);
+        let x = tape.constant(Tensor::ones(vec![1, 2]));
+        let y = layer.forward(&mut tape, x).unwrap();
+        assert_eq!(tape.value(y).shape(), [1, 2]);
+        assert_eq!(tape.value(y).data(), [3.5, 6.5]);
+    }
+
+    #[test]
+    fn a_shared_layer_accumulates_both_gradients() {
+        let mut params = Params::new(1);
+        let shared = params.add(Tensor::scalar(3.0));
+        let unused = params.add(Tensor::scalar(1.0));
+        let mut tape = Tape::with_params(&params);
+        let (a, b) = (tape.param(shared), tape.param(shared));
+        let square = tape.mul(a, b).unwrap();
+        let grads = tape.backward(square).unwrap();
+        assert_eq!(grads.param(shared).unwrap().data(), [6.0]);
+        assert!(grads.param(unused).is_none());
+
+        let mut optimizer = Optimizer::Sgd { lr: 0.5 };
+        optimizer.apply(&mut params, &grads).unwrap();
+        assert_eq!(params.get(shared).data(), [0.0]);
+        assert_eq!(params.get(unused).data(), [1.0]);
+        let mut wrong_size = Optimizer::Adam(Adam::new(1, 0.1));
+        assert!(wrong_size.apply(&mut params, &grads).is_err());
+    }
+
+    /// Trains a 2-4-3 network with tanh for 50 steps from fixed weights.
+    fn train(mut optimizer: Optimizer) -> (Vec<f64>, Tensor) {
+        let mut params = Params::new(0);
+        let pattern = |n: usize, shape: &[usize]| {
+            let len = shape.iter().product();
+            let data = (0..len)
+                .map(|i| (((i * 37 + n) % 19) as f64 - 9.0) / 20.0)
+                .collect();
+            Tensor::from_vec(shape.to_vec(), data).unwrap()
+        };
+        let mut layer = |n: usize, shape: [usize; 2]| Linear {
+            weight: params.add(pattern(n, &shape)),
+            bias: params.add(pattern(n + 1, &shape[..1])),
+        };
+        let (hidden, output) = (layer(1, [4, 2]), layer(3, [3, 4]));
+        let x = (0..16).map(|i| ((i * 7 % 11) as f64 - 5.0) / 4.0).collect();
+        let x = Tensor::from_vec(vec![8, 2], x).unwrap();
+        let y: Vec<usize> = (0..8).map(|i| i % 3).collect();
+
+        let mut losses = Vec::new();
+        for _ in 0..50 {
+            let mut tape = Tape::with_params(&params);
+            let input = tape.constant(x.clone());
+            let h = hidden.forward(&mut tape, input).unwrap();
+            let h = tape.tanh(h);
+            let logits = output.forward(&mut tape, h).unwrap();
+            let loss = tape.cross_entropy(logits, &y).unwrap();
+            losses.push(tape.value(loss).data()[0]);
+            let grads = tape.backward(loss).unwrap();
+            optimizer.apply(&mut params, &grads).unwrap();
+        }
+        (losses, params.get(hidden.weight).clone())
+    }
+
+    fn assert_close(actual: &[f64], expected: &[f64]) {
+        assert_eq!(actual.len(), expected.len());
+        for (a, e) in actual.iter().zip(expected) {
+            assert!((a - e).abs() < 1e-9, "{actual:?} != {expected:?}");
+        }
+    }
+
+    #[test]
+    fn training_matches_pytorch() {
+        // Reference values: PyTorch 2.11 with float64.
+        let (losses, weight) = train(Optimizer::Sgd { lr: 0.5 });
+        let picked = [losses[0], losses[1], losses[10], losses[49]];
+        assert_close(
+            &picked,
+            &[
+                1.1048238086858229,
+                1.0601978735078619,
+                0.7199727532522479,
+                0.23356806564500454,
+            ],
+        );
+        assert_close(
+            weight.data(),
+            &[
+                -0.5820219584564414,
+                -1.7500996368854849,
+                0.4143054567950368,
+                1.7473531448169257,
+                0.3660313564820202,
+                1.5745192570743747,
+                0.2505413475864482,
+                1.026871764980176,
+            ],
+        );
+
+        let adamw = Adam::new(27, 0.05).with_weight_decay(0.01);
+        let (losses, weight) = train(Optimizer::Adam(adamw));
+        let picked = [losses[0], losses[1], losses[10], losses[49]];
+        assert_close(
+            &picked,
+            &[
+                1.1048238086858229,
+                1.040451699975232,
+                0.6325708914463013,
+                0.07424662170847632,
+            ],
+        );
+        assert_close(
+            weight.data(),
+            &[
+                -0.9714566772149763,
+                -2.1865056094220408,
+                0.4994161455813131,
+                2.2963498952751067,
+                0.4780520417114762,
+                2.1926848777961574,
+                0.6550179865894482,
+                1.9265910725963504,
+            ],
+        );
     }
 
     #[test]
