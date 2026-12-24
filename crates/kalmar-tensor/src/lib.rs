@@ -3,6 +3,7 @@
 pub mod autograd;
 pub mod nn;
 
+use kalmar_core::linalg::{multiply, MatrixView};
 use kalmar_core::{KalmarError, Result};
 
 /// Row-major dense `f64` tensor.
@@ -295,70 +296,13 @@ impl Tensor {
                 reason: format!("matrix products need 2D tensors, got {:?}", self.shape),
             });
         };
-        Ok(MatrixView {
-            data: &self.data,
-            rows,
-            cols,
-            row_stride: cols,
-            col_stride: 1,
-        })
-    }
-}
-
-/// 2D tensor that can be read transposed without moving data.
-#[derive(Clone, Copy)]
-pub(crate) struct MatrixView<'a> {
-    data: &'a [f64],
-    rows: usize,
-    cols: usize,
-    row_stride: usize,
-    col_stride: usize,
-}
-
-impl MatrixView<'_> {
-    pub(crate) fn transposed(self) -> Self {
-        Self {
-            rows: self.cols,
-            cols: self.rows,
-            row_stride: self.col_stride,
-            col_stride: self.row_stride,
-            ..self
-        }
+        MatrixView::new(&self.data, rows, cols)
     }
 }
 
 pub(crate) fn product(a: MatrixView, b: MatrixView) -> Result<Tensor> {
-    if a.cols != b.rows {
-        return Err(KalmarError::LengthMismatch {
-            expected: a.cols,
-            got: b.rows,
-        });
-    }
-    let mut out = Tensor::zeros(vec![a.rows, b.cols]);
-    if out.data.is_empty() || a.cols == 0 {
-        return Ok(out);
-    }
-    // SAFETY: a view covers exactly `rows * cols` elements of its slice under its strides, for
-    // both orientations, because `from_vec` checks the length against the shape. `out` is a new
-    // row-major allocation of `a.rows * b.cols` elements, so it does not alias the inputs.
-    unsafe {
-        matrixmultiply::dgemm(
-            a.rows,
-            a.cols,
-            b.cols,
-            1.0,
-            a.data.as_ptr(),
-            a.row_stride as isize,
-            a.col_stride as isize,
-            b.data.as_ptr(),
-            b.row_stride as isize,
-            b.col_stride as isize,
-            0.0,
-            out.data.as_mut_ptr(),
-            b.cols as isize,
-            1,
-        );
-    }
+    let mut out = Tensor::zeros(vec![a.rows(), b.cols()]);
+    multiply(a, b, &mut out.data)?;
     Ok(out)
 }
 

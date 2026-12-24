@@ -4,8 +4,9 @@ Needs numpy, scikit-learn and torch. Run from the repository root:
 
     python benchmarks/compare.py
 
-Both sides use one thread, 64-bit floats and the same data. Exits with an error if a result
-differs. Speed is reported but never fails the run, because it depends on the machine.
+Both sides use one thread, 64-bit floats and the same data. They take turns, and only CPU time
+counts, so that other programs on the machine disturb both alike. Exits with an error if a
+result differs. Speed is reported but never fails the run, because it depends on the machine.
 """
 
 import os
@@ -42,11 +43,11 @@ def classes(x):
 
 
 def best_time(f):
-    start, best, runs = time.perf_counter(), float("inf"), 0
-    while runs < 3 or time.perf_counter() - start < 1:
-        run = time.perf_counter()
+    start, best, runs = time.process_time(), float("inf"), 0
+    while runs < 3 or time.process_time() - start < 0.5:
+        run = time.process_time()
         result = f()
-        best = min(best, time.perf_counter() - run)
+        best = min(best, time.process_time() - run)
         runs += 1
     return best * 1e3, np.ravel(result)
 
@@ -79,7 +80,8 @@ LABELS, QUERY_LABELS = classes(X), classes(QUERY)
 PIXELS = torch.tensor(np.arange(64 * 784) * 7919 % 1009 / 1009).reshape(64, 784)
 DIGITS = torch.arange(64) % 10
 
-# Name: (reference, absolute tolerance).
+# Name: (reference, absolute tolerance). Where scikit-learn offers several algorithms, this uses
+# the fastest one for this data.
 REFERENCES = {
     "LinearRegression": (lambda: LinearRegression().fit(X, Y).predict(SMALL), 1e-9),
     "Ridge": (lambda: Ridge().fit(X, Y).predict(SMALL), 1e-9),
@@ -92,7 +94,7 @@ REFERENCES = {
     ),
     "GaussianNB": (lambda: GaussianNB().fit(X, LABELS).predict_proba(SMALL), 1e-9),
     "KNeighborsClassifier": (
-        lambda: KNeighborsClassifier(5).fit(X, LABELS).predict_proba(QUERY).sum(axis=0),
+        lambda: KNeighborsClassifier(5, algorithm="brute").fit(X, LABELS).predict_proba(QUERY).sum(axis=0),
         1e-9,
     ),
     "DecisionTreeClassifier": (
@@ -119,25 +121,32 @@ REFERENCES = {
     "MLP training (PyTorch)": (train_network, 1e-9),
 }
 
-command = ["cargo", "run", "--quiet", "--release", "--locked", "-p", "kalmar-benchmarks"]
-output = subprocess.run(command, check=True, capture_output=True, text=True).stdout
+CARGO = ["--quiet", "--release", "--locked", "-p", "kalmar-benchmarks"]
+subprocess.run(["cargo", "build", *CARGO], check=True)
+
+
+def kalmar(name):
+    command = ["cargo", "run", *CARGO, "--", name]
+    output = subprocess.run(command, check=True, capture_output=True, text=True).stdout
+    milliseconds, *numbers = map(float, output.split())
+    return milliseconds, np.array(numbers)
+
 
 print("| Model | Kalmar | Reference | Speed | Largest difference | Same result |")
 print("| :--- | ---: | ---: | ---: | ---: | :---: |")
 failed = False
-for line in output.splitlines():
-    name, milliseconds, numbers = line.split("\t")
-    kalmar_time, actual = float(milliseconds), np.array(numbers.split(), dtype=float)
-    reference, tolerance = REFERENCES.pop(name)
-    reference_time, expected = best_time(reference)
+for name, (reference, tolerance) in REFERENCES.items():
+    rounds = [(kalmar(name), best_time(reference)) for _ in range(2)]
+    kalmar_time = min(ours[0] for ours, _ in rounds)
+    reference_time = min(theirs[0] for _, theirs in rounds)
+    (_, actual), (_, expected) = rounds[0]
     difference = np.abs(actual - expected).max()
     same = difference <= tolerance
     failed |= not same
     print(
         f"| {name} | {kalmar_time:.2f} ms | {reference_time:.2f} ms "
-        f"| {reference_time / kalmar_time:.1f}x | {difference:.0e} | {'yes' if same else 'NO'} |"
+        f"| {reference_time / kalmar_time:.1f}x | {difference:.0e} | {'yes' if same else 'NO'} |",
+        flush=True,
     )
-if REFERENCES:
-    sys.exit(f"missing from the Kalmar output: {', '.join(REFERENCES)}")
 if failed:
     sys.exit("some results differ")

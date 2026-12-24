@@ -101,7 +101,8 @@ impl Bm25Index {
                     continue;
                 }
                 let dl = self.doc_lens[i] as f64;
-                let denom = tf + self.k1 * (1.0 - self.b + self.b * dl / self.avg_doc_len.max(1e-12));
+                let denom =
+                    tf + self.k1 * (1.0 - self.b + self.b * dl / self.avg_doc_len.max(1e-12));
                 scores[i] += idf * (tf * (self.k1 + 1.0)) / denom;
             }
         }

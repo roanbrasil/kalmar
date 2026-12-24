@@ -1,5 +1,6 @@
 //! Linear least squares by Householder QR with column pivoting.
 
+use kalmar_core::linalg::{add_scaled, dot, mean};
 use kalmar_core::{KalmarError, Matrix, Result};
 
 use crate::check;
@@ -11,42 +12,50 @@ pub(crate) fn fit(x: &Matrix, y: &[f64], alpha: f64) -> Result<(Vec<f64>, f64)> 
     check::training_input(x, y.len())?;
     check::finite("y", y)?;
 
-    let y_mean = mean(y.iter().copied(), y.len());
+    let y_mean = mean(y);
     let mut target: Vec<f64> = y.iter().map(|v| v - y_mean).collect();
-    if alpha > 0.0 {
-        target.resize(x.rows + x.cols, 0.0);
-    }
 
-    // Center every column and scale it to unit length, so that the units of a feature do not
-    // affect which columns count as dependent.
-    let (mut means, mut scales) = (Vec::new(), Vec::new());
-    let mut columns: Vec<Vec<f64>> = Vec::with_capacity(x.cols);
-    for c in 0..x.cols {
-        let raw = || (0..x.rows).map(|r| x.data[r * x.cols + c]);
-        let m = mean(raw(), x.rows);
-        let mut column: Vec<f64> = raw().map(|v| v - m).collect();
-        let largest = raw().fold(0.0_f64, |a, v| a.max(v.abs()));
-        let mut scale = norm(&column);
-        // What is left of a constant column after centering is rounding error.
-        if scale <= 8.0 * f64::EPSILON * largest * (x.rows as f64).sqrt() {
-            scale = 0.0;
+    let mut columns: Vec<Vec<f64>> = (0..x.cols).map(|_| Vec::with_capacity(x.rows)).collect();
+    for block in x.data.chunks(256 * x.cols) {
+        for (c, column) in columns.iter_mut().enumerate() {
+            column.extend(block[c..].iter().step_by(x.cols));
+        }
+    }
+    let mut means = Vec::new();
+    for column in &mut columns {
+        let m = mean(column);
+        column.iter_mut().for_each(|v| *v -= m);
+        means.push(m);
+    }
+    compress(&mut columns, &mut target);
+
+    // Scale every column to unit length, so that the units of a feature do not affect which
+    // columns count as dependent.
+    let mut scales = Vec::new();
+    for (column, m) in columns.iter_mut().zip(&means) {
+        let scale = norm(column);
+        // What is left of an almost constant column after centering is rounding error.
+        if scale <= 8.0 * f64::EPSILON * m.abs() * (x.rows as f64).sqrt() {
             column.fill(0.0);
+            scales.push(0.0);
         } else {
             column.iter_mut().for_each(|v| *v /= scale);
+            scales.push(scale);
         }
-        if alpha > 0.0 {
-            // Ridge is ordinary least squares with one extra row per weight.
-            column.resize(x.rows + x.cols, 0.0);
+    }
+    if alpha > 0.0 {
+        // Ridge is ordinary least squares with one extra row per weight.
+        let rows = target.len();
+        target.resize(rows + x.cols, 0.0);
+        for (c, (column, &scale)) in columns.iter_mut().zip(&scales).enumerate() {
+            column.resize(rows + x.cols, 0.0);
             if scale > 0.0 {
-                column[x.rows + c] = alpha.sqrt() / scale;
+                column[rows + c] = alpha.sqrt() / scale;
             }
         }
-        means.push(m);
-        scales.push(scale);
-        columns.push(column);
     }
-
-    let scaled = solve(columns, target);
+    let tolerance = f64::EPSILON * x.rows.max(x.cols) as f64;
+    let scaled = solve(columns, target, tolerance);
     let weights: Vec<f64> = scaled
         .iter()
         .zip(&scales)
@@ -62,12 +71,61 @@ pub(crate) fn fit(x: &Matrix, y: &[f64], alpha: f64) -> Result<(Vec<f64>, f64)> 
     Ok((weights, bias))
 }
 
-/// Least-squares solution of `A w = b`, with `A` given by columns.
-fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Vec<f64> {
+/// Replaces the rows of `A w = b` with a few that have the same least-squares solution: the
+/// triangular factor of a QR factorization. Works on blocks of rows that fit in the CPU cache.
+fn compress(a: &mut [Vec<f64>], b: &mut Vec<f64>) {
+    let (rows, cols) = (b.len(), a.len());
+    let block_rows = (4 * cols).max(256);
+    if rows <= 2 * block_rows {
+        return;
+    }
+    // Each step stacks the factor so far, which takes `cols` rows, on the next block.
+    let mut stacked = vec![vec![0.0; cols]; cols + 1];
+    for start in (0..rows).step_by(block_rows) {
+        let end = rows.min(start + block_rows);
+        for (column, source) in stacked.iter_mut().zip(a.iter().chain([&*b])) {
+            column.truncate(cols);
+            column.extend_from_slice(&source[start..end]);
+        }
+        for k in 0..cols {
+            let length = norm(&stacked[k][k..]);
+            if length > 0.0 {
+                let r = eliminate(&mut stacked[k..], k, length);
+                stacked[k][k] = r;
+            }
+            stacked[k][k + 1..].fill(0.0);
+        }
+    }
+    for (column, mut factor) in a.iter_mut().chain([b]).zip(stacked) {
+        factor.truncate(cols);
+        *column = factor;
+    }
+}
+
+/// Applies the Householder reflection that zeroes the first column below row `k` to the other
+/// columns, and returns the new value in row `k` of the first. `length` is the norm of the first
+/// column from row `k` on.
+fn eliminate(columns: &mut [Vec<f64>], k: usize, length: f64) -> f64 {
+    let (first, others) = columns.split_first_mut().expect("at least one column");
+    let v = &mut first[k..];
+    let r = if v[0] > 0.0 { -length } else { length };
+    v[0] -= r;
+    let half_square = length * (length + (v[0] + r).abs());
+    for column in others {
+        let factor = dot(v, &column[k..]) / half_square;
+        add_scaled(&mut column[k..], -factor, v);
+    }
+    r
+}
+
+/// Least-squares solution of `A w = b`, with `A` given by columns. A column counts as dependent
+/// when what remains of it is at most `tolerance` times the longest column.
+fn solve(mut a: Vec<Vec<f64>>, b: Vec<f64>, tolerance: f64) -> Vec<f64> {
     let (rows, cols) = (b.len(), a.len());
     let mut order: Vec<usize> = (0..cols).collect();
     let mut diagonal = Vec::new();
-    let mut tolerance = 0.0;
+    let mut shortest = 0.0;
+    a.push(b);
 
     for k in 0..rows.min(cols) {
         // Bring the column with the largest remaining part to position k.
@@ -75,47 +133,24 @@ fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Vec<f64> {
             .map(|c| (c, norm(&a[c][k..])))
             .fold((k, -1.0), |best, c| if c.1 > best.1 { c } else { best });
         if k == 0 {
-            tolerance = length * f64::EPSILON * rows.max(cols) as f64;
+            shortest = length * tolerance;
         }
-        if length <= tolerance {
+        if length <= shortest {
             break;
         }
         a.swap(k, pivot);
         order.swap(k, pivot);
 
-        let (head, tail) = a.split_at_mut(k + 1);
-        let v = &mut head[k][k..];
-        let r = if v[0] > 0.0 { -length } else { length };
-        v[0] -= r;
-        let half_square = length * (length + (v[0] + r).abs());
-        let reflect = |column: &mut [f64]| {
-            let factor = dot(v, column) / half_square;
-            column
-                .iter_mut()
-                .zip(&*v)
-                .for_each(|(t, u)| *t -= factor * u);
-        };
-        tail.iter_mut().for_each(|column| reflect(&mut column[k..]));
-        reflect(&mut b[k..]);
-        diagonal.push(r);
+        diagonal.push(eliminate(&mut a[k..], k, length));
     }
 
     // Back substitution over the independent columns.
     let mut w = vec![0.0; cols];
     for k in (0..diagonal.len()).rev() {
         let known: f64 = (k + 1..diagonal.len()).map(|c| a[c][k] * w[order[c]]).sum();
-        w[order[k]] = (b[k] - known) / diagonal[k];
+        w[order[k]] = (a[cols][k] - known) / diagonal[k];
     }
     w
-}
-
-fn mean(values: impl Iterator<Item = f64>, n: usize) -> f64 {
-    // Dividing first avoids overflow of the sum.
-    values.map(|v| v / n as f64).sum()
-}
-
-fn dot(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
 fn norm(v: &[f64]) -> f64 {

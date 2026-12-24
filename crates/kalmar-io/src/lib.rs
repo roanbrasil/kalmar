@@ -18,10 +18,8 @@ pub fn read_csv_str(input: &str, has_header: bool) -> Result<(Vec<String>, Matri
     let mut cols: Option<usize> = None;
 
     for line in lines {
-        let vals: std::result::Result<Vec<f64>, _> = line
-            .split(',')
-            .map(|s| s.trim().parse::<f64>())
-            .collect();
+        let vals: std::result::Result<Vec<f64>, _> =
+            line.split(',').map(|s| s.trim().parse::<f64>()).collect();
         let row = vals.map_err(|e| KalmarError::InvalidParameter {
             name: "csv",
             reason: format!("failed to parse float: {e}"),

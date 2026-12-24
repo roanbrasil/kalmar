@@ -1,8 +1,9 @@
-//! Fits each model on fixed data and prints one line per model: name, best time in milliseconds
-//! and the numbers that `compare.py` checks against the reference library.
+//! Fits the model named in the first argument on fixed data. Prints the best CPU time in
+//! milliseconds and the numbers that `compare.py` checks against the reference library.
 
-use std::time::Instant;
+use std::time::Duration;
 
+use cpu_time::ProcessTime;
 use kalmar_core::{Estimator, Matrix, Predictor, ProbabilisticPredictor, Result};
 use kalmar_ml::ensemble::GradientBoostingRegressor;
 use kalmar_ml::supervised::{GaussianNB, KnnClassifier, Ridge};
@@ -12,15 +13,18 @@ use kalmar_tensor::autograd::Tape;
 use kalmar_tensor::nn::{Adam, Mlp, Optimizer, Params};
 use kalmar_tensor::Tensor;
 
-/// Runs `f` for about a second and reports the fastest run, which other programs on the machine
-/// disturb the least.
+/// Runs `f` for about half a second if the model is the selected one. CPU time leaves out the
+/// time that the system gives to other programs, and the fastest run is the least disturbed.
 fn measure<T>(name: &str, summary: impl Fn(T) -> Vec<f64>, mut f: impl FnMut() -> T) {
-    let start = Instant::now();
-    let (mut best, mut runs, mut last) = (f64::INFINITY, 0, None);
-    while runs < 3 || start.elapsed().as_secs_f64() < 1.0 {
-        let run = Instant::now();
+    if std::env::args().nth(1).as_deref() != Some(name) {
+        return;
+    }
+    let start = ProcessTime::now();
+    let (mut best, mut runs, mut last) = (Duration::MAX, 0, None);
+    while runs < 3 || start.elapsed().as_secs_f64() < 0.5 {
+        let run = ProcessTime::now();
         let result = std::hint::black_box(f());
-        best = best.min(run.elapsed().as_secs_f64());
+        best = best.min(run.elapsed());
         runs += 1;
         last = Some(result);
     }
@@ -28,7 +32,7 @@ fn measure<T>(name: &str, summary: impl Fn(T) -> Vec<f64>, mut f: impl FnMut() -
         .iter()
         .map(f64::to_string)
         .collect();
-    println!("{name}\t{}\t{}", best * 1e3, numbers.join(" "));
+    println!("{} {}", best.as_secs_f64() * 1e3, numbers.join(" "));
 }
 
 /// `compare.py` builds the same values from the same formula.
