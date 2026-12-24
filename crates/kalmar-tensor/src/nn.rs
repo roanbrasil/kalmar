@@ -15,6 +15,47 @@ pub fn softmax(logits: &[f64]) -> Result<Vec<f64>> {
     Ok(exps.into_iter().map(|e| e / sum).collect())
 }
 
+/// Mean Squared Error loss between predictions and targets.
+pub fn mse_loss(preds: &[f64], targets: &[f64]) -> Result<f64> {
+    if preds.is_empty() {
+        return Err(KalmarError::EmptyInput("preds"));
+    }
+    if preds.len() != targets.len() {
+        return Err(KalmarError::LengthMismatch {
+            expected: preds.len(),
+            got: targets.len(),
+        });
+    }
+    let sum: f64 = preds
+        .iter()
+        .zip(targets.iter())
+        .map(|(p, t)| (p - t).powi(2))
+        .sum();
+    Ok(sum / preds.len() as f64)
+}
+
+/// Layer Normalization (`torch.nn.LayerNorm`) over a 1D slice.
+pub fn layer_norm(xs: &[f64], eps: f64) -> Result<Vec<f64>> {
+    if xs.is_empty() {
+        return Err(KalmarError::EmptyInput("xs"));
+    }
+    let mean = xs.iter().sum::<f64>() / xs.len() as f64;
+    let var = xs.iter().map(|&x| (x - mean).powi(2)).sum::<f64>() / xs.len() as f64;
+    let denom = (var + eps).sqrt();
+    Ok(xs.iter().map(|&x| (x - mean) / denom).collect())
+}
+
+/// Gaussian Error Linear Unit (GELU) approximation used in Transformers.
+pub fn gelu(x: f64) -> f64 {
+    let c = (2.0 / std::f64::consts::PI).sqrt();
+    0.5 * x * (1.0 + (c * (x + 0.044715 * x.powi(3))).tanh())
+}
+
+/// Sigmoid Linear Unit (SiLU / Swish): `x * sigmoid(x)`.
+pub fn silu(x: f64) -> f64 {
+    x / (1.0 + (-x).exp())
+}
+
 /// Cross-entropy loss for raw logits and a single target class index.
 pub fn cross_entropy(logits: &[f64], target_idx: usize) -> Result<f64> {
     if target_idx >= logits.len() {
@@ -187,6 +228,16 @@ mod tests {
         sgd_step(&mut params, &[0.5, -1.0], 0.1).unwrap();
         assert!((params[0] - 0.95).abs() < 1e-12);
         assert!((params[1] - 2.1).abs() < 1e-12);
+    }
+
+    #[test]
+    fn layer_norm_mse_and_modern_activations() {
+        let ln = layer_norm(&[1.0, 2.0, 3.0], 1e-5).unwrap();
+        let mean: f64 = ln.iter().sum::<f64>() / ln.len() as f64;
+        assert!(mean.abs() < 1e-12);
+        assert!(mse_loss(&[1.0, 2.0], &[1.0, 4.0]).unwrap() - 2.0 < 1e-12);
+        assert!(gelu(1.0) > 0.8);
+        assert!(silu(1.0) > 0.7);
     }
 
     #[test]
