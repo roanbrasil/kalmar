@@ -50,7 +50,7 @@ impl Estimator<Matrix, Vec<f64>> for LinearRegression {
         for _ in 0..self.epochs {
             let mut dw = vec![0.0; x.cols];
             let mut db = 0.0;
-            for r in 0..x.rows {
+            for (r, &yr) in y.iter().enumerate().take(x.rows) {
                 let row = x.row(r);
                 let pred: f64 = row
                     .iter()
@@ -58,7 +58,7 @@ impl Estimator<Matrix, Vec<f64>> for LinearRegression {
                     .map(|(a, b)| a * b)
                     .sum::<f64>()
                     + bias;
-                let err = pred - y[r];
+                let err = pred - yr;
                 for c in 0..x.cols {
                     dw[c] += err * row[c];
                 }
@@ -141,7 +141,7 @@ impl Estimator<Matrix, Vec<bool>> for LogisticRegression {
         for _ in 0..self.epochs {
             let mut dw = vec![0.0; x.cols];
             let mut db = 0.0;
-            for r in 0..x.rows {
+            for (r, &yr) in y.iter().enumerate().take(x.rows) {
                 let row = x.row(r);
                 let z: f64 = row
                     .iter()
@@ -150,7 +150,7 @@ impl Estimator<Matrix, Vec<bool>> for LogisticRegression {
                     .sum::<f64>()
                     + bias;
                 let p = sigmoid(z);
-                let target = if y[r] { 1.0 } else { 0.0 };
+                let target = if yr { 1.0 } else { 0.0 };
                 let err = p - target;
                 for c in 0..x.cols {
                     dw[c] += err * row[c];
@@ -221,7 +221,7 @@ impl Estimator<Matrix, ()> for KMeans {
         let mut labels = vec![0usize; x.rows];
         for _ in 0..self.max_iters {
             let mut changed = false;
-            for r in 0..x.rows {
+            for (r, label) in labels.iter_mut().enumerate().take(x.rows) {
                 let row = x.row(r);
                 let mut best = 0;
                 let mut best_d = f64::INFINITY;
@@ -232,8 +232,8 @@ impl Estimator<Matrix, ()> for KMeans {
                         best = c;
                     }
                 }
-                if labels[r] != best {
-                    labels[r] = best;
+                if *label != best {
+                    *label = best;
                     changed = true;
                 }
             }
@@ -242,8 +242,7 @@ impl Estimator<Matrix, ()> for KMeans {
             }
             let mut sums = vec![0.0; self.k * x.cols];
             let mut counts = vec![0usize; self.k];
-            for r in 0..x.rows {
-                let c = labels[r];
+            for (r, &c) in labels.iter().enumerate().take(x.rows) {
                 counts[c] += 1;
                 let row = x.row(r);
                 for j in 0..x.cols {
@@ -306,7 +305,9 @@ mod tests {
         }
         .fit(&x, &y)
         .unwrap();
-        let preds = model.predict(&Matrix::new(1, 1, vec![5.0]).unwrap()).unwrap();
+        let preds = model
+            .predict(&Matrix::new(1, 1, vec![5.0]).unwrap())
+            .unwrap();
         assert!((preds[0] - 11.0).abs() < 1e-2);
     }
 
@@ -321,12 +322,7 @@ mod tests {
 
     #[test]
     fn kmeans_separates_two_clusters() {
-        let x = Matrix::new(
-            4,
-            2,
-            vec![0.0, 0.0, 0.1, 0.1, 10.0, 10.0, 10.1, 10.1],
-        )
-        .unwrap();
+        let x = Matrix::new(4, 2, vec![0.0, 0.0, 0.1, 0.1, 10.0, 10.0, 10.1, 10.1]).unwrap();
         let model = KMeans {
             k: 2,
             max_iters: 20,

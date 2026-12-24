@@ -243,7 +243,7 @@ impl Estimator<Matrix, Vec<f64>> for Ridge {
         for _ in 0..self.epochs {
             let mut dw = vec![0.0; x.cols];
             let mut db = 0.0;
-            for r in 0..x.rows {
+            for (r, &yr) in y.iter().enumerate().take(x.rows) {
                 let row = x.row(r);
                 let pred: f64 = row
                     .iter()
@@ -251,7 +251,7 @@ impl Estimator<Matrix, Vec<f64>> for Ridge {
                     .map(|(a, b)| a * b)
                     .sum::<f64>()
                     + bias;
-                let err = pred - y[r];
+                let err = pred - yr;
                 for c in 0..x.cols {
                     dw[c] += err * row[c];
                 }
@@ -304,7 +304,9 @@ mod tests {
         }
         .fit(&x, &y)
         .unwrap();
-        let preds = model.predict(&Matrix::new(1, 1, vec![5.0]).unwrap()).unwrap();
+        let preds = model
+            .predict(&Matrix::new(1, 1, vec![5.0]).unwrap())
+            .unwrap();
         assert!((preds[0] - 10.0).abs() < 0.2);
     }
 
