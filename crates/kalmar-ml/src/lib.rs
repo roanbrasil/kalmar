@@ -1,4 +1,5 @@
 //! Classical machine learning algorithms implementing `kalmar-core` traits.
+#![allow(clippy::needless_range_loop)]
 
 pub mod conformal;
 pub mod ensemble;

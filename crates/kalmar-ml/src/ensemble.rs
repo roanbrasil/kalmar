@@ -179,7 +179,7 @@ fn c_factor(n: usize) -> f64 {
         return 0.0;
     }
     let nf = n as f64;
-    let h = (nf - 1.0).ln() + 0.5772156649; // Euler-Mascheroni constant
+    let h = (nf - 1.0).ln() + std::f64::consts::EULER_GAMMA;
     2.0 * h - (2.0 * (nf - 1.0) / nf)
 }
 
