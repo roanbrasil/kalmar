@@ -1,4 +1,4 @@
-//! Pure-Rust CSV reader/writer producing [`kalmar_core::Matrix`].
+//! CSV, optional NPZ and Polars/Parquet adapters producing [`kalmar_core::Matrix`].
 
 use kalmar_core::{KalmarError, Matrix, Result};
 
@@ -86,3 +86,14 @@ mod tests {
         assert_eq!(m2, m);
     }
 }
+
+#[cfg(feature = "polars")]
+mod frames;
+#[cfg(feature = "polars")]
+pub use frames::{dataframe_to_matrix, matrix_to_dataframe, read_parquet, read_parquet_frame};
+#[cfg(feature = "polars")]
+pub use polars_core::prelude::DataFrame;
+#[cfg(feature = "npz")]
+mod npz;
+#[cfg(feature = "npz")]
+pub use npz::{npz_names, read_npz};

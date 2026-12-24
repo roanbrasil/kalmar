@@ -1,6 +1,6 @@
 //! Umbrella crate for **Kalmar**, the Rust AI/ML Swiss Army knife.
 //!
-//! Every part is a feature, and all of them are on by default. To compile only some, use for
+//! Polars, NPZ and ONNX support are opt-in features. To compile only some, use for
 //! example `cargo add kalmar --no-default-features --features ml,metrics`.
 
 pub use kalmar_core as core;
@@ -52,3 +52,6 @@ mod readme {
     #[doc = include_str!("../README.md")]
     struct Crate;
 }
+
+#[cfg(feature = "onnx")]
+pub use kalmar_onnx as onnx;

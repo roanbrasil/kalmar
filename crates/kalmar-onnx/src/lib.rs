@@ -4,6 +4,10 @@
 //! can be integrated behind [`kalmar_core::Predictor`].
 
 use kalmar_core::{KalmarError, Matrix, Predictor, Result};
+#[cfg(feature = "tract")]
+mod tract;
+#[cfg(feature = "tract")]
+pub use tract::TractRunner;
 
 /// Lightweight metadata describing an ONNX model's input/output schema.
 #[derive(Debug, Clone, PartialEq, Eq)]

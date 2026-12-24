@@ -49,7 +49,8 @@ fn main() -> Result<()> {
 | [`kalmar-tensor`](crates/kalmar-tensor) | Dense `Tensor` with broadcasting, tensor autograd (`autograd::Tape`), and `nn::{Linear, Mlp, Params, Adam, Optimizer}` to train networks | ✅ `v0.2.0` |
 | [`kalmar-opt`](crates/kalmar-opt) | `GridSearch` & `RandomSearch` HPO | ✅ `v0.2.0` |
 | [`kalmar-track`](crates/kalmar-track) | Local-first experiment tracking & model registry | ✅ `v0.2.0` |
-| [`kalmar-io`](crates/kalmar-io) | Reads and writes CSV as a `Matrix` | ✅ `v0.2.0` |
+| [`kalmar-io`](crates/kalmar-io) | CSV plus optional Polars, Parquet and NPZ adapters in this checkout | ✅ `v0.2.0` |
+| [`kalmar-onnx`](crates/kalmar-onnx) | ONNX predictor contract plus optional tract inference in this checkout | ✅ `v0.2.0` |
 | [`kalmar-text`](crates/kalmar-text) | Tokens, text chunks and BM25 search | ✅ `v0.2.0` |
 | [`kalmar-ts`](crates/kalmar-ts) | Smoothing, Holt forecasts and z-score anomalies | ✅ `v0.2.0` |
 | [`kalmar-notebook`](crates/kalmar-notebook) | Reads Markdown notebooks, and helpers for Rust notebooks | ✅ `v0.2.0` |
@@ -91,3 +92,13 @@ git config core.hooksPath .githooks
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT), at your option.
+
+## Python interoperability in the workspace
+
+The optional `polars` feature adds DataFrame conversion, Parquet and NumPy archive reading. Use `npz` alone for NumPy. The `tract` feature enables [ONNX regression inference](crates/kalmar-onnx) in Rust. From the workspace root run
+
+```sh
+cargo run --locked -p kalmar --no-default-features --features polars,tract --example python_interop
+```
+
+The example compares a PyArrow Parquet file with a NumPy archive, checks the DataFrame conversion and predicts three scores with a model trained by scikit-learn. The files and their Python generators are under `crates/kalmar-io/tests/data` and `crates/kalmar-onnx/tests/data`. These opt-in features require this checkout until a new crate release is published.

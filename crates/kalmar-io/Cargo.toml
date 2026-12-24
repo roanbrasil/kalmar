@@ -4,7 +4,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Pure-Rust CSV/JSONL data loading and saving for Kalmar"
+description = "CSV, NumPy archives and optional Polars and Parquet integration for Kalmar"
 
 [dependencies]
 kalmar-core = { version = "0.2.0", path = "../kalmar-core" }
+polars-core = { version = "0.51", default-features = false, optional = true }
+polars-io = { version = "0.51", default-features = false, features = ["parquet"], optional = true }
+ndarray = { version = "0.16", optional = true }
+ndarray-npy = { version = "0.9", default-features = false, features = ["compressed_npz"], optional = true }
+
+[features]
+polars = ["dep:polars-core", "dep:polars-io", "npz"]
+npz = ["dep:ndarray", "dep:ndarray-npy"]

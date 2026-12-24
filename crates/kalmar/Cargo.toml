@@ -32,6 +32,10 @@ opt = ["dep:kalmar-opt"]
 xai = ["dep:kalmar-xai"]
 track = ["dep:kalmar-track"]
 io = ["dep:kalmar-io"]
+polars = ["io", "kalmar-io/polars"]
+npz = ["io", "kalmar-io/npz"]
+onnx = ["dep:kalmar-onnx"]
+tract = ["onnx", "kalmar-onnx/tract"]
 text = ["dep:kalmar-text"]
 ts = ["dep:kalmar-ts"]
 notebook = ["dep:kalmar-notebook"]
@@ -51,3 +55,8 @@ kalmar-io = { version = "0.2.0", path = "../kalmar-io", optional = true }
 kalmar-text = { version = "0.2.0", path = "../kalmar-text", optional = true }
 kalmar-ts = { version = "0.2.0", path = "../kalmar-ts", optional = true }
 kalmar-notebook = { version = "0.2.0", path = "../kalmar-notebook", optional = true }
+kalmar-onnx = { version = "0.2.0", path = "../kalmar-onnx", optional = true }
+
+[[example]]
+name = "python_interop"
+required-features = ["polars", "tract"]

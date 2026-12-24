@@ -8,3 +8,7 @@ description = "ONNX model contract and runtime bridge for Kalmar"
 
 [dependencies]
 kalmar-core = { version = "0.2.0", path = "../kalmar-core" }
+tract-onnx = { version = "0.22", optional = true }
+
+[features]
+tract = ["dep:tract-onnx"]
