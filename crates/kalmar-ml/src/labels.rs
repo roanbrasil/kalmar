@@ -23,8 +23,9 @@ pub(crate) fn most_likely(classes: &[usize], probabilities: &[f64]) -> usize {
     classes[best]
 }
 
-/// Turns log scores into probabilities without overflow.
-pub(crate) fn softmax(scores: &mut [f64]) {
+/// Turns log scores into probabilities without overflow, and returns the log of the sum of their
+/// exponentials.
+pub(crate) fn softmax(scores: &mut [f64]) -> f64 {
     let max = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let mut total = 0.0;
     for s in scores.iter_mut() {
@@ -32,4 +33,5 @@ pub(crate) fn softmax(scores: &mut [f64]) {
         total += *s;
     }
     scores.iter_mut().for_each(|s| *s /= total);
+    max + total.ln()
 }

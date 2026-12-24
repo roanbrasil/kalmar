@@ -1,5 +1,6 @@
 //! Linear least squares by Householder QR with column pivoting.
 
+use kalmar_core::linalg::dot;
 use kalmar_core::{KalmarError, Matrix, Result};
 
 use crate::check;
@@ -20,13 +21,20 @@ pub(crate) fn fit(x: &Matrix, y: &[f64], alpha: f64) -> Result<(Vec<f64>, f64)> 
     // Center every column and scale it to unit length, so that the units of a feature do not
     // affect which columns count as dependent.
     let (mut means, mut scales) = (Vec::new(), Vec::new());
-    let mut columns: Vec<Vec<f64>> = Vec::with_capacity(x.cols);
-    for c in 0..x.cols {
-        let raw = || (0..x.rows).map(|r| x.data[r * x.cols + c]);
-        let m = mean(raw(), x.rows);
-        let mut column: Vec<f64> = raw().map(|v| v - m).collect();
-        let largest = raw().fold(0.0_f64, |a, v| a.max(v.abs()));
-        let mut scale = norm(&column);
+    let mut columns = vec![Vec::with_capacity(target.len()); x.cols];
+    for row in x.data.chunks_exact(x.cols) {
+        for (column, &v) in columns.iter_mut().zip(row) {
+            column.push(v);
+        }
+    }
+    for (c, column) in columns.iter_mut().enumerate() {
+        let m = mean(column.iter().copied(), x.rows);
+        let mut largest = 0.0_f64;
+        for v in column.iter_mut() {
+            largest = largest.max(v.abs());
+            *v -= m;
+        }
+        let mut scale = norm(column);
         // What is left of a constant column after centering is rounding error.
         if scale <= 8.0 * f64::EPSILON * largest * (x.rows as f64).sqrt() {
             scale = 0.0;
@@ -43,7 +51,6 @@ pub(crate) fn fit(x: &Matrix, y: &[f64], alpha: f64) -> Result<(Vec<f64>, f64)> 
         }
         means.push(m);
         scales.push(scale);
-        columns.push(column);
     }
 
     let scaled = solve(columns, target);
@@ -112,10 +119,6 @@ fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Vec<f64> {
 fn mean(values: impl Iterator<Item = f64>, n: usize) -> f64 {
     // Dividing first avoids overflow of the sum.
     values.map(|v| v / n as f64).sum()
-}
-
-fn dot(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
 fn norm(v: &[f64]) -> f64 {

@@ -1,5 +1,7 @@
 //! Core traits, errors, and lightweight data structures for Kalmar.
 
+pub mod linalg;
+
 use std::fmt;
 
 /// Unified error type returned across Kalmar crates.
