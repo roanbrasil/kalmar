@@ -1,0 +1,21 @@
+[package]
+name = "kalmar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Swiss Army knife for AI and ML in Rust"
+
+[features]
+default = ["metrics", "stats", "pipeline", "viz"]
+metrics = ["dep:kalmar-metrics"]
+stats = ["dep:kalmar-stats"]
+pipeline = ["dep:kalmar-pipeline"]
+viz = ["dep:kalmar-viz"]
+
+[dependencies]
+kalmar-core = { path = "../kalmar-core" }
+kalmar-metrics = { path = "../kalmar-metrics", optional = true }
+kalmar-stats = { path = "../kalmar-stats", optional = true }
+kalmar-pipeline = { path = "../kalmar-pipeline", optional = true }
+kalmar-viz = { path = "../kalmar-viz", optional = true }

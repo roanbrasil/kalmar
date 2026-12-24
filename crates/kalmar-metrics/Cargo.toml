@@ -1,0 +1,10 @@
+[package]
+name = "kalmar-metrics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Classification, regression, ranking, and RAG evaluation metrics for Kalmar"
+
+[dependencies]
+kalmar-core = { path = "../kalmar-core" }

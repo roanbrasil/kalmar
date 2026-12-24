@@ -1,0 +1,10 @@
+[package]
+name = "kalmar-viz"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Declarative Vega-Lite JSON chart specs for Kalmar, HTML, and AIDE Studio"
+
+[dependencies]
+kalmar-core = { path = "../kalmar-core" }

@@ -1,7 +1,0 @@
-[package]
-name = "octopus-opt"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-repository.workspace = true
-description = "Hyperparameter optimization (GridSearch, RandomSearch) for Octopus"

@@ -1,0 +1,10 @@
+[package]
+name = "kalmar-pipeline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pipelines, scalers, encoders, and cross-validation splitters for Kalmar"
+
+[dependencies]
+kalmar-core = { path = "../kalmar-core" }

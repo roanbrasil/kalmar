@@ -1,19 +1,19 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/octopus-core",
-    "crates/octopus-metrics",
-    "crates/octopus-stats",
-    "crates/octopus-pipeline",
-    "crates/octopus-viz",
-    "crates/octopus-xai",
-    "crates/octopus-opt",
-    "crates/octopus-track",
-    "crates/octopus",
+    "crates/kalmar-core",
+    "crates/kalmar-metrics",
+    "crates/kalmar-stats",
+    "crates/kalmar-pipeline",
+    "crates/kalmar-viz",
+    "crates/kalmar-xai",
+    "crates/kalmar-opt",
+    "crates/kalmar-track",
+    "crates/kalmar",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/roanbrasil/octopus"
+repository = "https://github.com/roanbrasil/kalmar"

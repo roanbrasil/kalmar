@@ -3,56 +3,56 @@
 version = 4
 
 [[package]]
-name = "octopus"
+name = "kalmar"
 version = "0.1.0"
 dependencies = [
- "octopus-core",
- "octopus-metrics",
- "octopus-pipeline",
- "octopus-stats",
- "octopus-viz",
+ "kalmar-core",
+ "kalmar-metrics",
+ "kalmar-pipeline",
+ "kalmar-stats",
+ "kalmar-viz",
 ]
 
 [[package]]
-name = "octopus-core"
+name = "kalmar-core"
 version = "0.1.0"
 
 [[package]]
-name = "octopus-metrics"
+name = "kalmar-metrics"
 version = "0.1.0"
 dependencies = [
- "octopus-core",
+ "kalmar-core",
 ]
 
 [[package]]
-name = "octopus-opt"
+name = "kalmar-opt"
 version = "0.1.0"
 
 [[package]]
-name = "octopus-pipeline"
+name = "kalmar-pipeline"
 version = "0.1.0"
 dependencies = [
- "octopus-core",
+ "kalmar-core",
 ]
 
 [[package]]
-name = "octopus-stats"
+name = "kalmar-stats"
 version = "0.1.0"
 dependencies = [
- "octopus-core",
+ "kalmar-core",
 ]
 
 [[package]]
-name = "octopus-track"
+name = "kalmar-track"
 version = "0.1.0"
 
 [[package]]
-name = "octopus-viz"
+name = "kalmar-viz"
 version = "0.1.0"
 dependencies = [
- "octopus-core",
+ "kalmar-core",
 ]
 
 [[package]]
-name = "octopus-xai"
+name = "kalmar-xai"
 version = "0.1.0"
