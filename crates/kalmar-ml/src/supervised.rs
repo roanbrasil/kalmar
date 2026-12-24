@@ -200,9 +200,113 @@ impl Predictor<Matrix> for FittedGaussianNB {
     }
 }
 
+/// Ridge regression (`sklearn.linear_model.Ridge`) trained with L2-regularized gradient descent.
+#[derive(Debug, Clone, Copy)]
+pub struct Ridge {
+    pub alpha: f64,
+    pub lr: f64,
+    pub epochs: usize,
+}
+
+impl Default for Ridge {
+    fn default() -> Self {
+        Self {
+            alpha: 1.0,
+            lr: 0.01,
+            epochs: 1000,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FittedRidge {
+    pub weights: Vec<f64>,
+    pub bias: f64,
+}
+
+impl Estimator<Matrix, Vec<f64>> for Ridge {
+    type Fitted = FittedRidge;
+
+    fn fit(self, x: &Matrix, y: &Vec<f64>) -> Result<Self::Fitted> {
+        if x.rows == 0 || x.cols == 0 {
+            return Err(KalmarError::EmptyInput("x"));
+        }
+        if x.rows != y.len() {
+            return Err(KalmarError::LengthMismatch {
+                expected: x.rows,
+                got: y.len(),
+            });
+        }
+        let mut weights = vec![0.0; x.cols];
+        let mut bias = 0.0;
+        let n = x.rows as f64;
+        for _ in 0..self.epochs {
+            let mut dw = vec![0.0; x.cols];
+            let mut db = 0.0;
+            for r in 0..x.rows {
+                let row = x.row(r);
+                let pred: f64 = row
+                    .iter()
+                    .zip(weights.iter())
+                    .map(|(a, b)| a * b)
+                    .sum::<f64>()
+                    + bias;
+                let err = pred - y[r];
+                for c in 0..x.cols {
+                    dw[c] += err * row[c];
+                }
+                db += err;
+            }
+            for c in 0..x.cols {
+                weights[c] -= self.lr * ((2.0 / n) * dw[c] + 2.0 * self.alpha * weights[c]);
+            }
+            bias -= self.lr * (2.0 / n) * db;
+        }
+        Ok(FittedRidge { weights, bias })
+    }
+}
+
+impl Predictor<Matrix> for FittedRidge {
+    type Output = Vec<f64>;
+
+    fn predict(&self, x: &Matrix) -> Result<Self::Output> {
+        if x.cols != self.weights.len() {
+            return Err(KalmarError::LengthMismatch {
+                expected: self.weights.len(),
+                got: x.cols,
+            });
+        }
+        Ok((0..x.rows)
+            .map(|r| {
+                x.row(r)
+                    .iter()
+                    .zip(self.weights.iter())
+                    .map(|(a, b)| a * b)
+                    .sum::<f64>()
+                    + self.bias
+            })
+            .collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ridge_fits_linear_trend() {
+        let x = Matrix::new(4, 1, vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+        let y = vec![2.0, 4.0, 6.0, 8.0];
+        let model = Ridge {
+            alpha: 0.01,
+            lr: 0.05,
+            epochs: 2000,
+        }
+        .fit(&x, &y)
+        .unwrap();
+        let preds = model.predict(&Matrix::new(1, 1, vec![5.0]).unwrap()).unwrap();
+        assert!((preds[0] - 10.0).abs() < 0.2);
+    }
 
     #[test]
     fn knn_classifies_nearest_cluster() {
