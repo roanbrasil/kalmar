@@ -217,6 +217,55 @@ pub fn scaled_dot_product_attention(q: &Tensor, k: &Tensor, v: &Tensor) -> Resul
     Ok(out)
 }
 
+/// Multi-Head Attention splitting `d_model` across `n_heads` and concatenating head outputs.
+pub fn multi_head_attention(q: &Tensor, k: &Tensor, v: &Tensor, n_heads: usize) -> Result<Tensor> {
+    if n_heads == 0 {
+        return Err(KalmarError::InvalidParameter {
+            name: "n_heads",
+            reason: "must be >= 1".into(),
+        });
+    }
+    let (seq_q, d_model) = (q.shape()[0], q.shape()[1]);
+    let seq_k = k.shape()[0];
+    let d_v = v.shape()[1];
+    if !d_model.is_multiple_of(n_heads) || !d_v.is_multiple_of(n_heads) {
+        return Err(KalmarError::InvalidParameter {
+            name: "n_heads",
+            reason: "d_model and d_v must be divisible by n_heads".into(),
+        });
+    }
+    let hd_k = d_model / n_heads;
+    let hd_v = d_v / n_heads;
+    let mut head_outs = Vec::with_capacity(n_heads);
+
+    for h in 0..n_heads {
+        let mut qh = Vec::with_capacity(seq_q * hd_k);
+        let mut kh = Vec::with_capacity(seq_k * hd_k);
+        let mut vh = Vec::with_capacity(seq_k * hd_v);
+        for r in 0..seq_q {
+            qh.extend_from_slice(&q.data()[r * d_model + h * hd_k..r * d_model + (h + 1) * hd_k]);
+        }
+        for r in 0..seq_k {
+            kh.extend_from_slice(&k.data()[r * d_model + h * hd_k..r * d_model + (h + 1) * hd_k]);
+            vh.extend_from_slice(&v.data()[r * d_v + h * hd_v..r * d_v + (h + 1) * hd_v]);
+        }
+        let out_h = scaled_dot_product_attention(
+            &Tensor::from_vec(vec![seq_q, hd_k], qh)?,
+            &Tensor::from_vec(vec![seq_k, hd_k], kh)?,
+            &Tensor::from_vec(vec![seq_k, hd_v], vh)?,
+        )?;
+        head_outs.push(out_h);
+    }
+
+    let mut concat = Vec::with_capacity(seq_q * d_v);
+    for r in 0..seq_q {
+        for out_h in &head_outs {
+            concat.extend_from_slice(&out_h.data()[r * hd_v..(r + 1) * hd_v]);
+        }
+    }
+    Tensor::from_vec(vec![seq_q, d_v], concat)
+}
+
 /// Cross-entropy loss for raw logits and a single target class index.
 pub fn cross_entropy(logits: &[f64], target_idx: usize) -> Result<f64> {
     if target_idx >= logits.len() {
@@ -584,6 +633,9 @@ mod tests {
         let out = scaled_dot_product_attention(&q, &k, &v).unwrap();
         assert_eq!(out.shape(), &[2, 2]);
         assert!(out.data()[0] < out.data()[2]);
+
+        let mha = multi_head_attention(&q, &k, &v, 2).unwrap();
+        assert_eq!(mha.shape(), &[2, 2]);
     }
 
     #[test]
