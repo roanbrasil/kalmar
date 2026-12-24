@@ -33,3 +33,12 @@ pub(crate) fn assert_close(actual: &[f64], expected: &[f64]) {
         );
     }
 }
+
+pub(crate) fn three_classes(x: &Matrix) -> Vec<usize> {
+    (0..x.rows)
+        .map(|r| {
+            let row = x.row(r);
+            usize::from(row[0] + row[1] > 1.0) + usize::from(row[2] > 0.7)
+        })
+        .collect()
+}

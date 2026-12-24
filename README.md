@@ -40,7 +40,7 @@ let preds = model.predict(&Matrix::new(1, 1, vec![5.0])?)?;
 | [`kalmar-pipeline`](crates/kalmar-pipeline) | `StandardScaler`, `MinMaxScaler`, `KFold`, `SimpleImputer`, `OneHotEncoder`, `StratifiedKFold` | ✅ `v0.1.0` |
 | [`kalmar-viz`](crates/kalmar-viz) | Declarative Vega-Lite v5 JSON chart specs for HTML & AIDE Studio | ✅ `v0.1.0` |
 | [`kalmar-xai`](crates/kalmar-xai) | Permutation importance & partial dependence | ✅ `v0.1.0` |
-| [`kalmar-ml`](crates/kalmar-ml) | 23 algorithms: linear, trees, ensembles, clustering, PCA, semi-supervised, online, bandits, causal & conformal | ⏳ queued |
+| [`kalmar-ml`](crates/kalmar-ml) | 23 algorithms: linear, logistic, trees, ensembles, clustering, PCA, semi-supervised, online, bandits, causal & conformal | ⏳ queued |
 | [`kalmar-tensor`](crates/kalmar-tensor) | Dense `Tensor`, `matmul`, `autograd::Tape`, `nn::{softmax, cross_entropy, Linear, Adam, Optimizer}` | ⏳ queued |
 | [`kalmar-opt`](crates/kalmar-opt) | `GridSearch` & `RandomSearch` HPO | ⏳ queued |
 | [`kalmar-track`](crates/kalmar-track) | Local-first experiment tracking & model registry | ⏳ queued |

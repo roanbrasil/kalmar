@@ -1,10 +1,8 @@
 //! Supervised classical ML algorithms inspired by `scikit-learn`.
 
-use std::collections::HashMap;
+use kalmar_core::{Estimator, KalmarError, Matrix, Predictor, ProbabilisticPredictor, Result};
 
-use kalmar_core::{Estimator, KalmarError, Matrix, Predictor, Result};
-
-use crate::least_squares;
+use crate::{check, labels, least_squares};
 
 fn sq_dist(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b.iter()).map(|(x, y)| (x - y).powi(2)).sum()
@@ -20,30 +18,53 @@ pub struct KnnClassifier {
 pub struct FittedKnnClassifier {
     pub k: usize,
     pub x_train: Matrix,
-    pub y_train: Vec<usize>,
+    /// Labels in the column order of `predict_proba`.
+    pub classes: Vec<usize>,
+    /// Class of each training row, as an index into `classes`.
+    targets: Vec<usize>,
 }
 
 impl Estimator<Matrix, Vec<usize>> for KnnClassifier {
     type Fitted = FittedKnnClassifier;
 
     fn fit(self, x: &Matrix, y: &Vec<usize>) -> Result<Self::Fitted> {
+        check::training_input(x, y.len())?;
         if self.k == 0 || self.k > x.rows {
             return Err(KalmarError::InvalidParameter {
                 name: "k",
                 reason: "must be in 1..=x.rows".into(),
             });
         }
-        if x.rows != y.len() {
-            return Err(KalmarError::LengthMismatch {
-                expected: x.rows,
-                got: y.len(),
-            });
-        }
+        let (classes, targets) = labels::encode(y);
         Ok(FittedKnnClassifier {
             k: self.k,
             x_train: x.clone(),
-            y_train: y.clone(),
+            classes,
+            targets,
         })
+    }
+}
+
+impl ProbabilisticPredictor<Matrix> for FittedKnnClassifier {
+    /// Share of the `k` nearest neighbors in each class.
+    fn predict_proba(&self, x: &Matrix) -> Result<Vec<Vec<f64>>> {
+        check::n_features(x, self.x_train.cols)?;
+        Ok((0..x.rows)
+            .map(|r| {
+                let mut neighbors: Vec<(f64, usize)> = (0..self.x_train.rows)
+                    .map(|i| (sq_dist(x.row(r), self.x_train.row(i)), i))
+                    .collect();
+                // Equal distances fall back to the training order, so results are reproducible.
+                neighbors.select_nth_unstable_by(self.k - 1, |a, b| {
+                    a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))
+                });
+                let mut votes = vec![0usize; self.classes.len()];
+                for &(_, i) in &neighbors[..self.k] {
+                    votes[self.targets[i]] += 1;
+                }
+                votes.iter().map(|&v| v as f64 / self.k as f64).collect()
+            })
+            .collect())
     }
 }
 
@@ -51,38 +72,18 @@ impl Predictor<Matrix> for FittedKnnClassifier {
     type Output = Vec<usize>;
 
     fn predict(&self, x: &Matrix) -> Result<Self::Output> {
-        if x.cols != self.x_train.cols {
-            return Err(KalmarError::LengthMismatch {
-                expected: self.x_train.cols,
-                got: x.cols,
-            });
-        }
-        let mut preds = Vec::with_capacity(x.rows);
-        for r in 0..x.rows {
-            let row = x.row(r);
-            let mut dists: Vec<(f64, usize)> = (0..self.x_train.rows)
-                .map(|i| (sq_dist(row, self.x_train.row(i)), self.y_train[i]))
-                .collect();
-            dists.sort_by(|a, b| a.0.total_cmp(&b.0));
-
-            let mut votes: HashMap<usize, usize> = HashMap::new();
-            for &(_, label) in dists.iter().take(self.k) {
-                *votes.entry(label).or_insert(0) += 1;
-            }
-            let best = votes
-                .into_iter()
-                .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
-                .map(|(label, _)| label)
-                .unwrap_or(0);
-            preds.push(best);
-        }
-        Ok(preds)
+        Ok(self
+            .predict_proba(x)?
+            .iter()
+            .map(|p| labels::most_likely(&self.classes, p))
+            .collect())
     }
 }
 
 /// Gaussian Naive Bayes classifier (`sklearn.naive_bayes.GaussianNB`).
 #[derive(Debug, Clone, Copy)]
 pub struct GaussianNB {
+    /// Share of the largest feature variance that is added to every variance.
     pub var_smoothing: f64,
 }
 
@@ -106,13 +107,19 @@ impl Estimator<Matrix, Vec<usize>> for GaussianNB {
     type Fitted = FittedGaussianNB;
 
     fn fit(self, x: &Matrix, y: &Vec<usize>) -> Result<Self::Fitted> {
-        if x.rows == 0 || x.cols == 0 {
-            return Err(KalmarError::EmptyInput("x"));
+        check::training_input(x, y.len())?;
+        let mut largest_variance = 0.0_f64;
+        for c in 0..x.cols {
+            let column = || (0..x.rows).map(|r| x.row(r)[c]);
+            let mean = column().sum::<f64>() / x.rows as f64;
+            let variance = column().map(|v| (v - mean).powi(2)).sum::<f64>() / x.rows as f64;
+            largest_variance = largest_variance.max(variance);
         }
-        if x.rows != y.len() {
-            return Err(KalmarError::LengthMismatch {
-                expected: x.rows,
-                got: y.len(),
+        let smoothing = self.var_smoothing * largest_variance;
+        if !(smoothing > 0.0 && smoothing.is_finite()) {
+            return Err(KalmarError::InvalidParameter {
+                name: "var_smoothing",
+                reason: "must be > 0, with at least one feature that varies".into(),
             });
         }
         let mut classes = y.clone();
@@ -152,7 +159,7 @@ impl Estimator<Matrix, Vec<usize>> for GaussianNB {
                 }
             }
             for v in &mut var {
-                *v = *v / count + self.var_smoothing;
+                *v = *v / count + smoothing;
             }
 
             means.push(mean);
@@ -168,37 +175,39 @@ impl Estimator<Matrix, Vec<usize>> for GaussianNB {
     }
 }
 
+impl ProbabilisticPredictor<Matrix> for FittedGaussianNB {
+    /// Columns follow the order of `classes`.
+    fn predict_proba(&self, x: &Matrix) -> Result<Vec<Vec<f64>>> {
+        check::n_features(x, self.means[0].len())?;
+        Ok((0..x.rows)
+            .map(|r| {
+                let mut p: Vec<f64> = (0..self.classes.len())
+                    .map(|k| {
+                        let mut log_likelihood = self.priors[k].ln();
+                        for ((v, m), var) in x.row(r).iter().zip(&self.means[k]).zip(&self.vars[k])
+                        {
+                            log_likelihood -= 0.5
+                                * ((2.0 * std::f64::consts::PI * var).ln() + (v - m).powi(2) / var);
+                        }
+                        log_likelihood
+                    })
+                    .collect();
+                labels::softmax(&mut p);
+                p
+            })
+            .collect())
+    }
+}
+
 impl Predictor<Matrix> for FittedGaussianNB {
     type Output = Vec<usize>;
 
     fn predict(&self, x: &Matrix) -> Result<Self::Output> {
-        let n_features = self.means[0].len();
-        if x.cols != n_features {
-            return Err(KalmarError::LengthMismatch {
-                expected: n_features,
-                got: x.cols,
-            });
-        }
-        let mut preds = Vec::with_capacity(x.rows);
-        for r in 0..x.rows {
-            let row = x.row(r);
-            let mut best_cls = self.classes[0];
-            let mut best_score = f64::NEG_INFINITY;
-            for ci in 0..self.classes.len() {
-                let mut log_prob = self.priors[ci].ln();
-                for f in 0..x.cols {
-                    let v = self.vars[ci][f];
-                    let diff = row[f] - self.means[ci][f];
-                    log_prob += -0.5 * ((2.0 * std::f64::consts::PI * v).ln() + diff * diff / v);
-                }
-                if log_prob > best_score {
-                    best_score = log_prob;
-                    best_cls = self.classes[ci];
-                }
-            }
-            preds.push(best_cls);
-        }
-        Ok(preds)
+        Ok(self
+            .predict_proba(x)?
+            .iter()
+            .map(|p| labels::most_likely(&self.classes, p))
+            .collect())
     }
 }
 
@@ -263,7 +272,7 @@ impl Predictor<Matrix> for FittedRidge {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixtures::{assert_close, samples};
+    use crate::fixtures::{assert_close, queries, samples, three_classes};
 
     #[test]
     fn ridge_matches_scikit_learn() {
@@ -275,6 +284,50 @@ mod tests {
         );
         assert_close(&[model.bias], &[-0.6107339621909735]);
         assert!(Ridge { alpha: -1.0 }.fit(&x, &y).is_err());
+    }
+
+    #[test]
+    fn knn_and_naive_bayes_probabilities_match_scikit_learn() {
+        let (x, _) = samples();
+        let y = three_classes(&x);
+        let knn = KnnClassifier { k: 5 }.fit(&x, &y).unwrap();
+        assert_eq!(
+            knn.predict_proba(&queries()).unwrap(),
+            [[0.4, 0.6, 0.0], [0.0, 1.0, 0.0], [0.0, 1.0, 0.0]]
+        );
+        let bayes = GaussianNB::default().fit(&x, &y).unwrap();
+        assert_close(
+            &bayes.predict_proba(&queries()).unwrap().concat(),
+            &[
+                0.3127989578041116,
+                0.6872010418303824,
+                3.655060025739631e-10,
+                0.06230639353406122,
+                0.9376936064657276,
+                2.110644624443119e-13,
+                0.08226739712504602,
+                0.7671290197975572,
+                0.15060358307739677,
+            ],
+        );
+    }
+
+    #[test]
+    fn naive_bayes_does_not_depend_on_the_unit_of_the_features() {
+        // The third feature is constant within class 0, so its variance comes from smoothing.
+        let data = [0.1, 0.2, 5.0, 0.3, 0.1, 5.0, 0.9, 0.8, 5.1, 0.7, 0.9, 5.2];
+        let y = vec![0, 0, 1, 1];
+        let query = [0.5, 0.5, 5.00001];
+        let proba = |unit: f64| {
+            let x = Matrix::new(4, 3, data.iter().map(|v| v * unit).collect()).unwrap();
+            let q = Matrix::new(1, 3, query.iter().map(|v| v * unit).collect()).unwrap();
+            GaussianNB::default()
+                .fit(&x, &y)
+                .unwrap()
+                .predict_proba(&q)
+                .unwrap()[0][0]
+        };
+        assert!((proba(1.0) - proba(1e-4)).abs() < 1e-6);
     }
 
     #[test]
