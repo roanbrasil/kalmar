@@ -479,6 +479,7 @@ name = "kalmar-compute"
 version = "0.2.0"
 dependencies = [
  "cudarc",
+ "half",
  "serde_json",
 ]
 
@@ -574,6 +575,7 @@ dependencies = [
 name = "kalmar-tensor"
 version = "0.2.0"
 dependencies = [
+ "half",
  "kalmar-core",
  "matrixmultiply",
 ]

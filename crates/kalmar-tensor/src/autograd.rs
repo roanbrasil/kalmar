@@ -43,6 +43,8 @@ enum Op {
     Div(usize, usize),
     MatMul(usize, usize),
     BatchMatMul(usize, usize),
+    Embedding(usize, Vec<usize>),
+    Flash(usize, usize, usize, usize),
     /// Product with the second matrix transposed.
     MatMulTransposed(usize, usize),
     Transpose(usize),
@@ -185,6 +187,29 @@ impl<'p> Tape<'p> {
         Ok(self.record(value, &[a, b], Op::BatchMatMul(a.index, b.index)))
     }
 
+    /// Gather embedding rows without allocating one-hot vectors.
+    pub fn embedding(&mut self, weight: Var, ids: &[usize]) -> Result<Var> {
+        let source = self.value(weight);
+        let [rows, width] = *source.shape() else {
+            return Err(super::execution::error("expected embedding matrix"));
+        };
+        if width == 0 || ids.iter().any(|&i| i >= rows) {
+            return Err(super::execution::error("invalid embedding index or width"));
+        }
+        let mut data = Vec::with_capacity(super::axes::size(&[ids.len(), width])?);
+        for &i in ids {
+            data.extend_from_slice(&source.data[i * width..(i + 1) * width]);
+        }
+        Ok(self.record(
+            Tensor::from_vec(vec![ids.len(), width], data)?,
+            &[weight],
+            Op::Embedding(weight.index, ids.to_vec()),
+        ))
+    }
+    pub fn flash(&mut self, q: Var, k: Var, v: Var, h: usize) -> Result<Var> {
+        let y = super::transformer::flash(self.value(q), self.value(k), self.value(v), h)?;
+        Ok(self.record(y, &[q, k, v], Op::Flash(q.index, k.index, v.index, h)))
+    }
     /// Matrix product of 2D tensors.
     pub fn matmul(&mut self, a: Var, b: Var) -> Result<Var> {
         let value = self.value(a).matmul(self.value(b))?;
@@ -394,6 +419,35 @@ impl<'p> Tape<'p> {
                 if tracked(b) {
                     let ratio = node.value.div(value(b))?;
                     add(b, grad.zip_with(&ratio, |g, r| -g * r))?;
+                }
+            }
+            Op::Embedding(weight, ids) => {
+                let shape = value(*weight).shape();
+                let width = shape[1];
+                let mut result = Tensor::zeros(shape.to_vec());
+                for (&id, row) in ids.iter().zip(grad.data.chunks_exact(width)) {
+                    for (dest, g) in result.data[id * width..(id + 1) * width]
+                        .iter_mut()
+                        .zip(row)
+                    {
+                        *dest += g;
+                    }
+                }
+                add(*weight, Ok(result))?;
+            }
+            &Op::Flash(q, k, v, h) => {
+                let grads = super::transformer::backward(
+                    value(q),
+                    value(k),
+                    value(v),
+                    h,
+                    &node.value,
+                    grad,
+                )?;
+                for (i, g) in [q, k, v].into_iter().zip(grads) {
+                    if tracked(i) {
+                        add(i, Ok(g))?;
+                    }
                 }
             }
             &Op::BatchMatMul(a, b) => {

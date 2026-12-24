@@ -9,3 +9,4 @@ description = "Lightweight N-dimensional tensor primitives for Kalmar"
 [dependencies]
 kalmar-core = { version = "0.2.0", path = "../kalmar-core" }
 matrixmultiply = "0.3.11"
+half = "2.7"

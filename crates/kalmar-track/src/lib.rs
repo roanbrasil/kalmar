@@ -111,6 +111,55 @@ impl Tracker {
     pub fn models(&self, name: &str) -> Vec<&ModelVersion> {
         self.models.iter().filter(|m| m.name == name).collect()
     }
+
+    pub fn runs(&self) -> &[Run] {
+        &self.runs
+    }
+
+    /// Serializes all tracked runs as JSON Lines (`.kalmar/runs.jsonl`) for AIDE Studio.
+    pub fn to_jsonl(&self) -> String {
+        fn esc(s: &str) -> String {
+            s.replace('\\', "\\\\").replace('"', "\\\"")
+        }
+        let mut out = String::new();
+        for r in &self.runs {
+            let params: Vec<String> = r
+                .params
+                .iter()
+                .map(|(k, v)| format!(r#""{}":"{}""#, esc(k), esc(v)))
+                .collect();
+            let metrics: Vec<String> = r
+                .metrics
+                .iter()
+                .map(|(k, v)| format!(r#""{}":{v}"#, esc(k)))
+                .collect();
+            let tags: Vec<String> = r
+                .tags
+                .iter()
+                .map(|(k, v)| format!(r#""{}":"{}""#, esc(k), esc(v)))
+                .collect();
+            out.push_str(&format!(
+                r#"{{"id":"{}","experiment":"{}","params":{{{}}},"metrics":{{{}}},"tags":{{{}}}}}"#,
+                esc(&r.id),
+                esc(&r.experiment),
+                params.join(","),
+                metrics.join(","),
+                tags.join(","),
+            ));
+            out.push('\n');
+        }
+        out
+    }
+
+    /// Writes tracked runs as JSON Lines to `path`, creating parent directories if needed.
+    pub fn write_jsonl(&self, path: &std::path::Path) -> std::io::Result<()> {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)?;
+            }
+        }
+        std::fs::write(path, self.to_jsonl())
+    }
 }
 
 #[cfg(test)]
@@ -146,5 +195,16 @@ mod tests {
         assert_eq!(v1.version, 1);
         assert_eq!(v2.version, 2);
         assert_eq!(tracker.models("churn-clf").len(), 2);
+    }
+
+    #[test]
+    fn exports_runs_as_jsonl() {
+        let mut tracker = Tracker::new();
+        let r1 = tracker.start_run("churn");
+        tracker.log_param(&r1, "lr", "0.01");
+        tracker.log_metric(&r1, "auc", 0.91);
+        let jsonl = tracker.to_jsonl();
+        assert!(jsonl.contains(r#""experiment":"churn""#));
+        assert!(jsonl.contains(r#""auc":0.91"#));
     }
 }

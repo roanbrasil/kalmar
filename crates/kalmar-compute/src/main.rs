@@ -1,4 +1,5 @@
 //! Verification harness. Never accept unchecked dimensions or device pointers.
+mod protocol;
 use cudarc::{
     driver::{
         sys::CUevent_flags, CudaContext, CudaModule, CudaStream, LaunchConfig, PushKernelArg,
@@ -9,6 +10,7 @@ use std::{error::Error, sync::Arc, time::Instant};
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 type Shape = (u32, u32, u32);
 struct Gpu {
+    benchmark: bool,
     stream: Arc<CudaStream>,
     module: Arc<CudaModule>,
 }
@@ -32,9 +34,10 @@ fn cfg(grid: Shape, block: Shape, bytes: u32) -> LaunchConfig {
 impl Gpu {
     fn open(id: usize) -> Result<Self> {
         let context = CudaContext::new(id)?;
-        println!("GPU {id} · {}", context.name()?);
+        eprintln!("GPU {id} · {}", context.name()?);
         let module = context.load_module(Ptx::from_file("/opt/bin/kalmar.ptx"))?;
         Ok(Self {
+            benchmark: true,
             stream: context.default_stream(),
             module,
         })
@@ -55,7 +58,7 @@ impl Gpu {
         let mut c = stream.clone_htod(initial)?;
         stream.synchronize()?;
         let copy = upload.elapsed();
-        let iterations = if matches!(kernel, "gemm" | "tiled") {
+        let iterations = if self.benchmark && matches!(kernel, "gemm" | "tiled") {
             10
         } else {
             1
@@ -334,6 +337,33 @@ impl Gpu {
 }
 fn main() -> Result<()> {
     let command = std::env::args().nth(1).unwrap_or_else(|| "all".into());
+    if matches!(command.as_str(), "tensor" | "flash" | "fp16" | "bf16") {
+        return protocol::serve(|op, id, m, k, n, a, b| {
+            let mut gpu = Gpu::open(id)?;
+            gpu.benchmark = false;
+            if op == "fp16" || op == "bf16" {
+                return gpu.mixed(op, [m, k, n], a, b);
+            }
+            if op == "flash" {
+                let d = k / n;
+                gpu.run(
+                    "flash",
+                    cfg((m, n, 1), (32, 1, 1), 128),
+                    (a, b),
+                    &vec![0.; (m * k) as usize],
+                    [m, d, n, (1. / (d as f32).sqrt()).to_bits()],
+                )
+            } else {
+                gpu.run(
+                    "gemm",
+                    cfg((n.div_ceil(16), m.div_ceil(16), 1), (16, 16, 1), 0),
+                    (a, b),
+                    &vec![0.; (m * n) as usize],
+                    [m, n, k, 0],
+                )
+            }
+        });
+    }
     let n = std::env::args()
         .nth(2)
         .unwrap_or_else(|| "37".into())
@@ -379,4 +409,74 @@ fn main() -> Result<()> {
         _ => return Err("Unknown workload".into()),
     }
     Ok(())
+}
+
+impl Gpu {
+    fn mixed(&self, op: &str, [m, k, n]: [u32; 3], a: &[f32], b: &[f32]) -> Result<Vec<f32>> {
+        use cudarc::{
+            cublas::{
+                result,
+                sys::{
+                    cublasComputeType_t::CUBLAS_COMPUTE_32F, cublasGemmAlgo_t::CUBLAS_GEMM_DFALT,
+                    cublasOperation_t::CUBLAS_OP_N, cudaDataType_t::*,
+                },
+                CudaBlas,
+            },
+            driver::{DevicePtr, DevicePtrMut},
+        };
+        let stream = &self.stream;
+        let blas = CudaBlas::new(stream.clone())?;
+        let ty = if op == "fp16" {
+            CUDA_R_16F
+        } else {
+            CUDA_R_16BF
+        };
+        let encode = |xs: &[f32]| {
+            xs.iter()
+                .map(|&x| {
+                    if op == "fp16" {
+                        half::f16::from_f32(x).to_bits()
+                    } else {
+                        half::bf16::from_f32(x).to_bits()
+                    }
+                })
+                .collect::<Vec<u16>>()
+        };
+        let ad = stream.clone_htod(&encode(a))?;
+        let bd = stream.clone_htod(&encode(b))?;
+        let mut cd = stream.alloc_zeros::<f32>((m * n) as usize)?;
+        let (m, k, n) = (m as i32, k as i32, n as i32);
+        {
+            let (ap, _a) = ad.device_ptr(stream);
+            let (bp, _b) = bd.device_ptr(stream);
+            let (cp, _c) = cd.device_ptr_mut(stream);
+            let (alpha, beta) = (1f32, 0f32);
+            // SAFETY: protocol checks exact sizes, buffers live through launch. Column-major
+            // transpose view of row-major B and A gives C transpose, with FP32 output.
+            unsafe {
+                result::gemm_ex(
+                    *blas.handle(),
+                    CUBLAS_OP_N,
+                    CUBLAS_OP_N,
+                    n,
+                    m,
+                    k,
+                    (&alpha as *const f32).cast(),
+                    bp as *const _,
+                    ty,
+                    n,
+                    ap as *const _,
+                    ty,
+                    k,
+                    (&beta as *const f32).cast(),
+                    cp as *mut _,
+                    CUDA_R_32F,
+                    n,
+                    CUBLAS_COMPUTE_32F,
+                    CUBLAS_GEMM_DFALT,
+                )
+            }?;
+        }
+        Ok(stream.clone_dtoh(&cd)?)
+    }
 }

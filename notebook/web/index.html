@@ -396,9 +396,36 @@
         "## cuDNN\nConvolução seguida de ReLU e pooling.",
         'gpu("cnn",32)?;',
       ],
+      "CPU e SIMD": [
+        "# Um produto em dois backends\nAs matrizes têm dimensões irregulares para testar as bordas. A versão SIMD usa a seleção de instruções da biblioteca matrixmultiply.",
+        "let left: Tensor = Tensor::from_vec(vec![7,13],(0..91).map(|i| (i%9) as f64/7.).collect())?;\nlet right: Tensor = Tensor::ones(vec![13,3]);",
+        "let scalar: Tensor = execution::Engine::Cpu.matmul(&left,&right,execution::Precision::F32)?;\nlet vector: Tensor = execution::Engine::Simd.matmul(&left,&right,execution::Precision::F32)?;\nprintln!(\"Erro máximo {}\",scalar.sub(&vector)?.data().iter().map(|x|x.abs()).fold(0f64,f64::max));",
+      ],
+      "Precisão mista": [
+        "# Quantização e arredondamento\nCompare o produto com a referência f64. INT8 usa escala simétrica por tensor e desquantização antes do produto.",
+        "let values: Tensor = Tensor::from_vec(vec![1,4],vec![0.1,0.25,1.33,-2.])?;\nvalues.pack(execution::Precision::Int8)?",
+        "for p in [execution::Precision::F32,execution::Precision::F16,execution::Precision::BF16,execution::Precision::Int8] {\n    let y = execution::Engine::Simd.matmul(&values,&values.transpose()?,p)?;\n    println!(\"{:?} · {:.8}\",p,y.data()[0]);\n}",
+      ],
+      "Transformer": [
+        "# Treine um decoder causal\nO vocabulário tem quatro símbolos. O modelo aprende a prever o próximo símbolo de um ciclo com duas cabeças, posições aprendidas, RMSNorm e Adam. A perda é de treino.",
+        "let mut params: nn::Params = nn::Params::new(42);\nlet decoder: transformer::Decoder = transformer::Decoder::new(&mut params,4,8,8,2)?;\nlet mut optim: nn::Optimizer = nn::Optimizer::Adam(nn::Adam::new(params.numel(),0.02));",
+        "for step in 1..=50 {\n    let loss = decoder.train(&mut params,&mut optim,&[0,1,2,3,0,1,2,3,0])?;\n    if step==1 || step%10==0 { println!(\"Passo {} · perda {:.6}\",step,loss); }\n}",
+        "decoder.next(&params,&[0,1,2])?",
+      ],
+      "FlashAttention CUDA": [
+        "# Atenção causal em CUDA\nUse o servidor com --gpu. A sequência atravessa três blocos de chaves. Compare o resultado do kernel Rust com a implementação em CPU.",
+        "let seq: Tensor = Tensor::from_vec(vec![67,12],(0..804).map(|i| (i%13) as f64/11.).collect())?;\nlet att: Tensor = execution::Engine::Cuda(0).flash(&seq,&seq,&seq,3)?;",
+        "let reference: Tensor = transformer::flash(&seq,&seq,&seq,3)?;\nprintln!(\"Erro máximo {}\",att.sub(&reference)?.data().iter().map(|x|x.abs()).fold(0f64,f64::max));",
+        "for p in [execution::Precision::F16,execution::Precision::BF16] {\n    let y = execution::Engine::Cuda(0).matmul(&seq,&seq.transpose()?,p)?;\n    println!(\"{:?} · {:?} · {}\",p,y.shape(),y.data()[0]);\n}",
+      ],
+      "Distribuição": [
+        "# Divisão por linhas\nO primeiro trabalhador calcula duas linhas e o segundo calcula três. Ambos recebem a matriz da direita. As linhas voltam na ordem original.",
+        "let rows: Tensor = Tensor::from_vec(vec![5,2],(1..=10).map(f64::from).collect())?;\nlet rhs: Tensor = Tensor::ones(vec![2,1]);",
+        "execution::distributed(&rows,&rhs,execution::Precision::F32,&[execution::Engine::Cpu,execution::Engine::Simd])?",
+      ],
       "Multi-GPU": [
         "# Múltiplas GPUs\nRequer pelo menos duas GPUs visíveis.",
-        'gpu("multi",64)?;',
+        "execution::distributed(&Tensor::ones(vec![65,16]),&Tensor::ones(vec![16,4]),execution::Precision::F32,&[execution::Engine::Cuda(0),execution::Engine::Cuda(1)])?.sum()",
       ],
       "Novo notebook": ["# Sem título", ""],
     };
