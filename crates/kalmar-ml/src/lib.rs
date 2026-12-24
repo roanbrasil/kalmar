@@ -1,6 +1,7 @@
 //! Classical machine learning algorithms implementing `kalmar-core` traits.
 
 pub mod supervised;
+pub mod trees;
 pub mod unsupervised;
 
 use kalmar_core::{Estimator, KalmarError, Matrix, Predictor, Result};
