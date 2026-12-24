@@ -43,7 +43,7 @@ pub struct TLearner {
 }
 
 impl TLearner {
-    pub fn fit(x: &Matrix, y: &[f64], treated: &[bool], lr: f64, epochs: usize) -> Result<Self> {
+    pub fn fit(x: &Matrix, y: &[f64], treated: &[bool]) -> Result<Self> {
         if x.rows != y.len() || x.rows != treated.len() {
             return Err(KalmarError::LengthMismatch {
                 expected: x.rows,
@@ -68,8 +68,8 @@ impl TLearner {
         }
         let m1 = Matrix::new(y1.len(), x.cols, x1)?;
         let m0 = Matrix::new(y0.len(), x.cols, x0)?;
-        let mu1 = LinearRegression { lr, epochs }.fit(&m1, &y1)?;
-        let mu0 = LinearRegression { lr, epochs }.fit(&m0, &y0)?;
+        let mu1 = LinearRegression.fit(&m1, &y1)?;
+        let mu0 = LinearRegression.fit(&m0, &y0)?;
         Ok(Self { mu1, mu0 })
     }
 
@@ -145,7 +145,7 @@ mod tests {
         let ate = average_treatment_effect(&y, &treated).unwrap();
         assert!((ate - 10.0).abs() < 1e-12);
 
-        let tl = TLearner::fit(&x, &y, &treated, 0.05, 1000).unwrap();
+        let tl = TLearner::fit(&x, &y, &treated).unwrap();
         let cate = tl
             .predict_cate(&Matrix::new(1, 1, vec![1.5]).unwrap())
             .unwrap();
