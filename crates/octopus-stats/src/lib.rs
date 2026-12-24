@@ -1,4 +1,4 @@
-//! Descriptive statistics, correlation, and distribution drift detection.
+//! Descriptive statistics, correlation, time series, and distribution drift detection.
 
 use octopus_core::{OctopusError, Result};
 
@@ -28,6 +28,26 @@ pub fn std_dev(xs: &[f64]) -> Result<f64> {
     Ok(variance(xs)?.sqrt())
 }
 
+/// Computes average ranks (1-based) with tie averaging.
+fn average_ranks(xs: &[f64]) -> Vec<f64> {
+    let mut idx: Vec<usize> = (0..xs.len()).collect();
+    idx.sort_by(|&a, &b| xs[a].total_cmp(&xs[b]));
+    let mut ranks = vec![0.0; xs.len()];
+    let mut i = 0;
+    while i < idx.len() {
+        let mut j = i + 1;
+        while j < idx.len() && (xs[idx[j]] - xs[idx[i]]).abs() == 0.0 {
+            j += 1;
+        }
+        let avg = (i + 1 + j) as f64 / 2.0;
+        for &k in &idx[i..j] {
+            ranks[k] = avg;
+        }
+        i = j;
+    }
+    ranks
+}
+
 /// Pearson correlation coefficient in `[-1.0, 1.0]`.
 pub fn pearson(x: &[f64], y: &[f64]) -> Result<f64> {
     if x.is_empty() {
@@ -55,12 +75,23 @@ pub fn pearson(x: &[f64], y: &[f64]) -> Result<f64> {
     Ok(if denom == 0.0 { 0.0 } else { num / denom })
 }
 
+/// Spearman rank correlation coefficient in `[-1.0, 1.0]`.
+pub fn spearman(x: &[f64], y: &[f64]) -> Result<f64> {
+    if x.is_empty() {
+        return Err(OctopusError::EmptyInput("x"));
+    }
+    if x.len() != y.len() {
+        return Err(OctopusError::LengthMismatch {
+            expected: x.len(),
+            got: y.len(),
+        });
+    }
+    let rx = average_ranks(x);
+    let ry = average_ranks(y);
+    pearson(&rx, &ry)
+}
+
 /// Population Stability Index (PSI) between two discrete probability distributions.
-///
-/// Common rule of thumb:
-/// - `< 0.1`: no significant drift
-/// - `0.1..0.2`: moderate drift
-/// - `>= 0.2`: significant drift
 pub fn psi(expected: &[f64], actual: &[f64]) -> Result<f64> {
     if expected.is_empty() {
         return Err(OctopusError::EmptyInput("expected"));
@@ -84,6 +115,48 @@ pub fn psi(expected: &[f64], actual: &[f64]) -> Result<f64> {
     Ok(score)
 }
 
+/// Jensen-Shannon divergence (natural log) between two discrete distributions.
+pub fn js_divergence(p: &[f64], q: &[f64]) -> Result<f64> {
+    if p.is_empty() {
+        return Err(OctopusError::EmptyInput("p"));
+    }
+    if p.len() != q.len() {
+        return Err(OctopusError::LengthMismatch {
+            expected: p.len(),
+            got: q.len(),
+        });
+    }
+    let eps = 1e-12;
+    let mut kl_pm = 0.0;
+    let mut kl_qm = 0.0;
+    for (&pi, &qi) in p.iter().zip(q.iter()) {
+        let pi = pi.max(eps);
+        let qi = qi.max(eps);
+        let m = 0.5 * (pi + qi);
+        kl_pm += pi * (pi / m).ln();
+        kl_qm += qi * (qi / m).ln();
+    }
+    Ok(0.5 * (kl_pm + kl_qm))
+}
+
+/// Simple moving average over a sliding window of size `window`.
+pub fn moving_average(xs: &[f64], window: usize) -> Result<Vec<f64>> {
+    if window == 0 || window > xs.len() {
+        return Err(OctopusError::InvalidParameter {
+            name: "window",
+            reason: "must be in 1..=xs.len()".into(),
+        });
+    }
+    let mut out = Vec::with_capacity(xs.len() - window + 1);
+    let mut sum: f64 = xs[..window].iter().sum();
+    out.push(sum / window as f64);
+    for i in window..xs.len() {
+        sum += xs[i] - xs[i - window];
+        out.push(sum / window as f64);
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,18 +167,22 @@ mod tests {
         let y = [2.0, 4.0, 6.0, 8.0];
         assert!((mean(&x).unwrap() - 2.5).abs() < 1e-12);
         assert!((pearson(&x, &y).unwrap() - 1.0).abs() < 1e-12);
+        assert!((spearman(&x, &[10.0, 20.0, 50.0, 100.0]).unwrap() - 1.0).abs() < 1e-12);
     }
 
     #[test]
-    fn psi_identical_is_zero() {
-        let dist = [0.2, 0.5, 0.3];
-        assert!(psi(&dist, &dist).unwrap().abs() < 1e-12);
-    }
-
-    #[test]
-    fn psi_detects_shift() {
+    fn drift_metrics() {
         let expected = [0.5, 0.3, 0.2];
         let actual = [0.1, 0.2, 0.7];
+        assert!(psi(&expected, &expected).unwrap().abs() < 1e-12);
         assert!(psi(&expected, &actual).unwrap() > 0.2);
+        assert!(js_divergence(&expected, &expected).unwrap().abs() < 1e-12);
+        assert!(js_divergence(&expected, &actual).unwrap() > 0.0);
+    }
+
+    #[test]
+    fn moving_average_basics() {
+        let ma = moving_average(&[1.0, 2.0, 3.0, 4.0], 2).unwrap();
+        assert_eq!(ma, vec![1.5, 2.5, 3.5]);
     }
 }

@@ -25,6 +25,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "octopus-opt"
+version = "0.1.0"
+
+[[package]]
 name = "octopus-pipeline"
 version = "0.1.0"
 dependencies = [
@@ -39,8 +43,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "octopus-track"
+version = "0.1.0"
+
+[[package]]
 name = "octopus-viz"
 version = "0.1.0"
 dependencies = [
  "octopus-core",
 ]
+
+[[package]]
+name = "octopus-xai"
+version = "0.1.0"
