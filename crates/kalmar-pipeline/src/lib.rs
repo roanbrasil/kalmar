@@ -1,5 +1,7 @@
 //! Pipelines, feature scalers, and cross-validation splitters.
 
+pub mod preprocess;
+
 use kalmar_core::{Estimator, KalmarError, Matrix, Result, Transformer};
 
 /// Standardizes each feature column to zero mean and unit variance.
