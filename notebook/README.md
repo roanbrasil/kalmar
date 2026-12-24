@@ -124,7 +124,7 @@ Pressione Esc e depois H para ajuda. Em modo de comando, A e B inserem células,
 
 Execute no host. O kernel isolado não recebe chaves SSH. Para cada nó CUDA, instale o binário kalmar-compute compilado para a arquitetura do nó em `~/.local/lib/kalmar/v02/compute` e coloque kalmar.ptx ao lado. Com dois nós GB10 acessíveis por SSH e a imagem CUDA local, rode
 
-    export KALMAR_SPARK1=spark-1 KALMAR_SPARK2=spark-2
+    export KALMAR_SPARK1='alias-do-primeiro-worker' KALMAR_SPARK2='alias-do-segundo-worker'
     export KALMAR_COMPUTE="$PWD/notebook/cuda-worker.sh"
     cargo test --locked -p kalmar-tensor --test waves -- --ignored sparks
 
@@ -149,29 +149,11 @@ Em **Depurar**, clique numa instrução para marcar uma pausa antes dela. **Pass
 
 Em **Variáveis do Rust** ou durante uma pausa, clique em **Inspecionar** para calcular forma, quantidade de elementos, mínimo, média e máximo dos valores finitos, quantidade de não finitos e amostra de até 32 valores. A inspeção lê todos os elementos do Tensor local e envia apenas o resumo à interface.
 
-### Qwen nos Spark e API da NVIDIA
-
-Habilite os laboratórios de inferência no servidor com `KALMAR_MODELS=1 KALMAR_SESSION=modelos-gb10 KALMAR_PORT=8853 bash notebook/start.sh --gpu`. O modo CPU também permite fazer pedidos aos servidores remotos. Na barra lateral, escolha **Qwen nos Spark** ou **NVIDIA API · Nemotron**.
-
-| Identificador | Modelo | Acesso do servidor |
-|---|---|---|
-| spark2 | qwen4-35b-a3b | SSH spark-2, llama.cpp na porta 8030 local ao nó |
-| spark1 | qwen3:30b-a3b-instruct-2507-q4_K_M | SSH spark-1, Ollama na porta 11434 local ao nó |
-| nvidia | nvidia/nemotron-3-nano-30b-a3b | [API da NVIDIA](https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3-nano-30b-a3b-infer) via HTTPS |
-
-O host precisa de curl e, para os nós locais, acesso SSH sem interação e curl no nó. Para a API externa, configure NVIDIA_API_KEY no ambiente do servidor antes de iniciar. Nunca coloque a chave em uma célula. A API pode consumir créditos.
-
-Para preparar um pedido em uma célula Rust, imprima uma linha como `println!("@chat spark2 Explique uma máscara causal em duas frases.");`. Cada linha com esse formato cria um botão. Confira o destino e o texto antes de enviar. Os pedidos são independentes, com um prompt de até 4096 bytes em uma linha, até 512 tokens de geração e limite de 120 segundos para a chamada HTTP. O primeiro carregamento de um modelo pode levar mais tempo. O notebook salva o prompt na saída da célula. A resposta aparece temporariamente no cartão e desaparece ao redesenhar o notebook.
-
-O kernel permanece sem rede. O servidor usa sua própria autorização. Por padrão a integração oferece os três destinos da tabela. Trate quem possui o link da sessão como autorizado a fazer pedidos, inclusive à API externa quando a chave estiver configurada. Desative a integração omitindo KALMAR_MODELS.
-
 ### Computação local e servidores de inferência
 
 No cabeçalho, abra **Computação**. Escolha CPU ou GPU NVIDIA e clique em **Aplicar**. A troca afeta o kernel da sessão inteira. As células e saídas permanecem no documento. Depois de uma troca bem-sucedida, reenvie os datasets e execute as células necessárias. O servidor inicia o novo kernel antes de encerrar o anterior. Os ambientes CPU e GPU devem estar preparados para permitir a troca nos dois sentidos. A opção GPU disponibiliza CUDA às funções que a utilizam explicitamente.
 
-O seletor **Destino dos prompts** vale para as células `@chat` desta aba. Escolha o Spark 1 e informe o identificador do modelo já instalado no Ollama, selecione Spark 2, use NVIDIA ou escolha IP ou URL personalizada. Para autorizar a última opção apenas em uma sessão de confiança, inicie com
-
-    KALMAR_MODELS=1 KALMAR_CUSTOM_URLS=1 KALMAR_PORT=8854 KALMAR_SESSION=computacao bash notebook/start.sh --cpu
+Nenhuma máquina remota vem configurada. Para habilitar as opções de rede, execute `bash notebook/open.sh --remote` ao iniciar uma sessão. Em **Destino dos prompts**, selecione **IP ou URL personalizada**. Informe o endereço e o nome exato do modelo. O provedor NVIDIA usa `NVIDIA_API_KEY` no servidor.
 
 Em **Meu servidor de IA**, configure a URL base de uma API compatível com OpenAI, por exemplo `http://192.168.1.10:8000/v1` ou `https://example.org/v1`, e o nome exato do modelo. A raiz sem caminho usa `/v1/chat/completions`. Para autenticar um provedor HTTPS externo, configure KALMAR_API_URL com a URL completa de chat, incluindo `/chat/completions`, e KALMAR_API_KEY no ambiente do servidor. A chave personalizada só acompanha a URL HTTPS correspondente. Os prompts HTTP na rede local trafegam sem criptografia. Prefira os perfis SSH dos Spark.
 
@@ -191,12 +173,10 @@ let context: Tensor = device_attention(&a, &a, &a, 1)?;
 println!("{:?} {:?} {:?}", active_device(), c.shape(), context.shape());
 ```
 
-Para testar dois workers CUDA reais já instalados nos aliases SSH `spark-1` e `spark-2`, inicie uma sessão separada.
+O servidor local usa Bubblewrap com dispositivos NVIDIA quando o host expõe os dispositivos e os binários CUDA estão instalados. Para preparar esse ambiente execute `bash notebook/build.sh --native-gpu`. O modo Docker continua disponível com `KALMAR_CUDA_BACKEND=docker`. O teste GEMM confirma o uso de CUDA antes de ativar a GPU.
 
-```bash
-KALMAR_SESSION=saturn-sparks KALMAR_PORT=8859 KALMAR_SPARK_CHECKS=1 bash notebook/open.sh --cpu
-```
+O painel mostra a preferência da sessão e o indicador mostra o kernel ativo. O botão **Cancelar troca** mantém o kernel atual. Se a GPU falhar, a preferência continua disponível para uma nova tentativa. Ao iniciar, omita `--cpu` para respeitar a preferência salva.
 
-Em **Computação**, os botões **Spark 1 · GEMM** e **Spark 2 · GEMM** executam uma multiplicação sintética com 1.443 resultados em cada GPU. Essa verificação não envia dados das células nem muda o kernel local. O worker esperado é `~/.local/lib/kalmar/v02/compute` na máquina remota.
+Com `--remote`, abra **Computação** e indique o IP ou alias SSH da máquina que possui `~/.local/lib/kalmar/v02/compute`. Clique em **Test CUDA · GEMM**. O teste envia apenas uma operação sintética e salva o último destino válido no navegador. A operação não altera o kernel local. Ative esse recurso apenas em sessões privadas.
 
 Veja o [levantamento de funcionalidades e próximas ondas](ROADMAP.md).

@@ -17,7 +17,8 @@ with sync_playwright() as p:
     assert page.evaluate("prepare()")
     assert page.evaluate("!gpuMode")
     page.click("#status")
-    assert page.input_value("#device")=="gpu"
+    assert page.input_value("#device")=="cpu"
+    page.select_option("#device","gpu")
     page.click("#applyDevice")
     expect(page.locator("#applyDevice")).to_be_enabled(timeout=180000)
     print(page.inner_text("#deviceMessage"), flush=True)
@@ -42,7 +43,8 @@ with sync_playwright() as p:
     assert dl.value.suggested_filename=="CUDA.irstnb"
     assert json.loads(dl.value.path().read_text())["cells"][0]["source"]==sample["cells"][0]["source"]
     page.click("#status")
-    assert page.input_value("#device")=="cpu"
+    assert page.input_value("#device")=="gpu"
+    page.select_option("#device","cpu")
     page.click("#applyDevice")
     expect(page.locator("#applyDevice")).to_be_enabled(timeout=180000)
     assert page.evaluate("!gpuMode") and page.input_value("#device")=="cpu"

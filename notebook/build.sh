@@ -13,7 +13,12 @@ curl -fsSL --retry 3 https://github.com/evcxr/evcxr/releases/download/v0.21.1/ev
 echo "bd9ab662d6b6859a0a196db742e1ade0a287503bb950d6dffbe4f9feda54a7a8  $ctx/ev.tgz" | sha256sum -c -
 tar -xzf "$ctx/ev.tgz" -C "$ctx/native/bin" --strip-components=1
 test -d "$ctx/native/rust/lib/rustlib/src/rust/library" || { echo 'Install rust-src with rustup component add rust-src --toolchain 1.88'; exit 1; }
-if [[ ${1:-} == --cpu ]]; then
+if [[ ${1:-} == --cpu || ${1:-} == --native-gpu ]]; then
+    if [[ ${1:-} == --native-gpu ]]; then
+        mkdir -p .kalmar/runtime/bin
+        rustc "+${KALMAR_NIGHTLY:-nightly}" --target nvptx64-nvidia-cuda --emit asm --crate-type lib -C opt-level=3 -C panic=abort crates/kalmar-compute/device/kernels.rs -o .kalmar/runtime/bin/kalmar.ptx
+        cp target/debug/kalmar-compute .kalmar/runtime/bin/
+    fi
     command -v bwrap >/dev/null
     mkdir -p .kalmar/runtime/bin
     cp target/debug/kalmar-data .kalmar/runtime/bin/

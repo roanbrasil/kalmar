@@ -5,20 +5,9 @@ use std::{
     time::Instant,
 };
 
-fn target(id: &str) -> Result<(&'static str, &'static str, &'static str), String> {
+fn target(id: &str) -> Result<(&'static str, &'static str), String> {
     match id {
-        "spark2" => Ok((
-            "spark-2",
-            "http://127.0.0.1:8030/v1/chat/completions",
-            "qwen4-35b-a3b",
-        )),
-        "spark1" => Ok((
-            "spark-1",
-            "http://127.0.0.1:11434/v1/chat/completions",
-            "qwen3:30b-a3b-instruct-2507-q4_K_M",
-        )),
         "nvidia" => Ok((
-            "",
             "https://integrate.api.nvidia.com/v1/chat/completions",
             "nvidia/nemotron-3-nano-30b-a3b",
         )),
@@ -69,7 +58,7 @@ pub fn chat(body: &[u8]) -> Result<Value, String> {
     let req: Value = serde_json::from_slice(body).map_err(|_| "Pedido inválido")?;
     let dest = req["target"].as_str().unwrap_or("");
     let custom_url;
-    let (host, url, model) = if dest == "custom" {
+    let (url, model) = if dest == "custom" {
         if std::env::var("KALMAR_CUSTOM_URLS").as_deref() != Ok("1") {
             return Err("Ative KALMAR_CUSTOM_URLS=1 no servidor.".into());
         }
@@ -78,37 +67,18 @@ pub fn chat(body: &[u8]) -> Result<Value, String> {
             .as_str()
             .filter(|s| !s.trim().is_empty() && s.len() <= 180 && !s.chars().any(char::is_control))
             .ok_or("Informe o modelo")?;
-        ("", custom_url.as_str(), model)
+        (custom_url.as_str(), model)
     } else {
         target(dest)?
-    };
-    let model = if dest == "spark1" {
-        let selected = req["model"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .unwrap_or(model);
-        if selected.len() > 180
-            || !selected
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b".-_:/".contains(&b))
-        {
-            return Err("Nome de modelo Ollama inválido".into());
-        }
-        selected
-    } else {
-        model
     };
     let prompt = req["prompt"]
         .as_str()
         .filter(|s| !s.trim().is_empty() && s.len() <= 4096)
         .ok_or("Use de 1 a 4096 bytes no prompt")?;
-    let mut payload = json!({"model":model,"messages":[{"role":"user","content":prompt}],"max_tokens":512,"stream":false,"temperature":0.2});
-    if host == "spark-2" {
-        payload["chat_template_kwargs"] = json!({"enable_thinking":false});
-    }
+    let payload = json!({"model":model,"messages":[{"role":"user","content":prompt}],"max_tokens":512,"stream":false,"temperature":0.2});
     let start = Instant::now();
     let mut config = String::new();
-    let mut cmd = if host.is_empty() {
+    let mut cmd = {
         let key = if dest == "nvidia" {
             Some(
                 std::env::var("NVIDIA_API_KEY")
@@ -132,22 +102,6 @@ pub fn chat(body: &[u8]) -> Result<Value, String> {
             config.push_str(&format!("header = \"Authorization: Bearer {key}\"\n"));
         }
         Command::new("curl")
-    } else {
-        let mut ssh = Command::new("ssh");
-        ssh.args([
-            "-T",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout=8",
-            "-o",
-            "ServerAliveInterval=15",
-            "-o",
-            "ServerAliveCountMax=2",
-            host,
-            "curl",
-        ]);
-        ssh
     };
     // curl reads a quoted JSON argument and credentials from stdin, never from argv.
     config.push_str(&format!(
@@ -215,9 +169,9 @@ mod tests {
     #[test]
     fn only_named_models() {
         assert!(target("https://example.org").is_err());
-        assert_eq!(target("spark2").unwrap().2, "qwen4-35b-a3b");
+        assert!(target("unknown").is_err());
         assert_eq!(
-            target("nvidia").unwrap().2,
+            target("nvidia").unwrap().1,
             "nvidia/nemotron-3-nano-30b-a3b"
         );
         assert!(response(&json!({"choices":[]})).is_err());

@@ -23,6 +23,7 @@ struct App {
     key: String,
     file: String,
     gpu: AtomicBool,
+    preferred_gpu: AtomicBool,
     libs: Vec<String>,
     kernel: Mutex<Option<Kernel>>,
     stop: Arc<AtomicBool>,
@@ -40,9 +41,25 @@ impl App {
             self.stop.clone(),
         )
     }
+    fn preferred(&self) -> &'static str {
+        if self.preferred_gpu.load(Ordering::Acquire) {
+            "gpu"
+        } else {
+            "cpu"
+        }
+    }
+    fn remember_device(&self, gpu: bool) -> Result<(), String> {
+        let dest = format!("{}.device", self.file);
+        let tmp = format!("{dest}.tmp");
+        fs::write(&tmp, if gpu { "gpu" } else { "cpu" })
+            .and_then(|_| fs::rename(tmp, dest))
+            .map_err(|e| e.to_string())
+    }
     fn cancel_switch(&self) {
         if let Some(flag) = self.pending.lock().unwrap().take() {
             flag.store(true, Ordering::Release);
+            self.preferred_gpu
+                .store(self.gpu.load(Ordering::Acquire), Ordering::Release);
         }
     }
 
@@ -56,6 +73,7 @@ impl App {
             if pending.is_some() {
                 return Err("Device change already in progress".into());
             }
+            self.preferred_gpu.store(gpu, Ordering::Release);
             if self.gpu.load(Ordering::Acquire) == gpu && active.is_some() {
                 return Ok(());
             }
@@ -89,7 +107,6 @@ impl App {
                 Err(RecvTimeoutError::Disconnected) => break Err("Kernel launcher stopped".into()),
             }
         };
-        let active = self.kernel.try_lock();
         let mut slot = self.pending.lock().unwrap();
         let current = slot.as_ref().is_some_and(|v| Arc::ptr_eq(v, &cancelled));
         if current {
@@ -97,6 +114,7 @@ impl App {
         }
         cancelled.store(true, Ordering::Release);
         let mut next = result?;
+        let active = self.kernel.try_lock();
         if !current || active.is_err() {
             std::thread::spawn(move || drop(next));
             return Err("Device change cancelled".into());
@@ -179,11 +197,12 @@ async fn api(
                     _ => return Err(bad("Dispositivo inválido")),
                 };
                 app.switch(gpu).map_err(bad)?;
+                if let Err(e) = app.remember_device(gpu){eprintln!("Could not persist device preference: {e}");}
                 return Ok(Json(json!({"gpu":gpu})));
             }
             "canceldevice" => {
                 app.cancel_switch();
-                return Ok(Json(json!({"gpu":app.gpu.load(Ordering::Acquire)})));
+                return Ok(Json(json!({"gpu":app.gpu.load(Ordering::Acquire),"preferred":app.preferred()})));
             }
             "chat" => return models::chat(&body).map(Json).map_err(bad),
             "steps" => {
@@ -194,7 +213,7 @@ async fn api(
             "methods" => return Ok(Json(editor::methods())),
             "load" => {
                 return Ok(Json(
-                    json!({"doc":app.doc.lock().unwrap().clone(),"gpu":app.gpu.load(Ordering::Acquire),"sparkChecks":env::var("KALMAR_SPARK_CHECKS").as_deref()==Ok("1")}),
+                    json!({"doc":app.doc.lock().unwrap().clone(),"gpu":app.gpu.load(Ordering::Acquire),"preferred":app.preferred(),"nativeCuda":Kernel::native_cuda(),"sparkChecks":env::var("KALMAR_SPARK_CHECKS").as_deref()==Ok("1")}),
                 ))
             }
             "save" => {
@@ -289,7 +308,7 @@ async fn api(
         }
         app.ensure_kernel(&mut lock).map_err(bad)?;
         if op == "warm" {
-            return Ok(Json(Value::Null));
+            return Ok(Json(json!({"gpu":app.gpu.load(Ordering::Acquire),"preferred":app.preferred()})));
         }
         let k = lock.as_mut().unwrap();
         if op == "upload" {
@@ -300,7 +319,7 @@ async fn api(
             k.upload(name, &body).map_err(bad)?;
             return Ok(Json(json!(format!(
                 "/{}/{name}",
-                if !app.gpu.load(Ordering::Acquire) { "uploads" } else { "tmp" }
+                if k.gpu_container().is_none() { "uploads" } else { "tmp" }
             ))));
         }
         let result = if op == "vars" {
@@ -348,10 +367,14 @@ async fn main() -> std::io::Result<()> {
     let key = id();
     let socket = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     println!("http://127.0.0.1:{port}/#{key}");
+    let prefer_gpu = env::args().any(|s| s == "--gpu")
+        || (!env::args().any(|s| s == "--cpu")
+            && fs::read_to_string(format!("{file}.device")).is_ok_and(|value| value == "gpu"));
     let app = App {
         key,
         file,
-        gpu: AtomicBool::new(env::args().any(|s| s == "--gpu")),
+        gpu: AtomicBool::new(false),
+        preferred_gpu: AtomicBool::new(prefer_gpu),
         libs: env::var("KALMAR_LIBS")
             .unwrap_or_default()
             .split(':')
@@ -367,6 +390,11 @@ async fn main() -> std::io::Result<()> {
     let app = Arc::new(app);
     let background = app.clone();
     std::thread::spawn(move || {
+        if prefer_gpu {
+            if let Err(e) = background.switch(true) {
+                eprintln!("CUDA: {e}");
+            }
+        }
         let mut lock = background.kernel.lock().unwrap();
         if let Err(msg) = background.ensure_kernel(&mut lock) {
             eprintln!("Kernel: {msg}");

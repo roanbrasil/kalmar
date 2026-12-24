@@ -230,7 +230,7 @@ async function switchDevice() {
     msg.textContent = "Aguarde a execução atual.";
     return;
   }
-  if (gpu === gpuMode) {
+  if (gpu === gpuMode && requestedDevice === $("device").value) {
     msg.textContent = "Este dispositivo já está selecionado.";
     return;
   }
@@ -250,11 +250,20 @@ async function switchDevice() {
   };
   cancel.hidden = false;
   $("device").disabled = $("applyDevice").disabled = true;
+  requestedDevice = gpu ? "gpu" : "cpu";
   const abort = new AbortController();
+  let cancelling;
   const stop = () => {
+    if (cancelling) return;
     cancel.disabled = true;
+    cancelling = fetch("/api/canceldevice", {
+      method:"POST", headers:{"x-kalmar-key":key}, signal: AbortSignal.timeout(3000)
+    }).then(r => r.json()).then(r => {
+      gpuMode = r.gpu;
+      requestedDevice = r.preferred;
+      $("device").value = requestedDevice;
+    }).catch(notice);
     abort.abort();
-    api("canceldevice").catch(notice);
   };
   cancel.onclick = stop;
   progress();
@@ -266,7 +275,8 @@ async function switchDevice() {
     const r = await response.json();
     epoch++;
     gpuMode = r.gpu;
-    $("device").value = gpuMode ? "gpu" : "cpu";
+    requestedDevice = gpuMode ? "gpu" : "cpu";
+    $("device").value = requestedDevice;
     serial = 0;
     executions.length = 0;
     $("fileList").replaceChildren();
@@ -282,6 +292,7 @@ async function switchDevice() {
   } finally {
     clearInterval(tick);
     clearTimeout(deadline);
+    if (cancelling) await cancelling;
     cancel.hidden = true;
     cancel.disabled = false;
     $("device").disabled = $("applyDevice").disabled = false;
@@ -291,7 +302,6 @@ async function switchDevice() {
 let provider = {};
 function providerFields() {
   $("customFields").hidden = $("provider").value !== "custom";
-  $("ollamaFields").hidden = $("provider").value !== "spark1";
 }
 function loadProvider() {
   try {
@@ -299,10 +309,9 @@ function loadProvider() {
   } catch {
     provider = {};
   }
+  if (!["custom", "nvidia"].includes(provider.target)) provider = {};
   $("provider").value = provider.target || "";
   providerFields();
-  if (provider.target === "spark1")
-    $("ollamaModel").value = provider.model || "";
   $("modelUrl").value = provider.url || "";
   $("modelName").value = provider.model || "";
 }
@@ -319,7 +328,6 @@ function saveProvider() {
     return;
   }
   provider = target === "custom" ? { target, url, model } : { target };
-  if (target === "spark1") provider.model = $("ollamaModel").value.trim();
   sessionStorage.setItem("kalmar-destination", JSON.stringify(provider));
   $("providerMessage").textContent = "Destino salvo nesta aba.";
   document.querySelectorAll("[data-chat]").forEach((b) => b.updateLabel());
@@ -327,8 +335,6 @@ function saveProvider() {
 function chatCard(parent, defaultTarget, prompt) {
   function label(target) {
     return {
-      spark1: "Spark 1 · " + (provider.model || "Qwen3 30B") + " · Ollama",
-      spark2: "Spark 2 · Qwen4 35B · llama.cpp",
       nvidia: "NVIDIA API externa · Nemotron 3 Nano 30B",
       custom: provider.url
         ? provider.model + " · " + provider.url
@@ -391,17 +397,20 @@ function chatCard(parent, defaultTarget, prompt) {
   };
 }
 
-async function verifySpark(button, host) {
+async function verifySpark(button) {
+  const host = $("workerHost").value.trim();
+  if (!host) { $("workerHost").focus(); return; }
   const report = $("sparkReport");
-  $("checkSpark1").disabled = $("checkSpark2").disabled = true;
+  button.disabled = true;
   report.textContent = host + " · CUDA…";
   try {
     const result = await api("gpucheck", host);
+    localStorage.setItem("kalmar-ssh-host", host);
     report.textContent = result.host + " · " + result.device + "\n" + result.report;
   } catch (error) {
     report.textContent = error.message;
   } finally {
-    $("checkSpark1").disabled = $("checkSpark2").disabled = false;
+    button.disabled = false;
     button.focus();
   }
 }

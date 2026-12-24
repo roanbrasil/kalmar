@@ -2,12 +2,22 @@
 use serde_json::{json, Value};
 use std::process::Command;
 
-fn target(body: &[u8]) -> Result<&'static str, String> {
-    match body {
-        b"spark-1" => Ok("spark-1"),
-        b"spark-2" => Ok("spark-2"),
-        _ => Err("Unknown CUDA worker".into()),
+fn target(body: &[u8]) -> Result<&str, String> {
+    let host = std::str::from_utf8(body)
+        .map_err(|_| "Invalid SSH host")?
+        .trim();
+    if host.len() > 253
+        || !host
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        || !host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    {
+        return Err("Enter an SSH alias, hostname or IPv4 address".into());
     }
+    Ok(host)
 }
 
 pub fn verify(body: &[u8]) -> Result<Value, String> {
@@ -53,7 +63,16 @@ pub fn verify(body: &[u8]) -> Result<Value, String> {
 
 #[test]
 fn restrict_workers() {
-    assert!(target(b"spark-1").is_ok());
-    assert!(target(b"spark-2").is_ok());
-    assert!(target(b"other").is_err());
+    assert!(target(b"compute-01").is_ok());
+    assert!(target(b"192.168.0.42").is_ok());
+    for invalid in [
+        "",
+        "-option",
+        "a b",
+        "a;cmd",
+        "user@example.com",
+        "https://server",
+    ] {
+        assert!(target(invalid.as_bytes()).is_err());
+    }
 }

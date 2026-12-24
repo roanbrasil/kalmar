@@ -15,7 +15,8 @@ with sync_playwright() as p:
     page.wait_for_selector("article")
     assert page.evaluate("prepare()")
     page.click("#status")
-    assert page.input_value("#device")=="gpu"
+    assert page.input_value("#device")=="cpu"
+    page.select_option("#device","gpu")
     page.click("#applyDevice")
     expect(page.locator("#cancelDevice")).to_be_visible()
     assert not page.evaluate("busy")
@@ -23,6 +24,7 @@ with sync_playwright() as p:
     expect(page.locator("#applyDevice")).to_be_enabled()
     print("cancel",page.inner_text("#deviceMessage"))
     page.wait_for_timeout(400)
+    page.select_option("#device","gpu")
     start=monotonic()
     page.click("#applyDevice")
     expect(page.locator("#applyDevice")).to_be_enabled(timeout=21000)
@@ -34,5 +36,10 @@ with sync_playwright() as p:
     cells=page.evaluate("doc.cells.filter(c=>c.kind==='rust')")
     print([c.get("out") for c in cells])
     assert len(cells)==3 and all(c.get("ok") for c in cells)
+    page.reload()
+    page.wait_for_selector("article")
+    assert page.evaluate("prepare()")
+    page.click("#status")
+    assert page.input_value("#device")=="gpu"
     assert not errors, errors
     browser.close()

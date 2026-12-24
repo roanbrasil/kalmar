@@ -41,7 +41,7 @@ function recordLab(title) {
       tutorialName,
       "Energia solar",
       "Depurar tensores",
-      "Qwen nos Spark",
+      "CPU / NVIDIA · Tensor",
     ]),
   ]
     .filter((t) => known.includes(t))
@@ -77,7 +77,7 @@ async function refreshFiles() {
         insert(
           "rust",
           "table(" +
-            JSON.stringify((gpuMode ? "/tmp/" : "/uploads/") + name) +
+            JSON.stringify((gpuMode && !nativeCuda ? "/tmp/" : "/uploads/") + name) +
             ")?;",
         );
         if (narrow.matches) panel(false);

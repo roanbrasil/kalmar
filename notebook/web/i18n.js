@@ -149,7 +149,6 @@ Destino dos prompts|Prompt destination|Destination des requêtes|Destino de las 
 Escolha um servidor de inferência para as células @chat. O kernel Rust permanece local.|Choose an inference server for @chat cells. The Rust kernel stays local.|Choisissez un serveur pour les cellules @chat. Le noyau Rust reste local.|Elige un servidor para las celdas @chat. El kernel Rust sigue siendo local.
 Usar o destino da célula|Use cell destination|Utiliser la destination de la cellule|Usar el destino de la celda
 IP ou URL personalizada|Custom IP or URL|IP ou URL personnalisée|IP o URL personalizada
-Modelo instalado no Spark 1|Model installed on Spark 1|Modèle installé sur Spark 1|Modelo instalado en Spark 1
 API compatível com OpenAI. Para a internet use HTTPS. Não inclua chaves no endereço.|OpenAI-compatible API. Use HTTPS online. Keep keys out of the URL.|API compatible OpenAI. Utilisez HTTPS sur Internet. Évitez les clés dans l’adresse.|API compatible con OpenAI. Usa HTTPS en Internet. No incluyas claves en la dirección.
 Servidor|Server|Serveur|Servidor
 Modelo|Model|Modèle|Modelo
@@ -175,7 +174,6 @@ Ações rápidas|Quick actions|Actions rapides|Acciones rápidas
 Executar intervalo|Run range|Plage à exécuter|Ejecutar intervalo
 Refazer|Redo|Rétablir|Rehacer
 Digite um comando ou atalho|Enter a command or shortcut|Tapez une commande ou un raccourci|Introduce un comando o atajo
-Padrão: Qwen3 30B|Default: Qwen3 30B|Par défaut : Qwen3 30B|Predeterminado: Qwen3 30B
 Buscar nas células|Search cells|Rechercher dans les cellules|Buscar en las celdas
 Nome exato do modelo|Exact model name|Nom exact du modèle|Nombre exacto del modelo
 Abrir painel|Open sidebar|Ouvrir le volet|Abrir panel

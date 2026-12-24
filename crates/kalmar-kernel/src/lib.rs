@@ -59,7 +59,7 @@ fn kill(name: &str) {
 }
 impl Drop for Kernel {
     fn drop(&mut self) {
-        if self.name.starts_with("cpu-") {
+        if self.gpu_container().is_none() {
             let _ = self.child.kill();
             let _ = std::fs::remove_dir_all(format!(".kalmar/{}", self.name));
         } else {
@@ -70,6 +70,18 @@ impl Drop for Kernel {
     }
 }
 impl Kernel {
+    pub fn native_cuda() -> bool {
+        std::env::var("KALMAR_CUDA_BACKEND").as_deref() != Ok("docker")
+            && [
+                "/dev/nvidiactl",
+                "/dev/nvidia0",
+                "/dev/nvidia-uvm",
+                ".kalmar/runtime/bin/kalmar-compute",
+                ".kalmar/runtime/bin/kalmar.ptx",
+            ]
+            .iter()
+            .all(|p| std::path::Path::new(p).exists())
+    }
     pub fn set_stop(&mut self, stop: Arc<AtomicBool>) {
         self.stop = stop;
     }
@@ -90,6 +102,12 @@ impl Kernel {
         {
             return Err("Identificador inválido".into());
         }
+        let native = gpu && Self::native_cuda();
+        let name = if native {
+            format!("native-{name}")
+        } else {
+            name
+        };
         let mut cmd = Command::new("docker");
         cmd.args([
             "run",
@@ -108,7 +126,7 @@ impl Kernel {
             "--name",
             &name,
         ]);
-        if gpu {
+        if gpu && !native {
             let check = Command::new("timeout")
                 .args([
                     "12",
@@ -139,10 +157,13 @@ impl Kernel {
             }
         }
         cmd.arg("kalmar-rust:local");
-        if name.starts_with("cpu-") {
+        if name.starts_with("cpu-") || native {
             std::fs::create_dir(format!(".kalmar/{name}")).map_err(|e| e.to_string())?;
             cmd = Command::new("bash");
             cmd.args(["notebook/cpu.sh", &name]);
+            if native {
+                cmd.arg("cuda").args(libs);
+            }
         }
         let mut child = cmd
             .stdin(Stdio::piped())
@@ -264,7 +285,7 @@ impl Kernel {
 
     pub fn read_file(&self, name: &str) -> Result<Vec<u8>, String> {
         let size = *self.uploads.get(name).ok_or("Arquivo desconhecido")?;
-        if self.name.starts_with("cpu-") {
+        if self.gpu_container().is_none() {
             return std::fs::read(format!(".kalmar/{}/{name}", self.name))
                 .map_err(|e| e.to_string());
         }
@@ -291,7 +312,7 @@ impl Kernel {
         if !self.uploads.contains_key(name) {
             return Err("Arquivo desconhecido".into());
         }
-        if self.name.starts_with("cpu-") {
+        if self.gpu_container().is_none() {
             std::fs::remove_file(format!(".kalmar/{}/{name}", self.name))
                 .map_err(|e| e.to_string())?;
         } else if !Command::new("docker")
@@ -319,7 +340,7 @@ impl Kernel {
         {
             return Err("Nome de arquivo inválido".into());
         }
-        if self.name.starts_with("cpu-") {
+        if self.gpu_container().is_none() {
             return std::fs::write(format!(".kalmar/{}/{name}", self.name), bytes)
                 .map_err(|e| e.to_string());
         }

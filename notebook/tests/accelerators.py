@@ -1,6 +1,7 @@
 """Exercise both configured physical CUDA workers and the active local kernel in a disposable notebook."""
 from pathlib import Path
 import sys
+import os
 from playwright.sync_api import sync_playwright, expect
 
 with sync_playwright() as p:
@@ -13,10 +14,12 @@ with sync_playwright() as p:
     page.goto(Path(sys.argv[1]).read_text().strip())
     page.wait_for_selector("article")
     page.click("#status")
-    for index in [1, 2]:
-        page.click(f"#checkSpark{index}")
+    assert page.input_value("#workerHost")==""
+    for host in [os.environ["KALMAR_SPARK1"], os.environ["KALMAR_SPARK2"]]:
+        page.fill("#workerHost", host)
+        page.click("#checkWorker")
         report = page.locator("#sparkReport")
-        expect(report).to_contain_text(f"spark-{index} · GPU 0", timeout=75000)
+        expect(report).to_contain_text(f"{host} · GPU 0", timeout=75000)
         expect(report).to_contain_text("cuBLAS SGEMM")
         print(report.inner_text(), flush=True)
     page.keyboard.press("Escape")

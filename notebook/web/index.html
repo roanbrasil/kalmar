@@ -605,8 +605,8 @@
     <p id="deviceMessage" role="status"></p><output id="utilization"></output>
     <div id="sparkChecks" hidden>
       <h3>DGX Spark · CUDA</h3>
-      <button id="checkSpark1" onclick="verifySpark(this, 'spark-1')">Spark 1 · GEMM</button>
-      <button id="checkSpark2" onclick="verifySpark(this, 'spark-2')">Spark 2 · GEMM</button>
+      <label>SSH · IP / Host <input id="workerHost" autocomplete="off" maxlength="253" /></label>
+      <button id="checkWorker" onclick="verifySpark(this)">Test CUDA · GEMM</button>
       <pre id="sparkReport" style="white-space:pre-wrap" aria-live="polite"></pre>
     </div>
     <h3>Destino dos prompts</h3>
@@ -620,26 +620,9 @@
       onchange="providerFields()"
     >
       <option value="">Usar o destino da célula</option>
-      <option value="spark1">Spark 1 · Ollama</option>
-      <option value="spark2">Spark 2 · Qwen4 35B</option>
       <option value="nvidia">API NVIDIA · Nemotron</option>
       <option value="custom">IP ou URL personalizada</option>
     </select>
-    <div id="ollamaFields" hidden>
-      <label
-        >Modelo instalado no Spark 1<input
-          style="display: block; max-width: 100%; width: 100%"
-          id="ollamaModel"
-          list="installed"
-          placeholder="Padrão: Qwen3 30B"
-      /></label>
-      <datalist id="installed">
-        <option value="qwen3:30b-a3b-instruct-2507-q4_K_M"></option>
-        <option value="glm4:9b"></option>
-        <option value="qwen3:4b-instruct-2507-q4_K_M"></option>
-        <option value="qwen3:30b-a3b"></option>
-      </datalist>
-    </div>
     <div id="customFields" hidden>
       <p>
         API compatível com OpenAI. Para a internet use HTTPS. Não inclua chaves
@@ -649,7 +632,7 @@
         >Servidor<input
           id="modelUrl"
           style="display: block; width: 100%; max-width: 100%"
-          placeholder="http://192.168.1.10:8000/v1"
+          placeholder="https://…/v1"
       /></label>
       <label
         >Modelo<input
@@ -735,14 +718,6 @@
       "Meu servidor de IA": [
         "# Meu servidor de IA\nEm **Computação**, selecione o destino dos prompts e salve. Execute a célula e confira o endereço antes de enviar.",
         'println!("@chat custom Explique em uma frase o que faz um produto matricial.");',
-      ],
-      "Qwen nos Spark": [
-        "# Qwen em dois NVIDIA GB10\nExecute as células para preparar os prompts. Depois confira cada destino e clique em **Enviar**. O Spark 2 usa llama.cpp e o Spark 1 usa Ollama.",
-        'let pergunta = "Explique em duas frases por que o decoder usa uma máscara causal e o encoder pode consultar tokens futuros.";\nprintln!("@chat spark2 {}", pergunta);',
-        'println!("@chat spark1 {}", pergunta);',
-        "## Verifique uma resposta com Rust\nPeça ao Qwen4 o resultado de um produto de matrizes. Confira na célula seguinte.",
-        'println!("@chat spark2 Quanto vale a soma dos elementos do produto matricial de duas matrizes 2 por 2 preenchidas com uns? Mostre o cálculo.");',
-        "let entrada: Tensor = Tensor::ones(vec![2,2]);\nentrada.matmul(&entrada)?.sum()",
       ],
       "NVIDIA API · Nemotron": [
         "# NVIDIA Nemotron 3 Nano\nAPI externa da NVIDIA. O envio usa a chave do servidor e pode consumir créditos. Use dados sintéticos. Executar a célula apenas prepara o pedido.",
@@ -846,6 +821,8 @@
       busy = false,
       serial = 0,
       timer,
+      nativeCuda = false,
+      requestedDevice = "cpu",
       gpuMode = false,
       writing = false,
       dirty = false,
@@ -887,7 +864,7 @@
     }
     function openDevice() {
       if (!$("applyDevice").disabled) {
-        $("device").value = gpuMode ? "cpu" : "gpu";
+        $("device").value = requestedDevice;
         $("deviceMessage").textContent = translateUi("Kernel ativo") + " · " + (gpuMode ? "GPU" : "CPU");
       }
       $("compute").showModal();
@@ -980,7 +957,14 @@
       label();
       const timer = setInterval(label, 500);
       preparation = api("warm")
-        .then(() => true)
+        .then(r => {
+          if (typeof r?.gpu === "boolean") {
+            gpuMode = r.gpu;
+            requestedDevice = r.preferred;
+            $("device").value = requestedDevice;
+          }
+          return true;
+        })
         .catch((e) => {
           notice(e);
           preparation = null;
@@ -1459,7 +1443,7 @@
       for (let line of (c.out || "").split("\n")) {
         if (!line) continue;
         try {
-          const chat = line.match(/^@chat (spark1|spark2|nvidia|custom) (.+)$/);
+          const chat = line.match(/^@chat (nvidia|custom) (.+)$/);
           if (chat) {
             chatCard(o, chat[1], chat[2]);
             continue;
@@ -1746,8 +1730,11 @@
     api("load").then((r) => {
       doc = r.doc;
       $("sparkChecks").hidden = !r.sparkChecks;
+      nativeCuda = !!r.nativeCuda;
       gpuMode = r.gpu;
-      $("device").value = gpuMode ? "gpu" : "cpu";
+      requestedDevice = r.preferred || (gpuMode ? "gpu" : "cpu");
+      $("device").value = requestedDevice;
+      $("workerHost").value = localStorage.getItem("kalmar-ssh-host") || "";
       loadProvider();
       setBusy(false);
       if (doc.cells) {
