@@ -91,6 +91,13 @@ name = "kalmar-track"
 version = "0.1.0"
 
 [[package]]
+name = "kalmar-ts"
+version = "0.1.0"
+dependencies = [
+ "kalmar-core",
+]
+
+[[package]]
 name = "kalmar-viz"
 version = "0.1.0"
 dependencies = [
