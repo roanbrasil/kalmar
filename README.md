@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" width="128" alt="Octopus logo"/>
+  <img src="assets/logo.jpg" width="128" alt="Octopus logo"/>
 </p>
 
 <h1 align="center">Octopus</h1>
