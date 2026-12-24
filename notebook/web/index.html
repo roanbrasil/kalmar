@@ -6,7 +6,7 @@
   />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';connect-src 'self';img-src data:;base-uri 'none';form-action 'none'"
+    content="default-src 'none';script-src 'self' 'unsafe-inline';style-src 'unsafe-inline';connect-src 'self';img-src data:;base-uri 'none';form-action 'none'"
   />
   <title>Kalmar • Laboratório Rust</title>
   <style>
@@ -351,6 +351,86 @@
         display: none;
       }
     }
+    .rust-editor {
+      position: relative;
+    }
+    .rust-editor textarea {
+      position: relative;
+      background: transparent;
+      color: transparent;
+      caret-color: #17293b;
+      overflow: hidden;
+      font-variant-ligatures: none;
+    }
+    .rust-editor textarea::selection {
+      background: #5cdabe56;
+    }
+    .syntax {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: transparent;
+      color: #213f62;
+      padding: 10px 18px 18px;
+      tab-size: 4;
+      overflow: hidden;
+      font-variant-ligatures: none;
+    }
+    .syntax .keyword {
+      color: #8034ac;
+    }
+    .syntax .type {
+      color: #045d99;
+    }
+    .syntax .literal {
+      color: #087449;
+    }
+    .syntax .number {
+      color: #ac4212;
+    }
+    .syntax .comment {
+      color: #617982;
+    }
+    .syntax .call {
+      color: #8b5212;
+    }
+    #suggest button,
+    #steps button {
+      display: block;
+      text-align: left;
+      width: 100%;
+      font: 13px/1.6 monospace;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    #debugger {
+      width: min(820px, 95vw);
+    }
+    #steps,
+    #debugLog,
+    #debugVars {
+      max-height: 24vh;
+      overflow: auto;
+    }
+    #steps .current {
+      background: #d5fbef;
+      border-color: #09846a;
+    }
+    #steps [aria-pressed="true"] {
+      border-left: 5px solid #d24535;
+    }
+    #tensors button {
+      color: #74e1ca;
+      padding: 6px 0;
+    }
+    @media (forced-colors: active) {
+      .syntax {
+        display: none;
+      }
+      .rust-editor textarea {
+        color: CanvasText;
+      }
+    }
   </style>
   <aside>
     <b
@@ -366,11 +446,12 @@
         <path d="M4 4v26M26 4 13 17l13 13M14 4 5 13m9 17-9-9" /></svg
       >kalmar</b
     ><button class="active" id="tutorial" onclick="tutorial()">
-      Transformer · encoder e decoder</button
-    >
+      Transformer · encoder e decoder
+    </button>
     <details id="inspector" ontoggle="refreshVariables()">
       <summary>Variáveis do Rust</summary>
       <pre id="variables" aria-live="polite"></pre>
+      <div id="tensors"></div>
     </details>
     <small>SUMÁRIO</small>
     <div id="outline"></div>
@@ -440,6 +521,27 @@
     </p>
     <button onclick="downloadBook(false,true)">Baixar sem saídas</button>
   </dialog>
+  <dialog id="suggest" aria-label="Sugestões Rust"></dialog>
+  <dialog id="tensorView">
+    <button onclick="$('tensorView').close()">Fechar</button>
+    <h3>Tensor</h3>
+    <pre id="stats"></pre>
+  </dialog>
+  <dialog id="debugger">
+    <button style="float: right" onclick="$('debugger').close()">Fechar</button>
+    <h3>Depurar célula</h3>
+    <p>
+      Clique na instrução para marcar uma pausa. Cada passo altera o kernel da
+      sessão. Fechar mantém o estado.
+    </p>
+    <div id="steps"></div>
+    <button id="step">Passo</button><button id="resume">Continuar</button>
+    <pre id="debugLog"></pre>
+    <h4>Variáveis</h4>
+    <pre id="debugVars"></pre>
+    <div id="debugTensors"></div>
+  </dialog>
+  <script src="/editor.js"></script>
   <script>
     const $ = (id) => document.getElementById(id),
       el = (tag, t) => {
@@ -457,6 +559,11 @@
         "## Experimentos\nCompare o ajuste no conjunto de treino com a previsão pela média.",
         "let features: Matrix = Matrix::new(x.len(),1,x.clone())?;\nlet model: FittedLinearRegression = LinearRegression.fit(&features,&y)?;\nlet pred: Vec<f64> = model.predict(&features)?;\nlet mut tracker: Tracker = Tracker::new();",
         'for (name, p) in [("Média",vec![mean(&y)?;y.len()]),("Linear",pred.clone())] {\n    let run = tracker.start_run("solar");\n    tracker.log_param(&run,"modelo",name);\n    tracker.log_metric(&run,"r2",r2_score(&y,&p)?);\n    println!("{} · MAE {:.4} · R² {:.4}",name,mae(&y,&p)?,r2_score(&y,&p)?);\n}',
+      ],
+      "Depurar tensores": [
+        "# Depurar tensores\nEscolha **Depurar**, marque a segunda instrução e use **Continuar**. Inspecione a matriz de entrada. Use **Passo** para multiplicar as matrizes e compare o resultado com a entrada.",
+        "let feats: Tensor = Tensor::ones(vec![2, 2]);\nlet prod: Tensor = feats.matmul(&feats)?;\nprod.sum()",
+        "## Confira o resultado\nCada entrada do produto vale 2 e a soma vale 8. Para explorar os métodos, digite `prod.` em uma célula Rust e pressione **Ctrl + Espaço**.",
       ],
       "CSV e Parquet": [
         "# Dados colunares",
@@ -856,7 +963,7 @@
       return false;
     }
     addEventListener("keydown", (e) => {
-      if (!doc?.cells || $("tools").open) return;
+      if (!doc?.cells || document.querySelector("dialog[open]")) return;
       const k = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && k === "s") {
         e.preventDefault();
@@ -967,6 +1074,7 @@
       }
     }
     function resize(t) {
+      colorRust(t);
       t.style.height = "auto";
       t.style.height = Math.max(60, t.scrollHeight + 2) + "px";
     }
@@ -1003,6 +1111,17 @@
           s = a.querySelector("select"),
           [go, up, down, copy, del] = a.querySelectorAll("button");
         if (c.kind === "rust") {
+          const wrapper = el("div"),
+            layer = el("pre");
+          layer.className = "syntax";
+          layer.setAttribute("aria-hidden", "true");
+          wrapper.className = "rust-editor";
+          t.before(wrapper);
+          wrapper.append(layer, t);
+          t.title = "Ctrl + Espaço para sugestões de tipos e métodos";
+          const debug = el("button", "Depurar");
+          debug.onclick = () => debugCell(c).catch(notice);
+          a.querySelector("section").append(debug);
           let toggle = el("button", "◫");
           toggle.title = "Mostrar ou ocultar saída";
           toggle.onclick = () => {
@@ -1052,6 +1171,11 @@
           change();
         };
         t.onkeydown = async (e) => {
+          if (c.kind === "rust" && e.ctrlKey && e.code === "Space") {
+            e.preventDefault();
+            completeRust(t).catch(notice);
+            return;
+          }
           if (editorKey(e, t, i)) return;
           if (e.key === "Enter" && (e.shiftKey || e.ctrlKey || e.altKey)) {
             e.preventDefault();
@@ -1126,10 +1250,14 @@
       const generation = epoch;
       const panel = $("variables");
       panel.textContent = "Consultando…";
-      inspection = api("vars")
-        .then(({ ok, out }) => {
+      $("tensors").replaceChildren();
+      inspection = bindings()
+        .then((vars) => {
           if (generation !== epoch) return;
-          panel.textContent = ok ? out.trim() || "Nenhuma variável." : out;
+          panel.textContent =
+            Array.from(vars, ([name, type]) => name + ": " + type).join("\n") ||
+            "Nenhuma variável.";
+          tensorButtons($("tensors"), vars);
         })
         .catch((error) => {
           if (generation === epoch) panel.textContent = String(error);
@@ -1197,6 +1325,7 @@
     async function stopKernel() {
       epoch++;
       $("variables").textContent = "Nenhuma variável.";
+      $("tensors").replaceChildren();
       await api("stop");
       preparation = null;
       serial = 0;

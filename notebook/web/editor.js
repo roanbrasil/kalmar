@@ -1,0 +1,201 @@
+function colorRust(t) {
+  const layer = t.previousElementSibling;
+  if (!layer?.classList.contains("syntax")) return;
+  layer.replaceChildren();
+  const pattern =
+    /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|b?r(#+)"[\s\S]*?"\1|b?"(?:\\[\s\S]|[^"\\])*"?|'(?:\\.|[^'\n])'|\b(?:let|mut|pub|fn|struct|impl|enum|type|mod|async|await|const|static|for|while|loop|in|use|as|return|break|continue|if|else|match|move|ref|where|trait|unsafe|true|false|self)\b|\b(?:[A-Z]\w*|[iuf]\d+|usize|isize|str|bool)\b|\b\d[\w]*(?:\.\d+)?|\b[a-z_]\w*!?(?=\s*\()/g;
+  let at = 0;
+  for (const m of t.value.matchAll(pattern)) {
+    const word = m[0];
+    layer.append(t.value.slice(at, m.index));
+    const span = el("span", word);
+    span.className = word.startsWith("/")
+      ? "comment"
+      : /["']/.test(word)
+        ? "literal"
+        : /^\d/.test(word)
+          ? "number"
+          : /^[A-Z]|^([iuf]\d+|usize|isize|str|bool)$/.test(word)
+            ? "type"
+            : /^\s*\(/.test(t.value.slice(m.index + word.length))
+              ? "call"
+              : "keyword";
+    layer.append(span);
+    at = m.index + word.length;
+  }
+  layer.append(t.value.slice(at) + "\n");
+}
+async function bindings() {
+  const r = await api("vars");
+  if (!r.ok) throw Error(r.out);
+  return new Map(
+    r.out
+      .split("\n")
+      .map((x) => x.match(/^(?:mut )?([A-Za-z_]\w*):\s*(.+)$/))
+      .filter(Boolean)
+      .map((m) => [m[1], m[2]]),
+  );
+}
+let catalog;
+async function completeRust(t) {
+  const before = t.value.slice(0, t.selectionStart),
+    pos = t.selectionStart;
+  const match = before.match(/(?:(\w+)(\.|::))?(\w*)$/);
+  const [, obj, op, prefix] = match;
+  const vars = await bindings();
+  if (
+    !t.isConnected ||
+    t.selectionStart !== pos ||
+    t.value.slice(0, pos) !== before
+  )
+    return;
+  const rows = [];
+  if (!op)
+    for (const [name, signature] of vars)
+      rows.push({ name, signature, variable: true });
+  const typ = op === "::" ? obj : vars.get(obj);
+  if (typ === "Tensor") {
+    catalog ??= await api("methods");
+    rows.push(...catalog.filter((r) => r.receiver === (op === ".")));
+  }
+  if (op === "." && typ && /^(Vec<|String$|&.*str$)/.test(typ)) {
+    const names = typ.startsWith("Vec<")
+      ? "len is_empty iter first last get push pop clear as_slice capacity"
+      : "len is_empty chars lines trim split contains starts_with ends_with";
+    for (const name of names.split(" ")) rows.push({ name, signature: typ });
+  }
+  const menu = $("suggest");
+  menu.replaceChildren();
+  for (const r of rows.filter((r) => r.name.startsWith(prefix))) {
+    const b = el("button", r.name + "   ·   " + r.signature);
+    b.onclick = () => {
+      menu.close();
+      t.focus();
+      t.setSelectionRange(pos, pos);
+      const parens = !r.variable && t.value[pos] !== "(";
+      typeText(t, r.name + (parens ? "()" : ""), pos - prefix.length);
+      if (parens)
+        t.setSelectionRange(t.selectionStart - 1, t.selectionStart - 1);
+    };
+    menu.append(b);
+  }
+  if (!menu.children.length)
+    return notice(
+      "Sem sugestões. Execute a célula que define a variável ou use Tensor::",
+    );
+  const cancel = el("button", "Cancelar");
+  cancel.onclick = () => menu.close();
+  menu.append(cancel);
+  menu.showModal();
+}
+function tensorButtons(container, vars) {
+  container.replaceChildren();
+  for (const [name, typ] of vars) {
+    if (typ !== "Tensor") continue;
+    const b = el("button", "Inspecionar " + name);
+    container.append(b);
+    b.onclick = async () => {
+      if (busy) return;
+      const out = $("stats");
+      $("tensorView").showModal();
+      out.textContent = "Lendo tensor…";
+      setBusy(true);
+      try {
+        const r = await api(
+          "run",
+          `{ let t: &Tensor = &${name}; let d=t.data(); let mut lo=f64::INFINITY; let mut hi=f64::NEG_INFINITY; let mut n=0usize; let mut avg=0f64; for &x in d { if x.is_finite() { lo=lo.min(x); hi=hi.max(x); n+=1; avg=avg*((n-1) as f64/n as f64)+x/n as f64; } } println!("Forma {:?} · f64 · {} elementos",t.shape(),t.numel()); if n>0 { println!("Mín {:.5} · média {:.5} · máx {:.5}",lo,avg,hi); } println!("Não finitos {}\\nPrimeiros {} valores\\n{:?}",d.len()-n,d.len().min(32),&d[..d.len().min(32)]); }`,
+        );
+        out.textContent = r.out;
+      } catch (e) {
+        out.textContent = String(e);
+      } finally {
+        setBusy(false);
+      }
+    };
+  }
+}
+async function debugCell(c) {
+  if (busy) return;
+  const steps = await api("steps", c.source);
+  if (!steps.length) return notice("Célula sem instruções.");
+  const dialog = $("debugger"),
+    list = $("steps"),
+    log = $("debugLog"),
+    next = $("step"),
+    resume = $("resume");
+  let index = 0,
+    closed = false;
+  list.replaceChildren();
+  log.textContent = "";
+  const stops = new Set();
+  steps.forEach(({ line, source }, i) => {
+    const b = el("button", line + "   " + source);
+    b.setAttribute("aria-pressed", "false");
+    b.onclick = () => {
+      if (stops.has(i)) stops.delete(i);
+      else stops.add(i);
+      b.setAttribute("aria-pressed", String(stops.has(i)));
+    };
+    list.append(b);
+  });
+  function mark() {
+    [...list.children].forEach((b, i) =>
+      b.classList.toggle("current", index === i),
+    );
+    list.children[index]?.scrollIntoView({ block: "nearest" });
+    next.disabled = resume.disabled = index === steps.length;
+  }
+  async function show() {
+    const vars = await bindings();
+    if (closed) return;
+    $("debugVars").textContent =
+      Array.from(vars, ([n, t]) => n + " · " + t).join("\n") ||
+      "Nenhuma variável.";
+    tensorButtons($("debugTensors"), vars);
+  }
+  async function advance(many) {
+    if (busy || closed) return;
+    setBusy(true);
+    next.disabled = resume.disabled = true;
+    try {
+      await inspection;
+      if (!(await prepare())) return;
+      do {
+        if (closed) return;
+        const s = steps[index];
+        const r = await api("run", s.source);
+        if (closed) return;
+        log.textContent +=
+          "L" + s.line + " · " + (r.out || (r.ok ? "OK" : "Erro")) + "\n";
+        log.scrollTop = log.scrollHeight;
+        if (!r.ok) break;
+        index++;
+      } while (many && index < steps.length && !stops.has(index));
+      if (index === steps.length) log.textContent += "Fim da célula.\n";
+      await show();
+    } catch (e) {
+      log.textContent += String(e);
+    } finally {
+      setBusy(false);
+      if (!closed) mark();
+      else refreshVariables();
+    }
+  }
+  dialog.onclose = () => {
+    closed = true;
+    if (!busy) refreshVariables();
+  };
+  next.onclick = () => advance(false);
+  resume.onclick = () => advance(true);
+  $("debugVars").textContent = "";
+  $("debugTensors").replaceChildren();
+  next.disabled = resume.disabled = true;
+  dialog.showModal();
+  try {
+    await show();
+  } catch (e) {
+    log.textContent = String(e);
+  } finally {
+    if (!closed) mark();
+  }
+}

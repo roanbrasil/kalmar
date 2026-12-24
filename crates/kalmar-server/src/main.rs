@@ -1,3 +1,4 @@
+mod editor;
 use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, Path, State},
@@ -54,6 +55,12 @@ async fn api(
     }
     tokio::task::spawn_blocking(move || {
         match op.as_str() {
+            "steps" => {
+                return editor::steps(std::str::from_utf8(&body).map_err(bad)?)
+                    .map(Json)
+                    .map_err(bad)
+            }
+            "methods" => return Ok(Json(editor::methods())),
             "load" => {
                 return Ok(Json(
                     json!({"doc":app.doc.lock().unwrap().clone(),"gpu":app.gpu}),
@@ -241,6 +248,15 @@ async fn main() -> std::io::Result<()> {
         .route(
             "/transformer.ipynb",
             get(|| async { include_str!("../../../notebook/samples/transformer.ipynb") }),
+        )
+        .route(
+            "/editor.js",
+            get(|| async {
+                (
+                    [("content-type", "text/javascript")],
+                    include_str!("../../../notebook/web/editor.js"),
+                )
+            }),
         )
         .route("/api/{op}", post(api))
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))

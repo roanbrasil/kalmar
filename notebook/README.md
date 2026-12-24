@@ -101,8 +101,8 @@ Usei como referências o [editor do Jupyter](https://jupyter-notebook.readthedoc
 
 | Área | Disponível no Kalmar | Pendente |
 |---|---|---|
-| Navegação e edição | Sumário, busca e substituição, divisão e união, desfazer alterações estruturais, sugestões locais com Tab | Realce de sintaxe e sugestões semânticas |
-| Execução | Rodar intervalos, reiniciar e executar tudo, tempos por célula, ocultar saídas | Depurador com pontos de parada |
+| Navegação e edição | Sumário, busca e substituição, divisão e união, desfazer alterações estruturais, sugestões locais com Tab | Análise semântica de projetos Rust inteiros |
+| Execução | Rodar intervalos, reiniciar e executar tudo, tempos por célula, ocultar saídas | Entrada em funções e pilha de chamadas |
 | Documentos | Dez versões locais marcadas, restauração e exportação sem resultados | Edição simultânea, permissões do Drive e sincronização |
 | Intercâmbio | Importação de código, Markdown e saída textual | Preservação de widgets e de todos os tipos MIME |
 
@@ -127,4 +127,12 @@ Para o backend portátil WGPU, consulte os adaptadores disponíveis no host. O t
 
 ### Variáveis da sessão
 
-Abra **Variáveis do Rust** na barra lateral para ver os nomes e tipos definidos no kernel. A lista acompanha as execuções enquanto o painel estiver aberto. Ela não exibe os valores nem integra o documento exportado. Reiniciar limpa a lista. Restaurar uma versão do documento não recria as variáveis, então execute novamente as células necessárias.
+Abra **Variáveis do Rust** na barra lateral para ver os nomes e tipos definidos no kernel. A lista acompanha as execuções enquanto o painel estiver aberto. A lista inicial mostra apenas nomes e tipos e não integra o documento exportado. Reiniciar limpa a lista. Restaurar uma versão do documento não recria as variáveis, então execute novamente as células necessárias.
+
+### Editor e depuração
+
+Abra **Depurar tensores** na barra lateral. Células Rust destacam palavras-chave, comentários, tipos e literais. **Ctrl + Espaço** consulta os tipos já definidos no Evcxr. Tente `Tensor::` para construtores ou `prod.mat` para métodos após executar o laboratório. O índice usa as assinaturas públicas do impl de Tensor em lib.rs e uma seleção de métodos de Vec, String e str. Expressões encadeadas, tipos de terceiros e inferência de código ainda não executado ficam fora desse índice.
+
+Em **Depurar**, clique numa instrução para marcar uma pausa antes dela. **Passo** executa a instrução atual. **Continuar** executa até a próxima pausa ou erro. Cada instrução de nível superior é enviada separadamente ao Evcxr. Um bloco, laço ou chamada inteira constitui um passo. Use anotações de tipo quando a inferência depender de uma instrução posterior. O limite por célula em depuração é 64 KiB e 512 tokens sem espaços. O registro fica na janela de depuração. Fechar preserva o estado do kernel e uma nova execução pode repetir efeitos.
+
+Em **Variáveis do Rust** ou durante uma pausa, clique em **Inspecionar** para calcular forma, quantidade de elementos, mínimo, média e máximo dos valores finitos, quantidade de não finitos e amostra de até 32 valores. A inspeção lê todos os elementos do Tensor local e envia apenas o resumo à interface.

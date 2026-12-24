@@ -884,9 +884,13 @@ version = "0.2.0"
 dependencies = [
  "axum",
  "kalmar-kernel",
+ "proc-macro2",
  "pulldown-cmark",
+ "quote",
+ "rustc_lexer",
  "serde",
  "serde_json",
+ "syn 2.0.119",
  "tokio",
 ]
 
