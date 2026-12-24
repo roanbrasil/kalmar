@@ -200,20 +200,114 @@ async function debugCell(c) {
   }
 }
 
-function chatCard(parent, target, prompt) {
-  const destination = {
-    spark1: "Spark 1 · Qwen3 30B · Ollama",
-    spark2: "Spark 2 · Qwen4 35B · llama.cpp",
-    nvidia: "NVIDIA API externa · Nemotron 3 Nano 30B",
-  }[target];
+async function switchDevice() {
+  const gpu = $("device").value === "gpu",
+    msg = $("deviceMessage");
+  if (busy) {
+    msg.textContent = "Aguarde a execução atual.";
+    return;
+  }
+  if (gpu === gpuMode) {
+    msg.textContent = "Este dispositivo já está selecionado.";
+    return;
+  }
+  if (
+    !confirm(
+      "Trocar o kernel descarta variáveis e uploads. As células e saídas ficam no documento. Continuar?",
+    )
+  )
+    return;
+  const dialog = $("compute");
+  setBusy(true);
+  dialog.inert = true;
+  msg.textContent = "Preparando o novo kernel…";
+  try {
+    if (preparation) await preparation;
+    const r = await api("device", gpu ? "gpu" : "cpu");
+    epoch++;
+    gpuMode = r.gpu;
+    serial = 0;
+    preparation = Promise.resolve(true);
+    $("variables").textContent = "Nenhuma variável.";
+    $("tensors").replaceChildren();
+    msg.textContent =
+      "Kernel pronto. Execute novamente as células para reconstruir o estado.";
+  } catch (e) {
+    msg.textContent = "Troca falhou. " + e;
+  } finally {
+    dialog.inert = false;
+    $("device").value = gpuMode ? "gpu" : "cpu";
+    setBusy(false);
+  }
+}
+let provider = {};
+function providerFields() {
+  $("customFields").hidden = $("provider").value !== "custom";
+  $("ollamaFields").hidden = $("provider").value !== "spark1";
+}
+function loadProvider() {
+  try {
+    provider = JSON.parse(sessionStorage.getItem("kalmar-destination") || "{}");
+  } catch {
+    provider = {};
+  }
+  $("provider").value = provider.target || "";
+  providerFields();
+  if (provider.target === "spark1")
+    $("ollamaModel").value = provider.model || "";
+  $("modelUrl").value = provider.url || "";
+  $("modelName").value = provider.model || "";
+}
+function saveProvider() {
+  const target = $("provider").value,
+    url = $("modelUrl").value.trim(),
+    model = $("modelName").value.trim();
+  if (
+    target === "custom" &&
+    (!/^https?:\/\//.test(url) || /[?#@]/.test(url) || !model)
+  ) {
+    $("providerMessage").textContent =
+      "Informe a URL HTTP ou HTTPS sem credenciais e o nome do modelo.";
+    return;
+  }
+  provider = target === "custom" ? { target, url, model } : { target };
+  if (target === "spark1") provider.model = $("ollamaModel").value.trim();
+  sessionStorage.setItem("kalmar-destination", JSON.stringify(provider));
+  $("providerMessage").textContent = "Destino salvo nesta aba.";
+  document.querySelectorAll("[data-chat]").forEach((b) => b.updateLabel());
+}
+function chatCard(parent, defaultTarget, prompt) {
+  function label(target) {
+    return {
+      spark1: "Spark 1 · " + (provider.model || "Qwen3 30B") + " · Ollama",
+      spark2: "Spark 2 · Qwen4 35B · llama.cpp",
+      nvidia: "NVIDIA API externa · Nemotron 3 Nano 30B",
+      custom: provider.url
+        ? provider.model + " · " + provider.url
+        : "Configurar servidor",
+    }[target];
+  }
   const card = el("div"),
-    send = el("button", "Enviar para " + destination),
+    send = el("button"),
     result = el("pre");
+  send.dataset.chat = "true";
+  send.updateLabel = () =>
+    (send.textContent =
+      "Enviar para " + label(provider.target || defaultTarget));
+  send.updateLabel();
   card.style.padding = "12px";
   card.append(el("pre", prompt), send, result);
   parent.append(card);
   result.hidden = true;
   send.onclick = async () => {
+    const target = provider.target || defaultTarget,
+      destination = label(target);
+    if (target === "custom" && !provider.url) {
+      $("compute").showModal();
+      $("provider").value = "custom";
+      providerFields();
+      return;
+    }
     if (
       !confirm(
         "Enviar este texto para " +
@@ -229,7 +323,10 @@ function chatCard(parent, target, prompt) {
     result.hidden = false;
     result.textContent = "Aguardando resposta…";
     try {
-      const reply = await api("chat", JSON.stringify({ target, prompt }));
+      const reply = await api(
+        "chat",
+        JSON.stringify({ ...provider, target, prompt }),
+      );
       result.textContent =
         reply.model +
         " · " +

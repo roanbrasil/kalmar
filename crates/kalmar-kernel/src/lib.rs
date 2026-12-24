@@ -50,7 +50,10 @@ pub struct Kernel {
 }
 fn kill(name: &str) {
     if name.starts_with("kalmar-run-") {
-        let _ = Command::new("docker").args(["rm", "-f", name]).output();
+        // A stalled daemon must not block switching back to the live CPU kernel.
+        let _ = Command::new("timeout")
+            .args(["-k", "2s", "8s", "docker", "rm", "-f", name])
+            .output();
     }
 }
 impl Drop for Kernel {
@@ -59,6 +62,7 @@ impl Drop for Kernel {
             let _ = self.child.kill();
             let _ = std::fs::remove_dir_all(format!(".kalmar/{}", self.name));
         } else {
+            let _ = self.child.kill();
             kill(&self.name);
         }
         let _ = self.child.wait();

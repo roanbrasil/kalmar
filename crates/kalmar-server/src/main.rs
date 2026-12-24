@@ -19,24 +19,26 @@ use std::{
 struct App {
     key: String,
     file: String,
-    gpu: bool,
+    gpu: AtomicBool,
     libs: Vec<String>,
     kernel: Mutex<Option<Kernel>>,
     stop: Arc<AtomicBool>,
     starting: AtomicBool,
-    cpu: bool,
     doc: Mutex<Value>,
 }
 impl App {
+    fn open_kernel(&self, gpu: bool) -> Result<Kernel, String> {
+        let prefix = if gpu { "kalmar-run-" } else { "cpu-" };
+        Kernel::start(
+            format!("{prefix}{}", id()),
+            gpu,
+            &self.libs,
+            self.stop.clone(),
+        )
+    }
     fn ensure_kernel(&self, lock: &mut Option<Kernel>) -> Result<(), String> {
         if lock.is_none() {
-            let name = format!("{}{}", if self.cpu { "cpu-" } else { "kalmar-run-" }, id());
-            *lock = Some(Kernel::start(
-                name,
-                self.gpu,
-                &self.libs,
-                self.stop.clone(),
-            )?);
+            *lock = Some(self.open_kernel(self.gpu.load(Ordering::Acquire))?);
         }
         Ok(())
     }
@@ -56,6 +58,21 @@ async fn api(
     }
     tokio::task::spawn_blocking(move || {
         match op.as_str() {
+            "device" => {
+                let gpu = match body.as_ref() {
+                    b"gpu" => true,
+                    b"cpu" => false,
+                    _ => return Err(bad("Dispositivo inválido")),
+                };
+                let mut lock = app.kernel.try_lock().map_err(|_| bad("Kernel ocupado"))?;
+                if gpu != app.gpu.load(Ordering::Acquire) || lock.is_none() {
+                    // Keep the previous session alive until the new kernel is ready.
+                    let replacement = app.open_kernel(gpu).map_err(bad)?;
+                    *lock = Some(replacement);
+                    app.gpu.store(gpu, Ordering::Release);
+                }
+                return Ok(Json(json!({"gpu":gpu})));
+            }
             "chat" => return models::chat(&body).map(Json).map_err(bad),
             "steps" => {
                 return editor::steps(std::str::from_utf8(&body).map_err(bad)?)
@@ -65,7 +82,7 @@ async fn api(
             "methods" => return Ok(Json(editor::methods())),
             "load" => {
                 return Ok(Json(
-                    json!({"doc":app.doc.lock().unwrap().clone(),"gpu":app.gpu}),
+                    json!({"doc":app.doc.lock().unwrap().clone(),"gpu":app.gpu.load(Ordering::Acquire)}),
                 ))
             }
             "save" => {
@@ -169,7 +186,7 @@ async fn api(
             k.upload(name, &body).map_err(bad)?;
             return Ok(Json(json!(format!(
                 "/{}/{name}",
-                if app.cpu { "uploads" } else { "tmp" }
+                if !app.gpu.load(Ordering::Acquire) { "uploads" } else { "tmp" }
             ))));
         }
         let result = if op == "vars" {
@@ -220,7 +237,7 @@ async fn main() -> std::io::Result<()> {
     let app = App {
         key,
         file,
-        gpu: env::args().any(|s| s == "--gpu"),
+        gpu: AtomicBool::new(env::args().any(|s| s == "--gpu")),
         libs: env::var("KALMAR_LIBS")
             .unwrap_or_default()
             .split(':')
@@ -231,7 +248,6 @@ async fn main() -> std::io::Result<()> {
         kernel: Mutex::new(None),
         stop: Arc::default(),
         starting: AtomicBool::new(true),
-        cpu: env::args().any(|s| s == "--cpu"),
     };
     let app = Arc::new(app);
     let background = app.clone();

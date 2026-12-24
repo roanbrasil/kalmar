@@ -25,6 +25,33 @@ fn target(id: &str) -> Result<(&'static str, &'static str, &'static str), String
         _ => Err("Destino desconhecido".into()),
     }
 }
+fn endpoint(base: &str) -> Result<String, String> {
+    let uri = base
+        .parse::<axum::http::Uri>()
+        .map_err(|_| "URL inválida")?;
+    let host = uri.host().ok_or("Falta o host")?;
+    let local = host
+        .parse::<std::net::Ipv4Addr>()
+        .is_ok_and(|ip| ip.is_private() || ip.is_loopback())
+        || host == "localhost";
+    if !(uri.scheme_str() == Some("https") || (uri.scheme_str() == Some("http") && local))
+        || base.contains(['@', '#', '?', '\\', '{', '}', '[', ']'])
+        || base.chars().any(char::is_whitespace)
+        || uri.port().is_some() && uri.port_u16().is_none()
+    {
+        return Err(
+            "Use HTTPS externo ou HTTP com IPv4 privado, sem credenciais ou parâmetros".into(),
+        );
+    }
+    let root = base.trim_end_matches('/');
+    Ok(if root.ends_with("/chat/completions") {
+        root.into()
+    } else if uri.path() == "/" {
+        format!("{root}/v1/chat/completions")
+    } else {
+        format!("{root}/chat/completions")
+    })
+}
 fn response(v: &Value) -> Result<&str, String> {
     v["choices"][0]["message"]["content"]
         .as_str()
@@ -40,7 +67,37 @@ pub fn chat(body: &[u8]) -> Result<Value, String> {
         return Err("Pedido muito grande".into());
     }
     let req: Value = serde_json::from_slice(body).map_err(|_| "Pedido inválido")?;
-    let (host, url, model) = target(req["target"].as_str().unwrap_or(""))?;
+    let dest = req["target"].as_str().unwrap_or("");
+    let custom_url;
+    let (host, url, model) = if dest == "custom" {
+        if std::env::var("KALMAR_CUSTOM_URLS").as_deref() != Ok("1") {
+            return Err("Ative KALMAR_CUSTOM_URLS=1 no servidor.".into());
+        }
+        custom_url = endpoint(req["url"].as_str().unwrap_or(""))?;
+        let model = req["model"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty() && s.len() <= 180 && !s.chars().any(char::is_control))
+            .ok_or("Informe o modelo")?;
+        ("", custom_url.as_str(), model)
+    } else {
+        target(dest)?
+    };
+    let model = if dest == "spark1" {
+        let selected = req["model"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(model);
+        if selected.len() > 180
+            || !selected
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".-_:/".contains(&b))
+        {
+            return Err("Nome de modelo Ollama inválido".into());
+        }
+        selected
+    } else {
+        model
+    };
     let prompt = req["prompt"]
         .as_str()
         .filter(|s| !s.trim().is_empty() && s.len() <= 4096)
@@ -52,16 +109,28 @@ pub fn chat(body: &[u8]) -> Result<Value, String> {
     let start = Instant::now();
     let mut config = String::new();
     let mut cmd = if host.is_empty() {
-        let key =
-            std::env::var("NVIDIA_API_KEY").map_err(|_| "NVIDIA_API_KEY ausente no servidor")?;
-        if key.is_empty()
-            || !key
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+        let key = if dest == "nvidia" {
+            Some(
+                std::env::var("NVIDIA_API_KEY")
+                    .map_err(|_| "NVIDIA_API_KEY ausente no servidor")?,
+            )
+        } else if url.starts_with("https://")
+            && std::env::var("KALMAR_API_URL").as_deref() == Ok(url)
         {
-            return Err("NVIDIA_API_KEY inválida".into());
+            std::env::var("KALMAR_API_KEY").ok()
+        } else {
+            None
+        };
+        if let Some(key) = key {
+            if key.is_empty()
+                || !key
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+            {
+                return Err("Chave inválida".into());
+            }
+            config.push_str(&format!("header = \"Authorization: Bearer {key}\"\n"));
         }
-        config.push_str(&format!("header = \"Authorization: Bearer {key}\"\n"));
         Command::new("curl")
     } else {
         let mut ssh = Command::new("ssh");
@@ -87,8 +156,10 @@ pub fn chat(body: &[u8]) -> Result<Value, String> {
     ));
     let mut child = cmd
         .env_remove("NVIDIA_API_KEY")
+        .env_remove("KALMAR_API_KEY")
         .args([
             "-q",
+            "--globoff",
             "--silent",
             "--fail",
             "--max-time",
@@ -121,6 +192,26 @@ pub fn chat(body: &[u8]) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn validate_endpoint() {
+        assert_eq!(
+            endpoint("http://192.168.0.4:8000").unwrap(),
+            "http://192.168.0.4:8000/v1/chat/completions"
+        );
+        assert_eq!(
+            endpoint("https://example.org/v1/").unwrap(),
+            "https://example.org/v1/chat/completions"
+        );
+        for bad in [
+            "http://example.org",
+            "file:///etc/hosts",
+            "https://u:p@example.org",
+            "https://example.org/?secret=x",
+            "http://169.254.169.254",
+        ] {
+            assert!(endpoint(bad).is_err())
+        }
+    }
     #[test]
     fn only_named_models() {
         assert!(target("https://example.org").is_err());

@@ -469,7 +469,8 @@
     <header>
       <input id="titlebox" aria-label="Título" /><span id="saved"></span
       ><button onclick="save()">Salvar</button
-      ><button onclick="openTools()">Ferramentas</button
+      ><button onclick="$('compute').showModal()">Computação</button>
+      <button onclick="openTools()">Ferramentas</button
       ><button onclick="share()">Compartilhar</button>
     </header>
     <nav>
@@ -495,6 +496,69 @@
     <div id="msg"></div>
     <div id="book"></div>
   </main>
+  <dialog id="compute">
+    <button style="float: right" onclick="$('compute').close()">Fechar</button>
+    <h2>Computação</h2>
+    <h3>Kernel Rust local</h3>
+    <p>GPU habilita as funções CUDA. Código Rust comum continua na CPU.</p>
+    <select id="device" aria-label="Kernel local">
+      <option value="cpu">CPU local</option>
+      <option value="gpu">GPU NVIDIA local</option>
+    </select>
+    <button id="applyDevice" onclick="switchDevice()">Aplicar</button>
+    <p id="deviceMessage" role="status"></p>
+    <h3>Destino dos prompts</h3>
+    <p>
+      Escolha um servidor de inferência para as células @chat. O kernel Rust
+      permanece local.
+    </p>
+    <select
+      id="provider"
+      aria-label="Destino dos prompts"
+      onchange="providerFields()"
+    >
+      <option value="">Usar o destino da célula</option>
+      <option value="spark1">Spark 1 · Ollama</option>
+      <option value="spark2">Spark 2 · Qwen4 35B</option>
+      <option value="nvidia">API NVIDIA · Nemotron</option>
+      <option value="custom">IP ou URL personalizada</option>
+    </select>
+    <div id="ollamaFields" hidden>
+      <label
+        >Modelo instalado no Spark 1<input
+          style="display: block; max-width: 100%; width: 100%"
+          id="ollamaModel"
+          list="installed"
+          placeholder="Padrão: Qwen3 30B"
+      /></label>
+      <datalist id="installed">
+        <option value="qwen3:30b-a3b-instruct-2507-q4_K_M"></option>
+        <option value="glm4:9b"></option>
+        <option value="qwen3:4b-instruct-2507-q4_K_M"></option>
+        <option value="qwen3:30b-a3b"></option>
+      </datalist>
+    </div>
+    <div id="customFields" hidden>
+      <p>
+        API compatível com OpenAI. Para a internet use HTTPS. Não inclua chaves
+        no endereço.
+      </p>
+      <label
+        >Servidor<input
+          id="modelUrl"
+          style="display: block; width: 100%; max-width: 100%"
+          placeholder="http://192.168.1.10:8000/v1"
+      /></label>
+      <label
+        >Modelo<input
+          id="modelName"
+          style="display: block; width: 100%; max-width: 100%"
+          placeholder="Nome exato do modelo"
+      /></label>
+    </div>
+    <button onclick="saveProvider()">Salvar destino</button>
+    <p role="status" id="providerMessage"></p>
+  </dialog>
   <dialog id="tools">
     <button style="float: right" onclick="$('tools').close()">Fechar</button>
     <h2>Ferramentas</h2>
@@ -559,6 +623,10 @@
         "## Experimentos\nCompare o ajuste no conjunto de treino com a previsão pela média.",
         "let features: Matrix = Matrix::new(x.len(),1,x.clone())?;\nlet model: FittedLinearRegression = LinearRegression.fit(&features,&y)?;\nlet pred: Vec<f64> = model.predict(&features)?;\nlet mut tracker: Tracker = Tracker::new();",
         'for (name, p) in [("Média",vec![mean(&y)?;y.len()]),("Linear",pred.clone())] {\n    let run = tracker.start_run("solar");\n    tracker.log_param(&run,"modelo",name);\n    tracker.log_metric(&run,"r2",r2_score(&y,&p)?);\n    println!("{} · MAE {:.4} · R² {:.4}",name,mae(&y,&p)?,r2_score(&y,&p)?);\n}',
+      ],
+      "Meu servidor de IA": [
+        "# Meu servidor de IA\nEm **Computação**, selecione o destino dos prompts e salve. Execute a célula e confira o endereço antes de enviar.",
+        'println!("@chat custom Explique em uma frase o que faz um produto matricial.");',
       ],
       "Qwen nos Spark": [
         "# Qwen em dois NVIDIA GB10\nExecute as células para preparar os prompts. Depois confira cada destino e clique em **Enviar**. O Spark 2 usa llama.cpp e o Spark 1 usa Ollama.",
@@ -1221,7 +1289,7 @@
       for (let line of (c.out || "").split("\n")) {
         if (!line) continue;
         try {
-          const chat = line.match(/^@chat (spark1|spark2|nvidia) (.+)$/);
+          const chat = line.match(/^@chat (spark1|spark2|nvidia|custom) (.+)$/);
           if (chat) {
             chatCard(o, chat[1], chat[2]);
             continue;
@@ -1543,6 +1611,8 @@
     api("load").then((r) => {
       doc = r.doc;
       gpuMode = r.gpu;
+      $("device").value = gpuMode ? "gpu" : "cpu";
+      loadProvider();
       setBusy(false);
       if (doc.cells) render();
       else lab("Energia solar");

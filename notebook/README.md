@@ -151,4 +151,16 @@ O host precisa de curl e, para os nós locais, acesso SSH sem interação e curl
 
 Para preparar um pedido em uma célula Rust, imprima uma linha como `println!("@chat spark2 Explique uma máscara causal em duas frases.");`. Cada linha com esse formato cria um botão. Confira o destino e o texto antes de enviar. Os pedidos são independentes, com um prompt de até 4096 bytes em uma linha, até 512 tokens de geração e limite de 120 segundos para a chamada HTTP. O primeiro carregamento de um modelo pode levar mais tempo. O notebook salva o prompt na saída da célula. A resposta aparece temporariamente no cartão e desaparece ao redesenhar o notebook.
 
-O kernel permanece sem rede. O servidor permite apenas os três destinos fixos e usa sua própria autorização. Trate quem possui o link da sessão como autorizado a fazer pedidos, inclusive à API externa quando a chave estiver configurada. Desative a integração omitindo KALMAR_MODELS.
+O kernel permanece sem rede. O servidor usa sua própria autorização. Por padrão a integração oferece os três destinos da tabela. Trate quem possui o link da sessão como autorizado a fazer pedidos, inclusive à API externa quando a chave estiver configurada. Desative a integração omitindo KALMAR_MODELS.
+
+### Computação local e servidores de inferência
+
+No cabeçalho, abra **Computação**. Escolha CPU ou GPU NVIDIA e clique em **Aplicar**. A troca afeta o kernel da sessão inteira. As células e saídas permanecem no documento. Depois de uma troca bem-sucedida, reenvie os datasets e execute as células necessárias. O servidor inicia o novo kernel antes de encerrar o anterior. Os ambientes CPU e GPU devem estar preparados para permitir a troca nos dois sentidos. A opção GPU disponibiliza CUDA às funções que a utilizam explicitamente.
+
+O seletor **Destino dos prompts** vale para as células `@chat` desta aba. Escolha o Spark 1 e informe o identificador do modelo já instalado no Ollama, selecione Spark 2, use NVIDIA ou escolha IP ou URL personalizada. Para autorizar a última opção apenas em uma sessão de confiança, inicie com
+
+    KALMAR_MODELS=1 KALMAR_CUSTOM_URLS=1 KALMAR_PORT=8854 KALMAR_SESSION=computacao bash notebook/start.sh --cpu
+
+Em **Meu servidor de IA**, configure a URL base de uma API compatível com OpenAI, por exemplo `http://192.168.1.10:8000/v1` ou `https://example.org/v1`, e o nome exato do modelo. A raiz sem caminho usa `/v1/chat/completions`. Para autenticar um provedor HTTPS externo, configure KALMAR_API_URL com a URL completa de chat, incluindo `/chat/completions`, e KALMAR_API_KEY no ambiente do servidor. A chave personalizada só acompanha a URL HTTPS correspondente. Os prompts HTTP na rede local trafegam sem criptografia. Prefira os perfis SSH dos Spark.
+
+Habilitar URLs personalizadas permite ao portador da chave da sessão enviar pedidos a partir da rede do servidor Kalmar. Não compartilhe o link com pessoas sem essa autorização. O destino remoto recebe o prompt após confirmação. As células Rust, arquivos e variáveis continuam no kernel local.
