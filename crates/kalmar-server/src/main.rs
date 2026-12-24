@@ -1,4 +1,5 @@
 mod editor;
+mod gpu;
 mod metrics;
 mod models;
 mod tooling;
@@ -95,6 +96,7 @@ async fn api(
                 return Ok(Json(Value::Null))
             }
             "lsp" | "debug" => return tooling::run(&op,&body).map(Json).map_err(bad),
+            "gpucheck" => return gpu::verify(&body).map(Json).map_err(bad),
             "metrics" => {
                 let name=app.kernel.try_lock().ok().and_then(|k|k.as_ref().and_then(Kernel::gpu_container));
                 return Ok(Json(metrics::sample(name)));
@@ -123,7 +125,7 @@ async fn api(
             "methods" => return Ok(Json(editor::methods())),
             "load" => {
                 return Ok(Json(
-                    json!({"doc":app.doc.lock().unwrap().clone(),"gpu":app.gpu.load(Ordering::Acquire)}),
+                    json!({"doc":app.doc.lock().unwrap().clone(),"gpu":app.gpu.load(Ordering::Acquire),"sparkChecks":env::var("KALMAR_SPARK_CHECKS").as_deref()==Ok("1")}),
                 ))
             }
             "save" => {

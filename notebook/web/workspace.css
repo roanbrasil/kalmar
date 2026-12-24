@@ -347,6 +347,8 @@ nav select {
   border-radius: 20px;
   font-weight: 600;
 }
+#status::after { content: " ▾"; }
+#status:hover, #status:focus-visible { outline: 2px solid var(--accent); }
 #actions,
 dialog {
   background: var(--paper);

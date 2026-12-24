@@ -176,6 +176,21 @@ impl Kernel {
                 return Err(msg);
             }
         }
+        if gpu {
+            let (ok, report) = k.line(r#"gpu("gemm", 8)?;"#)?;
+            if !ok || !report.contains("cuBLAS SGEMM") {
+                return Err(format!("CUDA validation failed: {report}"));
+            }
+        }
+        let engine = if gpu { "Cuda(0)" } else { "Cpu" };
+        for line in [
+            format!("fn active_device() -> execution::Engine {{ execution::Engine::{engine} }}"),
+            "fn device_matmul(a: &Tensor, b: &Tensor, precision: execution::Precision) -> Result<Tensor, Box<dyn std::error::Error>> { Ok(active_device().matmul(a,b,precision)?) }".into(),
+            "fn device_attention(q: &Tensor, k: &Tensor, v: &Tensor, heads: usize) -> Result<Tensor, Box<dyn std::error::Error>> { Ok(active_device().flash(q,k,v,heads)?) }".into(),
+        ] {
+            let (ok, msg) = k.line(&line)?;
+            if !ok { return Err(msg); }
+        }
         Ok(k)
     }
     fn read_prompt(&self) -> Result<(bool, String), String> {

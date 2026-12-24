@@ -236,7 +236,7 @@ async function switchDevice() {
   }
   if (
     !confirm(
-      "Trocar o kernel descarta variáveis e uploads. As células e saídas ficam no documento. Continuar?",
+      translateUi("Trocar o kernel descarta variáveis e uploads. As células e saídas ficam no documento. Continuar?"),
     )
   )
     return;
@@ -368,6 +368,20 @@ function chatCard(parent, defaultTarget, prompt) {
   };
 }
 
+async function verifySpark(button, host) {
+  const report = $("sparkReport");
+  $("checkSpark1").disabled = $("checkSpark2").disabled = true;
+  report.textContent = host + " · CUDA…";
+  try {
+    const result = await api("gpucheck", host);
+    report.textContent = result.host + " · " + result.device + "\n" + result.report;
+  } catch (error) {
+    report.textContent = error.message;
+  } finally {
+    $("checkSpark1").disabled = $("checkSpark2").disabled = false;
+    button.focus();
+  }
+}
 async function monitorDevice() {
   const panel = $("compute");
   if (panel?.open && !document.hidden) {

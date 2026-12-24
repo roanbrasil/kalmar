@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
-export KALMAR_SESSION=${KALMAR_SESSION:-saturn}
-export KALMAR_PORT=${KALMAR_PORT:-8856}
+export KALMAR_SESSION=${KALMAR_SESSION:-saturn-rustbook}
+export KALMAR_PORT=${KALMAR_PORT:-8857}
 [[ $KALMAR_SESSION =~ ^[a-zA-Z0-9_-]+$ && $KALMAR_PORT =~ ^[0-9]+$ ]] || exit 2
 mkdir -p .kalmar
 file=".kalmar/$KALMAR_SESSION.url"

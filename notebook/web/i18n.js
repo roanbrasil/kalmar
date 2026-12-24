@@ -2,6 +2,8 @@
 const translateUi = (() => {
   const labels = new Map();
   for (const row of `
+Trocar CPU ou GPU local|Switch local CPU or GPU|Changer de CPU ou GPU local|Cambiar CPU o GPU local
+Kernel ativo|Active kernel|Noyau actif|Kernel activo
 Resultados salvos. As variáveis dependem do kernel atual.|Saved outputs. Variables depend on the current kernel.|Résultats enregistrés. Les variables dépendent du noyau actif.|Resultados guardados. Las variables dependen del kernel actual.
 Usar|Use|Utiliser|Usar
 Aguarde a execução atual.|Wait for the current run.|Attendez la fin de l’exécution.|Espera a que termine la ejecución.

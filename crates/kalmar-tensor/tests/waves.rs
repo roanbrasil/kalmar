@@ -179,6 +179,9 @@ fn sparks() {
     let devices = ["KALMAR_SPARK1", "KALMAR_SPARK2"]
         .map(|key| Engine::SshCuda(std::env::var(key).unwrap(), 0));
     products(&devices);
+    for device in &devices {
+        attention(device.clone());
+    }
     if std::env::var_os("KALMAR_COMPUTE").is_some() {
         products(&[devices[0].clone(), devices[1].clone(), Engine::Cuda(0)]);
     }

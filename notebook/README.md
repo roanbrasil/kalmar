@@ -176,3 +176,27 @@ O seletor **Destino dos prompts** vale para as células `@chat` desta aba. Escol
 Em **Meu servidor de IA**, configure a URL base de uma API compatível com OpenAI, por exemplo `http://192.168.1.10:8000/v1` ou `https://example.org/v1`, e o nome exato do modelo. A raiz sem caminho usa `/v1/chat/completions`. Para autenticar um provedor HTTPS externo, configure KALMAR_API_URL com a URL completa de chat, incluindo `/chat/completions`, e KALMAR_API_KEY no ambiente do servidor. A chave personalizada só acompanha a URL HTTPS correspondente. Os prompts HTTP na rede local trafegam sem criptografia. Prefira os perfis SSH dos Spark.
 
 Habilitar URLs personalizadas permite ao portador da chave da sessão enviar pedidos a partir da rede do servidor Kalmar. Não compartilhe o link com pessoas sem essa autorização. O destino remoto recebe o prompt após confirmação. As células Rust, arquivos e variáveis continuam no kernel local.
+
+## Rustbook · CPU e CUDA
+
+Clique em **Rust · CPU** para escolher GPU NVIDIA local e confirme em **Aplicar**. A troca inicia outro kernel e valida um GEMM com cuBLAS antes de substituir o kernel anterior. Se a inicialização falhar, o seletor mantém o destino solicitado e o indicador continua exibindo o dispositivo ativo. A troca bem-sucedida descarta variáveis e uploads. As saídas antigas ficam no notebook.
+
+Em **CPU / NVIDIA · Tensor**, as funções abaixo usam o dispositivo do kernel. As operações Rust comuns e `Tensor::matmul` continuam em CPU. Use explicitamente os helpers para acelerar matrizes e atenção.
+
+```rust
+let a: Tensor = Tensor::ones(vec![3, 2]);
+let b: Tensor = Tensor::ones(vec![2, 4]);
+let c: Tensor = device_matmul(&a, &b, execution::Precision::F32)?;
+let context: Tensor = device_attention(&a, &a, &a, 1)?;
+println!("{:?} {:?} {:?}", active_device(), c.shape(), context.shape());
+```
+
+Para testar dois workers CUDA reais já instalados nos aliases SSH `spark-1` e `spark-2`, inicie uma sessão separada.
+
+```bash
+KALMAR_SESSION=saturn-sparks KALMAR_PORT=8859 KALMAR_SPARK_CHECKS=1 bash notebook/open.sh --cpu
+```
+
+Em **Computação**, os botões **Spark 1 · GEMM** e **Spark 2 · GEMM** executam uma multiplicação sintética com 1.443 resultados em cada GPU. Essa verificação não envia dados das células nem muda o kernel local. O worker esperado é `~/.local/lib/kalmar/v02/compute` na máquina remota.
+
+Veja o [levantamento de funcionalidades e próximas ondas](ROADMAP.md).
