@@ -1,5 +1,7 @@
 //! Descriptive statistics, correlation, time series, and distribution drift detection.
 
+pub mod math;
+
 use kalmar_core::{KalmarError, Result};
 
 /// Arithmetic mean.
