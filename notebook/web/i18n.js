@@ -2,6 +2,8 @@
 const translateUi = (() => {
   const labels = new Map();
   for (const row of `
+Cancelar troca|Cancel switch|Annuler le changement|Cancelar cambio
+Troca cancelada|Switch cancelled|Changement annulé|Cambio cancelado
 Trocar CPU ou GPU local|Switch local CPU or GPU|Changer de CPU ou GPU local|Cambiar CPU o GPU local
 Kernel ativo|Active kernel|Noyau actif|Kernel activo
 Resultados salvos. As variáveis dependem do kernel atual.|Saved outputs. Variables depend on the current kernel.|Résultats enregistrés. Les variables dépendent du noyau actif.|Resultados guardados. Las variables dependen del kernel actual.

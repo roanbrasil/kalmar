@@ -27,6 +27,7 @@ struct App {
     kernel: Mutex<Option<Kernel>>,
     stop: Arc<AtomicBool>,
     starting: AtomicBool,
+    pending: Mutex<Option<Arc<AtomicBool>>>,
     doc: Mutex<Value>,
 }
 impl App {
@@ -38,6 +39,76 @@ impl App {
             &self.libs,
             self.stop.clone(),
         )
+    }
+    fn cancel_switch(&self) {
+        if let Some(flag) = self.pending.lock().unwrap().take() {
+            flag.store(true, Ordering::Release);
+        }
+    }
+
+    fn switch(self: &Arc<Self>, gpu: bool) -> Result<(), String> {
+        use std::sync::mpsc::{sync_channel, RecvTimeoutError};
+        use std::time::{Duration, Instant};
+        let cancelled = Arc::new(AtomicBool::new(false));
+        {
+            let active = self.kernel.try_lock().map_err(|_| "Kernel busy")?;
+            let mut pending = self.pending.lock().unwrap();
+            if pending.is_some() {
+                return Err("Device change already in progress".into());
+            }
+            if self.gpu.load(Ordering::Acquire) == gpu && active.is_some() {
+                return Ok(());
+            }
+            *pending = Some(cancelled.clone());
+        }
+        // Build in isolation. A hung Docker daemon must never hold the live kernel lock.
+        let app = self.clone();
+        let (tx, rx) = sync_channel(1);
+        let flag = cancelled.clone();
+        std::thread::spawn(move || {
+            let prefix = if gpu { "kalmar-run-" } else { "cpu-" };
+            let result = Kernel::start(format!("{prefix}{}", id()), gpu, &app.libs, flag);
+            let _ = tx.send(result);
+        });
+        let began = Instant::now();
+        let result = loop {
+            if cancelled.load(Ordering::Acquire) {
+                break Err("Device change cancelled".to_string());
+            }
+            if began.elapsed() >= Duration::from_secs(15) {
+                break Err(if gpu {
+                    "Docker/NVIDIA did not start within 15 s. Check docker info and nvidia-smi."
+                } else {
+                    "CPU kernel timed out after 15 s."
+                }
+                .to_string());
+            }
+            match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(r) => break r,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => break Err("Kernel launcher stopped".into()),
+            }
+        };
+        let active = self.kernel.try_lock();
+        let mut slot = self.pending.lock().unwrap();
+        let current = slot.as_ref().is_some_and(|v| Arc::ptr_eq(v, &cancelled));
+        if current {
+            slot.take();
+        }
+        cancelled.store(true, Ordering::Release);
+        let mut next = result?;
+        if !current || active.is_err() {
+            std::thread::spawn(move || drop(next));
+            return Err("Device change cancelled".into());
+        }
+        let mut active = active.unwrap();
+        next.set_stop(self.stop.clone());
+        let old = active.replace(next);
+        self.gpu.store(gpu, Ordering::Release);
+        drop(slot);
+        drop(active);
+        std::thread::spawn(move || drop(old));
+        Ok(())
     }
     fn ensure_kernel(&self, lock: &mut Option<Kernel>) -> Result<(), String> {
         if lock.is_none() {
@@ -107,14 +178,12 @@ async fn api(
                     b"cpu" => false,
                     _ => return Err(bad("Dispositivo inválido")),
                 };
-                let mut lock = app.kernel.try_lock().map_err(|_| bad("Kernel ocupado"))?;
-                if gpu != app.gpu.load(Ordering::Acquire) || lock.is_none() {
-                    // Keep the previous session alive until the new kernel is ready.
-                    let replacement = app.open_kernel(gpu).map_err(bad)?;
-                    *lock = Some(replacement);
-                    app.gpu.store(gpu, Ordering::Release);
-                }
+                app.switch(gpu).map_err(bad)?;
                 return Ok(Json(json!({"gpu":gpu})));
+            }
+            "canceldevice" => {
+                app.cancel_switch();
+                return Ok(Json(json!({"gpu":app.gpu.load(Ordering::Acquire)})));
             }
             "chat" => return models::chat(&body).map(Json).map_err(bad),
             "steps" => {
@@ -187,6 +256,7 @@ async fn api(
                 return Ok(Json(json!(revisions)));
             }
             "stop" => {
+                app.cancel_switch();
                 app.stop.store(true, Ordering::Relaxed);
                 *app.kernel.lock().unwrap() = None;
                 app.stop.store(false, Ordering::Relaxed);
@@ -213,6 +283,7 @@ async fn api(
         } else {
             app.kernel.try_lock().map_err(|_| bad("Kernel ocupado"))?
         };
+        if matches!(op.as_str(),"run"|"upload") { app.cancel_switch(); }
         if op == "vars" && lock.is_none() {
             return Ok(Json(json!({"ok":true,"out":""})));
         }
@@ -291,6 +362,7 @@ async fn main() -> std::io::Result<()> {
         kernel: Mutex::new(None),
         stop: Arc::default(),
         starting: AtomicBool::new(true),
+        pending: Mutex::new(None),
     };
     let app = Arc::new(app);
     let background = app.clone();

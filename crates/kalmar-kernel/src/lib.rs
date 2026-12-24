@@ -70,6 +70,9 @@ impl Drop for Kernel {
     }
 }
 impl Kernel {
+    pub fn set_stop(&mut self, stop: Arc<AtomicBool>) {
+        self.stop = stop;
+    }
     pub fn gpu_container(&self) -> Option<String> {
         self.name
             .starts_with("kalmar-run-")

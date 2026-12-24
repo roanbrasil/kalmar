@@ -240,12 +240,30 @@ async function switchDevice() {
     )
   )
     return;
-  setBusy(true);
+  const cancel = $("cancelDevice");
+  const start = performance.now();
+  const active = gpuMode ? "GPU" : "CPU", target = gpu ? "GPU" : "CPU";
+  const progress = () => {
+    const seconds = Math.floor((performance.now() - start) / 1000);
+    msg.textContent = active + " → " + target + " · " + seconds + " / 15 s";
+    if (!busy) statusLabel.textContent = "Rust · " + active + " → " + target + " · " + seconds + "s";
+  };
+  cancel.hidden = false;
   $("device").disabled = $("applyDevice").disabled = true;
-  msg.textContent = "Preparando o novo kernel…";
+  const abort = new AbortController();
+  const stop = () => {
+    cancel.disabled = true;
+    abort.abort();
+    api("canceldevice").catch(notice);
+  };
+  cancel.onclick = stop;
+  progress();
+  const tick = setInterval(progress, 500);
+  const deadline = setTimeout(stop, 17000);
   try {
-    if (preparation) await preparation;
-    const r = await api("device", gpu ? "gpu" : "cpu");
+    const response = await fetch("/api/device", {method:"POST", headers:{"x-kalmar-key":key}, body:gpu?"gpu":"cpu", signal:abort.signal});
+    if (!response.ok) throw Error(await response.text());
+    const r = await response.json();
     epoch++;
     gpuMode = r.gpu;
     $("device").value = gpuMode ? "gpu" : "cpu";
@@ -258,11 +276,16 @@ async function switchDevice() {
     msg.textContent =
       "Kernel pronto. Execute novamente as células para reconstruir o estado.";
   } catch (e) {
-    msg.textContent = (gpu ? "GPU" : "CPU") + " unavailable · " + e.message +
-      " · Active kernel: " + (gpuMode ? "GPU" : "CPU");
+    msg.textContent = (abort.signal.aborted ? translateUi("Troca cancelada") : e.message)
+      + " · " + translateUi("Kernel ativo") + " · " + active;
+    if (!$("compute").open) notice(msg.textContent);
   } finally {
+    clearInterval(tick);
+    clearTimeout(deadline);
+    cancel.hidden = true;
+    cancel.disabled = false;
     $("device").disabled = $("applyDevice").disabled = false;
-    setBusy(false);
+    if (!busy) setBusy(false);
   }
 }
 let provider = {};
