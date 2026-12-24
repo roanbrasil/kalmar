@@ -56,6 +56,51 @@ pub fn silu(x: f64) -> f64 {
     x / (1.0 + (-x).exp())
 }
 
+/// Root Mean Square Normalization (`RMSNorm`), used in LLaMA / Mistral models.
+pub fn rms_norm(xs: &[f64], eps: f64) -> Result<Vec<f64>> {
+    if xs.is_empty() {
+        return Err(KalmarError::EmptyInput("xs"));
+    }
+    let rms = (xs.iter().map(|&x| x * x).sum::<f64>() / xs.len() as f64 + eps).sqrt();
+    Ok(xs.iter().map(|&x| x / rms).collect())
+}
+
+/// Scaled dot-product attention: `softmax((Q @ K^T) / sqrt(d_k)) @ V`.
+///
+/// Expects 2D tensors `q: [seq_q, d_k]`, `k: [seq_k, d_k]`, `v: [seq_k, d_v]`.
+pub fn scaled_dot_product_attention(q: &Tensor, k: &Tensor, v: &Tensor) -> Result<Tensor> {
+    if q.shape().len() != 2 || k.shape().len() != 2 || v.shape().len() != 2 {
+        return Err(KalmarError::InvalidParameter {
+            name: "shape",
+            reason: "q, k, v must be 2D tensors".into(),
+        });
+    }
+    let (seq_q, d_k) = (q.shape()[0], q.shape()[1]);
+    let (seq_k, d_k2) = (k.shape()[0], k.shape()[1]);
+    let (seq_k2, d_v) = (v.shape()[0], v.shape()[1]);
+    if d_k != d_k2 || seq_k != seq_k2 {
+        return Err(KalmarError::LengthMismatch {
+            expected: d_k,
+            got: d_k2,
+        });
+    }
+    let kt = k.transpose()?;
+    let scores = q.matmul(&kt)?;
+    let scale = (d_k as f64).sqrt();
+    let mut weights = Vec::with_capacity(seq_q * seq_k);
+    for r in 0..seq_q {
+        let row: Vec<f64> = scores.data()[r * seq_k..(r + 1) * seq_k]
+            .iter()
+            .map(|&s| s / scale)
+            .collect();
+        weights.extend(softmax(&row)?);
+    }
+    let attn = Tensor::from_vec(vec![seq_q, seq_k], weights)?;
+    let out = attn.matmul(v)?;
+    debug_assert_eq!(out.shape(), &[seq_q, d_v]);
+    Ok(out)
+}
+
 /// Cross-entropy loss for raw logits and a single target class index.
 pub fn cross_entropy(logits: &[f64], target_idx: usize) -> Result<f64> {
     if target_idx >= logits.len() {
@@ -228,6 +273,20 @@ mod tests {
         sgd_step(&mut params, &[0.5, -1.0], 0.1).unwrap();
         assert!((params[0] - 0.95).abs() < 1e-12);
         assert!((params[1] - 2.1).abs() < 1e-12);
+    }
+
+    #[test]
+    fn rms_norm_and_attention_shapes_and_values() {
+        let rn = rms_norm(&[3.0, 4.0], 0.0).unwrap();
+        let mean_sq = rn.iter().map(|v| v * v).sum::<f64>() / rn.len() as f64;
+        assert!((mean_sq - 1.0).abs() < 1e-12);
+
+        let q = Tensor::from_vec(vec![2, 2], vec![1.0, 0.0, 0.0, 1.0]).unwrap();
+        let k = q.clone();
+        let v = Tensor::from_vec(vec![2, 2], vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+        let out = scaled_dot_product_attention(&q, &k, &v).unwrap();
+        assert_eq!(out.shape(), &[2, 2]);
+        assert!(out.data()[0] < out.data()[2]);
     }
 
     #[test]
