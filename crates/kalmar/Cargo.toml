@@ -14,8 +14,8 @@ pipeline = ["dep:kalmar-pipeline"]
 viz = ["dep:kalmar-viz"]
 
 [dependencies]
-kalmar-core = { path = "../kalmar-core" }
-kalmar-metrics = { path = "../kalmar-metrics", optional = true }
-kalmar-stats = { path = "../kalmar-stats", optional = true }
-kalmar-pipeline = { path = "../kalmar-pipeline", optional = true }
-kalmar-viz = { path = "../kalmar-viz", optional = true }
+kalmar-core = { version = "0.1.0", path = "../kalmar-core" }
+kalmar-metrics = { version = "0.1.0", path = "../kalmar-metrics", optional = true }
+kalmar-stats = { version = "0.1.0", path = "../kalmar-stats", optional = true }
+kalmar-pipeline = { version = "0.1.0", path = "../kalmar-pipeline", optional = true }
+kalmar-viz = { version = "0.1.0", path = "../kalmar-viz", optional = true }
