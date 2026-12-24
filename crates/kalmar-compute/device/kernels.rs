@@ -348,3 +348,66 @@ pub unsafe extern "ptx-kernel" fn patterns(
         _ => {}
     }
 }
+
+// One warp per query. Scores live in shared memory for only one key tile.
+// K and V are packed consecutively. Every lane participates in both barriers.
+#[no_mangle]
+pub unsafe extern "ptx-kernel" fn flash(
+    q: *const f32,
+    kv: *const f32,
+    out: *mut f32,
+    n: u32,
+    d: u32,
+    heads: u32,
+    scale_bits: u32,
+) {
+    let row = _block_idx_x();
+    let head = _block_idx_y();
+    let lane = _thread_idx_x();
+    let width = d * heads;
+    let base = row * width + head * d;
+    let mut m = f32::NEG_INFINITY;
+    let mut den = 0.;
+    let mut acc = 0.;
+    let mut tile = 0;
+    while tile <= row {
+        let key = tile + lane;
+        let mut score = f32::NEG_INFINITY;
+        if key <= row {
+            score = 0.;
+            for j in 0..d {
+                score += read(q, base + j) * read(kv, key * width + head * d + j);
+            }
+            score *= f32::from_bits(scale_bits);
+        }
+        put(lane, score);
+        _syncthreads();
+        let mut next = m;
+        let count = (row + 1 - tile).min(32);
+        for j in 0..count {
+            next = next.max(get(j));
+        }
+        let factor = exp2((m - next) * core::f32::consts::LOG2_E);
+        den *= factor;
+        acc *= factor;
+        for j in 0..count {
+            let p = exp2((get(j) - next) * core::f32::consts::LOG2_E);
+            den += p;
+            if lane < d {
+                acc += p * read(kv, (n + tile + j) * width + head * d + lane);
+            }
+        }
+        m = next;
+        tile += 32;
+        _syncthreads();
+    }
+    if lane < d {
+        store(out, base + lane, acc / den);
+    }
+}
+#[inline(always)]
+unsafe fn exp2(x: f32) -> f32 {
+    let y: f32;
+    asm!("ex2.approx.f32 {0}, {1};",out(reg32)y,in(reg32)x);
+    y
+}

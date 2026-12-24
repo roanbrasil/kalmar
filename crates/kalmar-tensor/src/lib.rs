@@ -3,8 +3,10 @@
 pub mod autograd;
 mod axes;
 pub mod backend;
+pub mod execution;
 pub mod nn;
 pub mod npy;
+pub mod transformer;
 
 use kalmar_core::linalg::{multiply, MatrixView};
 use kalmar_core::{KalmarError, Result};

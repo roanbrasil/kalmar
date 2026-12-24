@@ -46,5 +46,45 @@ Os kernels ficam sem rede. O modo CPU usa Bubblewrap com /usr e as crates acess�
 
 - Editor, execução sequencial, estado compartilhado entre células, salvamento, tabelas filtráveis, gráfico de dispersão, métricas e comparação de regressão com uma referência pela média.
 - Tensor denso f64 em CPU com eixos arbitrários, broadcasting explícito, produtos em lote de dimensões compatíveis, derivadas do produto e fita de diferenciação automática tensorial e leitura e escrita de NPY.
-- Atenção causal com cache KV em CPU recebe Q, K e V já projetados. É uma referência para softmax online em blocos. Integração com FlashAttention, treinamento de LLM e diferenciação de todas as operações de eixo ainda estão em aberto.
-- Os kernels CUDA operam sobre exemplos f32. A execução genérica das operações de Tensor em GPU e a validação física em múltiplas GPUs continuam pendentes.
+- Atenção incremental com cache KV em CPU para Q, K e V projetados. A atenção causal em blocos e o decoder abaixo são APIs separadas.
+
+## Waves 7 a 10
+
+Execute os laboratórios **CPU e SIMD**, **Precisão mista**, **Transformer**, **FlashAttention CUDA** e **Distribuição**. Para atualizar instalações existentes, repita a preparação do kernel no modo escolhido. O servidor e o código das células continuam em Rust.
+
+### Wave 7 — execução de matrizes
+
+Em uma célula, use `execution::Engine::Simd.matmul(&a, &b, execution::Precision::F32)?`. Há uma referência escalar Cpu, seleção SIMD pela crate matrixmultiply, Cuda(id) e Ssh(host). Cada dimensão das matrizes deve estar entre 1 e 4096. Os dados de entrada e saída do Tensor permanecem em CPU e cada operação CUDA inicia um processo e copia os dados. Não use o tempo total como medida isolada do kernel.
+
+### Wave 8 — precisão
+
+`Tensor::pack` armazena F32, F16, BF16 ou Int8. Para F16 e BF16 a CPU reproduz o arredondamento e acumula em FP32. A GPU usa cuBLAS com operandos de 16 bits, acumulação e saída FP32. Int8 usa quantização simétrica por tensor, arredondamento para o par mais próximo e desquantização antes do produto. Não há GEMM inteiro. Dados não finitos ou incompatíveis com a precisão do produto geram erro.
+
+### Wave 9 — texto e atenção
+
+O kernel CUDA escrito em Rust aplica a estratégia de FlashAttention com softmax online causal, uma warp por consulta e blocos de 32 chaves. A entrada tem forma [tokens, largura], com até 4096 tokens, largura total até 4096 e até 32 canais por cabeça. É uma implementação própria de referência. O backward da fita roda em CPU e recalcula probabilidades por linha.
+
+Para treinar o decoder de um bloco em um arquivo UTF-8 com 2 a 512 caracteres distintos, use o comando abaixo. O exemplo escolhe 80% do texto para treino, reserva o final para avaliação e imprime 64 caracteres de continuação gulosa. O modelo fica em memória. A avaliação requer ao menos uma janela completa no trecho reservado.
+
+    cargo run --locked -p kalmar-tensor --example train_text -- notebook/README.md 100
+
+O decoder usa embeddings de tokens e posições, pesos de saída compartilhados, RMSNorm, atenção multicabeça, SiLU e Adam. O treinamento é didático em CPU. O kernel CUDA atende inferência da atenção e não treina o decoder inteiro.
+
+### Wave 10 — particionamento
+
+`execution::distributed` divide as linhas da primeira matriz, replica a segunda e reúne os resultados na ordem original. Requer entre 1 e 64 trabalhadores e pelo menos uma linha por trabalhador. Não há recuperação de falha parcial ou treinamento distribuído. O teste multi exige duas placas distintas. O exemplo híbrido combina CPU, GPU e SSH. Execute os testes SSH fora do notebook, pois os kernels não têm rede.
+
+Para preparar o trabalhador em um Raspberry Pi ARM64, compile na máquina de desenvolvimento e coloque o executável em ~/kalmar-worker no Pi. Ele lê uma tarefa da entrada padrão e termina, sem serviço ou porta adicional.
+
+    rustup target add aarch64-unknown-linux-musl
+    rustc --edition 2021 --target aarch64-unknown-linux-musl -C linker=rust-lld -O crates/kalmar-compute/src/bin/kalmar-worker.rs -o target/kalmar-worker
+    export KALMAR_HOST=usuario@raspberry
+    scp target/kalmar-worker "$KALMAR_HOST:kalmar-worker"
+    cargo test --locked -p kalmar-tensor --test waves -- --ignored remote
+
+Com a imagem GPU pronta, ajuste KALMAR_CUDA_LIB se necessário para apontar ao diretório de cuBLAS 13. Execute cada teste conforme o equipamento disponível.
+
+    export KALMAR_COMPUTE="$PWD/notebook/cuda-worker.sh"
+    cargo test --locked -p kalmar-tensor --test waves -- --ignored gpu
+    cargo test --locked -p kalmar-tensor --test waves -- --ignored hybrid
+    cargo test --locked -p kalmar-tensor --test waves -- --ignored multi
