@@ -861,6 +861,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kalmar-onnx"
+version = "0.2.0"
+dependencies = [
+ "kalmar-core",
+]
+
+[[package]]
 name = "kalmar-opt"
 version = "0.2.0"
 
