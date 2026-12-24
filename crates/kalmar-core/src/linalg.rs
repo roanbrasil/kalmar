@@ -98,20 +98,138 @@ pub fn multiply(a: MatrixView, b: MatrixView, out: &mut [f64]) -> Result<()> {
     Ok(())
 }
 
-/// Dot product over the shorter length. Sums in lanes, which the compiler can vectorize.
-pub fn dot(a: &[f64], b: &[f64]) -> f64 {
-    const LANES: usize = 8;
-    let n = a.len().min(b.len());
-    let (a, b) = (&a[..n], &b[..n]);
-    let ((chunks_a, rest_a), (chunks_b, rest_b)) = (a.as_chunks::<LANES>(), b.as_chunks::<LANES>());
-    let tail: f64 = rest_a.iter().zip(rest_b).map(|(x, y)| x * y).sum();
-    let mut lanes = [0.0; LANES];
-    for (x, y) in chunks_a.iter().zip(chunks_b) {
-        for i in 0..LANES {
-            lanes[i] += x[i] * y[i];
+/// Defines a function that runs a build of its body for AVX2 when the CPU has it. Both builds
+/// give the same result to the last bit, because AVX2 alone does not fuse operations.
+macro_rules! with_avx2 {
+    ($(#[$doc:meta])* pub fn $name:ident($($arg:ident: $type:ty),*) -> $out:ty $body:block) => {
+        $(#[$doc])*
+        #[inline]
+        pub fn $name($($arg: $type),*) -> $out {
+            #[inline(always)]
+            fn portable($($arg: $type),*) -> $out $body
+
+            #[cfg(target_arch = "x86_64")]
+            {
+                #[target_feature(enable = "avx2")]
+                fn avx2($($arg: $type),*) -> $out {
+                    portable($($arg),*)
+                }
+                if std::is_x86_feature_detected!("avx2") {
+                    // SAFETY: the CPU has AVX2, as checked above.
+                    return unsafe { avx2($($arg),*) };
+                }
+            }
+            portable($($arg),*)
+        }
+    };
+}
+
+/// Values processed together, which the compiler turns into SIMD instructions.
+const LANES: usize = 16;
+
+with_avx2! {
+    /// Dot product over the shorter length.
+    pub fn dot(a: &[f64], b: &[f64]) -> f64 {
+        let n = a.len().min(b.len());
+        let ((chunks_a, rest_a), (chunks_b, rest_b)) =
+            (a[..n].as_chunks::<LANES>(), b[..n].as_chunks::<LANES>());
+        let tail: f64 = rest_a.iter().zip(rest_b).map(|(x, y)| x * y).sum();
+        let mut lanes = [0.0; LANES];
+        for (x, y) in chunks_a.iter().zip(chunks_b) {
+            for i in 0..LANES {
+                lanes[i] += x[i] * y[i];
+            }
+        }
+        lanes.iter().sum::<f64>() + tail
+    }
+}
+
+with_avx2! {
+    /// Mean of a slice, or NaN if it is empty. Exact when all values are equal.
+    pub fn mean(values: &[f64]) -> f64 {
+        let n = values.len() as f64;
+        let Some(&first) = values.first() else {
+            return f64::NAN;
+        };
+        let (chunks, rest) = values.as_chunks::<LANES>();
+        let mut lanes = [0.0; LANES];
+        for chunk in chunks {
+            for (lane, v) in lanes.iter_mut().zip(chunk) {
+                *lane += v - first;
+            }
+        }
+        let sum = lanes.iter().sum::<f64>() + rest.iter().map(|v| v - first).sum::<f64>();
+        if sum.is_finite() {
+            first + sum / n
+        } else {
+            // Dividing first avoids overflow of the sum.
+            values.iter().map(|v| v / n).sum()
         }
     }
-    lanes.iter().sum::<f64>() + tail
+}
+
+with_avx2! {
+    /// Whether no value is infinite or NaN.
+    pub fn all_finite(values: &[f64]) -> bool {
+        values
+            .chunks(1024)
+            .all(|chunk| chunk.iter().fold(true, |ok, v| ok & v.is_finite()))
+    }
+}
+
+with_avx2! {
+    /// `y += factor * x`, over the shorter length.
+    pub fn add_scaled(y: &mut [f64], factor: f64, x: &[f64]) -> () {
+        y.iter_mut().zip(x).for_each(|(y, x)| *y += factor * x);
+    }
+}
+
+/// Points per group in [`nearest_in_groups`].
+pub const GROUP: usize = 8;
+
+with_avx2! {
+    /// Updates `nearest`, the `k` smallest squared distances from `query` and the index of their
+    /// points, in ascending order. Equal distances keep the order of the points.
+    ///
+    /// `groups` holds [`GROUP`] points at a time: all their values of the first feature, then of
+    /// the second, and so on. Points filled with NaN are ignored. `first` is the index of the
+    /// first point.
+    pub fn nearest_in_groups(
+        groups: &[f64],
+        first: usize,
+        query: &[f64],
+        k: usize,
+        nearest: &mut Vec<(f64, usize)>
+    ) -> () {
+        for (g, group) in groups.chunks_exact(GROUP * query.len()).enumerate() {
+            let mut distances = [0.0; GROUP];
+            for (values, q) in group.as_chunks::<GROUP>().0.iter().zip(query) {
+                for (d, v) in distances.iter_mut().zip(values) {
+                    *d += (q - v) * (q - v);
+                }
+            }
+            // Almost every group is too far away, so check all its points at once first.
+            let full = nearest.len() == k;
+            let worst = match nearest.last() {
+                Some(&(d, _)) if full => d,
+                _ => f64::INFINITY,
+            };
+            if full && !distances.iter().fold(false, |any, &d| any | (d < worst)) {
+                continue;
+            }
+            for (i, &d) in distances.iter().enumerate() {
+                let closer = match nearest.last() {
+                    Some(&(worst, _)) if nearest.len() == k => d < worst,
+                    _ => d <= f64::INFINITY,
+                };
+                if closer {
+                    let place = nearest.partition_point(|&(other, _)| other <= d);
+                    nearest.insert(place, (d, first + g * GROUP + i));
+                    nearest.truncate(k);
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -163,8 +281,31 @@ mod tests {
     }
 
     #[test]
+    fn mean_is_exact_for_equal_values_and_does_not_overflow() {
+        assert_eq!(mean(&[0.1; 1001]), 0.1);
+        assert_eq!(mean(&[f64::MAX; 40]), f64::MAX);
+        assert!(mean(&[f64::MAX, -f64::MAX]).abs() < 1e-300);
+        let v: Vec<f64> = (0..101).map(f64::from).collect();
+        assert_eq!(mean(&v), 50.0);
+        assert!(mean(&[]).is_nan());
+    }
+
+    #[test]
+    fn all_finite_finds_a_bad_value_anywhere() {
+        assert!(all_finite(&[]));
+        for i in [0, 1023, 1024, 2999] {
+            for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                let mut v = vec![1.0; 3000];
+                assert!(all_finite(&v));
+                v[i] = bad;
+                assert!(!all_finite(&v));
+            }
+        }
+    }
+
+    #[test]
     fn dot_covers_full_lanes_and_the_rest() {
-        for n in [0, 3, 8, 21] {
+        for n in [0, 3, 16, 37] {
             let v: Vec<f64> = (0..n).map(f64::from).collect();
             assert_eq!(dot(&v, &v), v.iter().map(|x| x * x).sum());
         }

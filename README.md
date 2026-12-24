@@ -47,22 +47,22 @@ let preds = model.predict(&Matrix::new(1, 1, vec![5.0])?)?;
 
 ## Benchmarks
 
-`python benchmarks/compare.py` runs Kalmar, scikit-learn and PyTorch on the same data, checks that the results agree, and compares the time to fit. Both sides use one thread and 64-bit floats.
+`python benchmarks/compare.py` runs Kalmar, scikit-learn and PyTorch on the same data, checks that the results agree, and compares the CPU time to fit and predict. Both sides use one thread and 64-bit floats. Where scikit-learn offers several algorithms, it uses the fastest one for this data.
 
 | Model | Kalmar | Reference | Speed | Largest difference | Same result |
 | :--- | ---: | ---: | ---: | ---: | :---: |
-| LinearRegression | 3.32 ms | 2.42 ms | 0.7x | 9e-16 | yes |
-| Ridge | 3.68 ms | 1.32 ms | 0.4x | 6e-15 | yes |
-| LogisticRegression | 769.12 ms | 44.81 ms | 0.1x | 1e-10 | yes |
-| GaussianNB | 1.16 ms | 3.32 ms | 2.9x | 4e-16 | yes |
-| KNeighborsClassifier | 317.78 ms | 104.47 ms | 0.3x | 0e+00 | yes |
-| DecisionTreeClassifier | 29.37 ms | 163.34 ms | 5.6x | 0e+00 | yes |
-| DecisionTreeRegressor | 17.72 ms | 201.60 ms | 11.4x | 2e-16 | yes |
-| GradientBoostingRegressor | 95.31 ms | 1259.73 ms | 13.2x | 1e-16 | yes |
-| RandomForestClassifier | 435.10 ms | 1450.76 ms | 3.3x | 5e-03 | yes |
-| MLP training (PyTorch) | 16.93 ms | 66.87 ms | 3.9x | 2e-15 | yes |
+| LinearRegression | 0.86 ms | 2.26 ms | 2.6x | 5e-15 | yes |
+| Ridge | 0.85 ms | 1.21 ms | 1.4x | 5e-15 | yes |
+| LogisticRegression | 28.29 ms | 41.30 ms | 1.5x | 7e-11 | yes |
+| GaussianNB | 1.12 ms | 2.83 ms | 2.5x | 4e-16 | yes |
+| KNeighborsClassifier | 21.51 ms | 45.85 ms | 2.1x | 0e+00 | yes |
+| DecisionTreeClassifier | 12.13 ms | 90.79 ms | 7.5x | 0e+00 | yes |
+| DecisionTreeRegressor | 15.44 ms | 116.05 ms | 7.5x | 2e-16 | yes |
+| GradientBoostingRegressor | 83.63 ms | 1099.52 ms | 13.1x | 1e-16 | yes |
+| RandomForestClassifier | 308.07 ms | 741.70 ms | 2.4x | 5e-03 | yes |
+| MLP training (PyTorch) | 15.11 ms | 27.03 ms | 1.8x | 2e-15 | yes |
 
-Measured on an Intel i9-11900K with other programs running, so read the speed as approximate. The random generators of the forests differ, so that row compares accuracy.
+Measured on an Intel i9-11900K with scikit-learn 1.7.2 and PyTorch 2.11: 20,000 rows and 10 features, or 20 training steps of a 784-128-10 network. Other sizes and machines give other ratios. The random generators of the forests differ, so that row compares accuracy.
 
 ## Verify locally
 

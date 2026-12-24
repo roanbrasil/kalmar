@@ -1,5 +1,6 @@
 //! Supervised classical ML algorithms inspired by `scikit-learn`.
 
+use kalmar_core::linalg::{nearest_in_groups, GROUP};
 use kalmar_core::{Estimator, KalmarError, Matrix, Predictor, ProbabilisticPredictor, Result};
 
 use crate::{check, labels, least_squares};
@@ -17,14 +18,12 @@ pub struct FittedKnnClassifier {
     pub classes: Vec<usize>,
     /// Class of each training row, as an index into `classes`.
     targets: Vec<usize>,
-    /// Training rows in groups of [`LANES`]. Each group holds all values of the first feature,
+    /// Training rows in groups of [`GROUP`]. Each group holds all values of the first feature,
     /// then of the second, and so on. The last group is padded with NaN.
     groups: Vec<f64>,
     n_features: usize,
 }
 
-/// Distances computed at once.
-const LANES: usize = 8;
 /// Values of training data compared with all queries before moving on, to stay in the CPU cache.
 const BLOCK: usize = 16 * 1024;
 
@@ -39,11 +38,11 @@ impl Estimator<Matrix, Vec<usize>> for KnnClassifier {
                 reason: "must be in 1..=x.rows".into(),
             });
         }
-        let mut groups = vec![f64::NAN; x.rows.div_ceil(LANES) * LANES * x.cols];
+        let mut groups = vec![f64::NAN; x.rows.div_ceil(GROUP) * GROUP * x.cols];
         for r in 0..x.rows {
-            let group = &mut groups[r / LANES * LANES * x.cols..];
+            let group = &mut groups[r / GROUP * GROUP * x.cols..];
             for (c, v) in x.row(r).iter().enumerate() {
-                group[c * LANES + r % LANES] = *v;
+                group[c * GROUP + r % GROUP] = *v;
             }
         }
         let (classes, targets) = labels::encode(y);
@@ -61,32 +60,13 @@ impl FittedKnnClassifier {
     /// Squared distance and training row of the `k` nearest neighbors of each query, nearest
     /// first. Equal distances keep the training order.
     fn neighbors(&self, x: &Matrix) -> Vec<Vec<(f64, usize)>> {
-        let group_len = LANES * self.n_features;
+        let group_len = GROUP * self.n_features;
         let groups_per_block = (BLOCK / group_len).max(1);
         let mut nearest = vec![Vec::with_capacity(self.k + 1); x.rows];
         for (b, block) in self.groups.chunks(groups_per_block * group_len).enumerate() {
+            let first = b * groups_per_block * GROUP;
             for (r, found) in nearest.iter_mut().enumerate() {
-                for (g, group) in block.chunks_exact(group_len).enumerate() {
-                    let mut distances = [0.0; LANES];
-                    for (values, q) in group.as_chunks::<LANES>().0.iter().zip(x.row(r)) {
-                        for (d, v) in distances.iter_mut().zip(values) {
-                            *d += (q - v) * (q - v);
-                        }
-                    }
-                    let first = (b * groups_per_block + g) * LANES;
-                    for (lane, &d) in distances.iter().enumerate() {
-                        // The NaN of padding rows fails both comparisons.
-                        let closer = match found.last() {
-                            Some(&(worst, _)) if found.len() == self.k => d < worst,
-                            _ => d <= f64::INFINITY,
-                        };
-                        if closer {
-                            let place = found.partition_point(|&(other, _)| other <= d);
-                            found.insert(place, (d, first + lane));
-                            found.truncate(self.k);
-                        }
-                    }
-                }
+                nearest_in_groups(block, first, x.row(r), self.k, found);
             }
         }
         nearest
@@ -372,6 +352,17 @@ mod tests {
                 .unwrap()[0][0]
         };
         assert!((proba(1.0) - proba(1e-4)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_long_constant_column_gets_no_weight() {
+        // Adding 0.1 this often drifts far from the exact sum.
+        let rows = 200_000;
+        let value = |i: usize| (i * 7919 % 1009) as f64;
+        let x = (0..rows).flat_map(|i| [0.1, value(i)]).collect();
+        let x = Matrix::new(rows, 2, x).unwrap();
+        let y = (0..rows).map(|i| value(i) + (i * 31 % 7) as f64).collect();
+        assert_eq!(crate::LinearRegression.fit(&x, &y).unwrap().weights[0], 0.0);
     }
 
     #[test]
