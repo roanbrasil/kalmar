@@ -9,6 +9,7 @@ members = [
     "crates/kalmar-xai",
     "crates/kalmar-opt",
     "crates/kalmar-track",
+    "crates/kalmar-tensor",
     "crates/kalmar",
 ]
 

@@ -1,0 +1,10 @@
+[package]
+name = "kalmar-tensor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Lightweight N-dimensional tensor primitives for Kalmar"
+
+[dependencies]
+kalmar-core = { version = "0.1.0", path = "../kalmar-core" }
