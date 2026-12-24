@@ -136,7 +136,7 @@ async fn api(
                 );
                 return Ok(Json(json!(out)));
             }
-            "run" | "upload" | "warm" => {}
+            "run" | "upload" | "warm" | "vars" => {}
             _ => return Err(bad("Operação inválida")),
         }
         let mut lock = if op == "warm" || app.starting.load(Ordering::Acquire) {
@@ -144,6 +144,9 @@ async fn api(
         } else {
             app.kernel.try_lock().map_err(|_| bad("Kernel ocupado"))?
         };
+        if op == "vars" && lock.is_none() {
+            return Ok(Json(json!({"ok":true,"out":""})));
+        }
         app.ensure_kernel(&mut lock).map_err(bad)?;
         if op == "warm" {
             return Ok(Json(Value::Null));
@@ -160,7 +163,12 @@ async fn api(
                 if app.cpu { "uploads" } else { "tmp" }
             ))));
         }
-        match k.eval(std::str::from_utf8(&body).map_err(bad)?) {
+        let result = if op == "vars" {
+            k.variables()
+        } else {
+            k.eval(std::str::from_utf8(&body).map_err(bad)?)
+        };
+        match result {
             Ok((ok, out)) => Ok(Json(json!({"ok":ok,"out":out}))),
             Err(e) => {
                 *lock = None;

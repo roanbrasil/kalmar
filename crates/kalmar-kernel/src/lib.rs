@@ -197,6 +197,9 @@ impl Kernel {
         writeln!(self.input, "{s}").map_err(|e| e.to_string())?;
         self.read_prompt()
     }
+    pub fn variables(&mut self) -> Result<(bool, String), String> {
+        self.line(":vars")
+    }
     pub fn eval(&mut self, source: &str) -> Result<(bool, String), String> {
         match single_line(source) {
             Ok(s) if s.trim().is_empty() => Ok((true, String::new())),

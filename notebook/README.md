@@ -124,3 +124,7 @@ Para o backend portátil WGPU, consulte os adaptadores disponíveis no host. O t
     target/debug/kalmar-wgpu list
     export KALMAR_WGPU="$PWD/target/debug/kalmar-wgpu"
     cargo test --locked -p kalmar-tensor --test waves -- --ignored portable
+
+### Variáveis da sessão
+
+Abra **Variáveis do Rust** na barra lateral para ver os nomes e tipos definidos no kernel. A lista acompanha as execuções enquanto o painel estiver aberto. Ela não exibe os valores nem integra o documento exportado. Reiniciar limpa a lista. Restaurar uma versão do documento não recria as variáveis, então execute novamente as células necessárias.

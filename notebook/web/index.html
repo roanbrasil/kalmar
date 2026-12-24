@@ -65,6 +65,23 @@
       letter-spacing: -1px;
       margin: 0 10px 40px;
     }
+    #inspector {
+      margin: 16px 10px;
+    }
+    #inspector summary {
+      cursor: pointer;
+      color: #74e1ca;
+      font-weight: 600;
+    }
+    #variables {
+      margin: 10px 0;
+      max-height: 32vh;
+      overflow: auto;
+      color: #dae7ee;
+      background: transparent;
+      padding: 0;
+      font-size: 12px;
+    }
     aside small {
       display: block;
       font-weight: bold;
@@ -350,7 +367,12 @@
       >kalmar</b
     ><button class="active" id="tutorial" onclick="tutorial()">
       Transformer · encoder e decoder</button
-    ><small>SUMÁRIO</small>
+    >
+    <details id="inspector" ontoggle="refreshVariables()">
+      <summary>Variáveis do Rust</summary>
+      <pre id="variables" aria-live="polite"></pre>
+    </details>
+    <small>SUMÁRIO</small>
     <div id="outline"></div>
     <small>LABORATÓRIOS</small>
     <div id="labs"></div>
@@ -1098,6 +1120,22 @@
         p.textContent += line + "\n";
       }
     }
+    let inspection = Promise.resolve();
+    function refreshVariables() {
+      if (!$("inspector").open) return;
+      const generation = epoch;
+      const panel = $("variables");
+      panel.textContent = "Consultando…";
+      inspection = api("vars")
+        .then(({ ok, out }) => {
+          if (generation !== epoch) return;
+          panel.textContent = ok ? out.trim() || "Nenhuma variável." : out;
+        })
+        .catch((error) => {
+          if (generation === epoch) panel.textContent = String(error);
+        });
+      return inspection;
+    }
     async function run(i) {
       if (busy) return false;
       let c = doc.cells[i],
@@ -1125,8 +1163,13 @@
           a.querySelector("span").textContent = "Interrompida";
           return false;
         }
+        await inspection;
+        if (generation !== epoch) return false;
         let source = c.source,
           r = await api("run", source);
+        if (generation !== epoch) return false;
+        await refreshVariables();
+        if (generation !== epoch) return false;
         if (source !== c.source)
           throw Error("Célula alterada durante execução");
         Object.assign(c, r, {
@@ -1153,6 +1196,7 @@
     }
     async function stopKernel() {
       epoch++;
+      $("variables").textContent = "Nenhuma variável.";
       await api("stop");
       preparation = null;
       serial = 0;
