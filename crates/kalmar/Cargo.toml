@@ -7,15 +7,44 @@ repository.workspace = true
 description = "Swiss Army knife for AI and ML in Rust"
 
 [features]
-default = ["metrics", "stats", "pipeline", "viz"]
+default = [
+    "metrics",
+    "stats",
+    "pipeline",
+    "viz",
+    "ml",
+    "tensor",
+    "opt",
+    "xai",
+    "track",
+    "io",
+    "text",
+    "ts",
+]
 metrics = ["dep:kalmar-metrics"]
 stats = ["dep:kalmar-stats"]
 pipeline = ["dep:kalmar-pipeline"]
 viz = ["dep:kalmar-viz"]
+ml = ["dep:kalmar-ml"]
+tensor = ["dep:kalmar-tensor"]
+opt = ["dep:kalmar-opt"]
+xai = ["dep:kalmar-xai"]
+track = ["dep:kalmar-track"]
+io = ["dep:kalmar-io"]
+text = ["dep:kalmar-text"]
+ts = ["dep:kalmar-ts"]
 
 [dependencies]
-kalmar-core = { version = "0.1.0", path = "../kalmar-core" }
-kalmar-metrics = { version = "0.1.0", path = "../kalmar-metrics", optional = true }
-kalmar-stats = { version = "0.1.0", path = "../kalmar-stats", optional = true }
-kalmar-pipeline = { version = "0.1.0", path = "../kalmar-pipeline", optional = true }
-kalmar-viz = { version = "0.1.0", path = "../kalmar-viz", optional = true }
+kalmar-core = { version = "0.2.0", path = "../kalmar-core" }
+kalmar-metrics = { version = "0.2.0", path = "../kalmar-metrics", optional = true }
+kalmar-stats = { version = "0.2.0", path = "../kalmar-stats", optional = true }
+kalmar-pipeline = { version = "0.2.0", path = "../kalmar-pipeline", optional = true }
+kalmar-viz = { version = "0.2.0", path = "../kalmar-viz", optional = true }
+kalmar-ml = { version = "0.2.0", path = "../kalmar-ml", optional = true }
+kalmar-tensor = { version = "0.2.0", path = "../kalmar-tensor", optional = true }
+kalmar-opt = { version = "0.2.0", path = "../kalmar-opt", optional = true }
+kalmar-xai = { version = "0.2.0", path = "../kalmar-xai", optional = true }
+kalmar-track = { version = "0.2.0", path = "../kalmar-track", optional = true }
+kalmar-io = { version = "0.2.0", path = "../kalmar-io", optional = true }
+kalmar-text = { version = "0.2.0", path = "../kalmar-text", optional = true }
+kalmar-ts = { version = "0.2.0", path = "../kalmar-ts", optional = true }

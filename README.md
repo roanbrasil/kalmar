@@ -20,13 +20,17 @@ cargo add kalmar
 ```
 
 ```rust
-use kalmar_core::{Estimator, Matrix, Predictor};
-use kalmar_ml::LinearRegression;
+use kalmar::core::{Estimator, Matrix, Predictor, Result};
+use kalmar::ml::LinearRegression;
 
-let x = Matrix::new(4, 1, vec![1.0, 2.0, 3.0, 4.0])?;
-let y = vec![3.0, 5.0, 7.0, 9.0];
-let model = LinearRegression.fit(&x, &y)?;
-let preds = model.predict(&Matrix::new(1, 1, vec![5.0])?)?;
+fn main() -> Result<()> {
+    let x = Matrix::new(4, 1, vec![1.0, 2.0, 3.0, 4.0])?;
+    let y = vec![3.0, 5.0, 7.0, 9.0];
+    let model = LinearRegression.fit(&x, &y)?;
+    let predicted = model.predict(&Matrix::new(1, 1, vec![5.0])?)?;
+    assert!((predicted[0] - 11.0).abs() < 1e-9);
+    Ok(())
+}
 ```
 
 ## Crates
