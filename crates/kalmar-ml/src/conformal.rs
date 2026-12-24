@@ -6,6 +6,17 @@
 
 use kalmar_core::{KalmarError, Result};
 
+/// Finite-sample conformal quantile of ascending `scores`: the `ceil((n + 1)(1 - alpha))`-th
+/// smallest score, or infinity when that rank exceeds `n`. With too few calibration samples no
+/// finite threshold can guarantee coverage `1 - alpha`.
+pub(crate) fn conformal_quantile(scores: &[f64], alpha: f64) -> f64 {
+    let rank = ((scores.len() + 1) as f64 * (1.0 - alpha) - 1e-9).ceil() as usize;
+    scores
+        .get(rank.max(1) - 1)
+        .copied()
+        .unwrap_or(f64::INFINITY)
+}
+
 /// Calibrated split conformal regressor.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ConformalRegressor {
@@ -38,13 +49,9 @@ impl ConformalRegressor {
             .collect();
         scores.sort_by(|a, b| a.total_cmp(b));
 
-        let n = scores.len();
-        let idx = (((n + 1) as f64 * (1.0 - alpha)).ceil() as usize)
-            .saturating_sub(1)
-            .min(n - 1);
         Ok(Self {
             alpha,
-            quantile: scores[idx],
+            quantile: conformal_quantile(&scores, alpha),
         })
     }
 
@@ -88,5 +95,18 @@ mod tests {
         let intervals = cp.predict_intervals(&[5.0]);
         assert!(intervals[0].0 < 5.0 && intervals[0].1 > 5.0);
         assert!(cp.coverage(&y_cal, &p_cal).unwrap() >= 0.8);
+    }
+
+    #[test]
+    fn small_calibration_sets_give_unbounded_intervals() {
+        // Rank ceil(5 * 0.9) = 5 exceeds n = 4, so no finite interval has 90% coverage.
+        let y = [1.0, 2.0, 3.0, 4.0];
+        let small = ConformalRegressor::calibrate(&y, &[0.0; 4], 0.1).unwrap();
+        assert_eq!(small.quantile, f64::INFINITY);
+
+        // Rank ceil(10 * 0.9) = 9 is exactly the largest of nine scores.
+        let y: Vec<f64> = (1..=9).map(f64::from).collect();
+        let exact = ConformalRegressor::calibrate(&y, &[0.0; 9], 0.1).unwrap();
+        assert_eq!(exact.quantile, 9.0);
     }
 }

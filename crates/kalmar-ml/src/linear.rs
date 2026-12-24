@@ -56,6 +56,8 @@ pub struct FittedLinear {
     pub bias: f64,
 }
 
+/// Minimizes `||y - Xw - b||^2 / (2n) + l1 * ||w||_1 + l2 / 2 * ||w||^2`, the objective
+/// scikit-learn uses, so `alpha` has the same meaning.
 fn fit_elastic(
     x: &Matrix,
     y: &[f64],
@@ -94,10 +96,10 @@ fn fit_elastic(
             db += err;
         }
         for c in 0..x.cols {
-            let grad = (2.0 / n) * dw[c] + 2.0 * l2 * weights[c];
+            let grad = dw[c] / n + l2 * weights[c];
             weights[c] = soft_threshold(weights[c] - lr * grad, lr * l1);
         }
-        bias -= lr * (2.0 / n) * db;
+        bias -= lr * db / n;
     }
     Ok(FittedLinear { weights, bias })
 }
@@ -182,7 +184,8 @@ impl Estimator<Matrix, Vec<bool>> for LinearSVM {
         }
         let mut weights = vec![0.0; x.cols];
         let mut bias = 0.0;
-        let lambda = 1.0 / self.c.max(1e-12);
+        // `||w||^2 / 2 + C * sum(hinge)`, divided by `C * n` for per-sample updates.
+        let lambda = 1.0 / (self.c.max(1e-12) * x.rows as f64);
         for _ in 0..self.epochs {
             for r in 0..x.rows {
                 let row = x.row(r);
@@ -276,5 +279,42 @@ mod tests {
         let y = vec![false, false, true, true];
         let svm = LinearSVM::default().fit(&x, &y).unwrap();
         assert_eq!(svm.predict(&x).unwrap(), y);
+    }
+
+    #[test]
+    fn penalties_match_the_scikit_learn_objective() {
+        // One centered feature with mean(x^2) = 1 and y = 2x, so the solutions are closed-form.
+        let x = Matrix::new(2, 1, vec![-1.0, 1.0]).unwrap();
+        let y = vec![-2.0, 2.0];
+        let lasso = Lasso {
+            alpha: 0.5,
+            lr: 0.1,
+            epochs: 2000,
+        }
+        .fit(&x, &y)
+        .unwrap();
+        assert!((lasso.weights[0] - 1.5).abs() < 1e-6);
+        let en = ElasticNet {
+            alpha: 1.0,
+            l1_ratio: 0.5,
+            lr: 0.1,
+            epochs: 2000,
+        }
+        .fit(&x, &y)
+        .unwrap();
+        assert!((en.weights[0] - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn svm_regularization_does_not_grow_with_the_sample_count() {
+        // Hard-margin solution for x = +-1 is w = 1; duplicating rows must not shrink it.
+        let n = 200;
+        let data: Vec<f64> = (0..n)
+            .map(|i| if i % 2 == 0 { 1.0 } else { -1.0 })
+            .collect();
+        let y: Vec<bool> = data.iter().map(|&v| v > 0.0).collect();
+        let x = Matrix::new(n, 1, data).unwrap();
+        let svm = LinearSVM::default().fit(&x, &y).unwrap();
+        assert!((svm.weights[0] - 1.0).abs() < 0.05, "{:?}", svm.weights);
     }
 }
