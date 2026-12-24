@@ -41,9 +41,28 @@ let preds = model.predict(&Matrix::new(1, 1, vec![5.0])?)?;
 | [`kalmar-viz`](crates/kalmar-viz) | Declarative Vega-Lite v5 JSON chart specs for HTML & AIDE Studio | ✅ `v0.1.0` |
 | [`kalmar-xai`](crates/kalmar-xai) | Permutation importance & partial dependence | ✅ `v0.1.0` |
 | [`kalmar-ml`](crates/kalmar-ml) | 23 algorithms: linear, logistic, trees, ensembles, clustering, PCA, semi-supervised, online, bandits, causal & conformal | ⏳ queued |
-| [`kalmar-tensor`](crates/kalmar-tensor) | Dense `Tensor`, `matmul`, `autograd::Tape`, `nn::{softmax, cross_entropy, Linear, Adam, Optimizer}` | ⏳ queued |
+| [`kalmar-tensor`](crates/kalmar-tensor) | Dense `Tensor` with broadcasting, tensor autograd (`autograd::Tape`), and `nn::{Linear, Mlp, Params, Adam, Optimizer}` to train networks | ⏳ queued |
 | [`kalmar-opt`](crates/kalmar-opt) | `GridSearch` & `RandomSearch` HPO | ⏳ queued |
 | [`kalmar-track`](crates/kalmar-track) | Local-first experiment tracking & model registry | ⏳ queued |
+
+## Benchmarks
+
+`python benchmarks/compare.py` runs Kalmar, scikit-learn and PyTorch on the same data, checks that the results agree, and compares the time to fit. Both sides use one thread and 64-bit floats.
+
+| Model | Kalmar | Reference | Speed | Largest difference | Same result |
+| :--- | ---: | ---: | ---: | ---: | :---: |
+| LinearRegression | 3.32 ms | 2.42 ms | 0.7x | 9e-16 | yes |
+| Ridge | 3.68 ms | 1.32 ms | 0.4x | 6e-15 | yes |
+| LogisticRegression | 769.12 ms | 44.81 ms | 0.1x | 1e-10 | yes |
+| GaussianNB | 1.16 ms | 3.32 ms | 2.9x | 4e-16 | yes |
+| KNeighborsClassifier | 317.78 ms | 104.47 ms | 0.3x | 0e+00 | yes |
+| DecisionTreeClassifier | 29.37 ms | 163.34 ms | 5.6x | 0e+00 | yes |
+| DecisionTreeRegressor | 17.72 ms | 201.60 ms | 11.4x | 2e-16 | yes |
+| GradientBoostingRegressor | 95.31 ms | 1259.73 ms | 13.2x | 1e-16 | yes |
+| RandomForestClassifier | 435.10 ms | 1450.76 ms | 3.3x | 5e-03 | yes |
+| MLP training (PyTorch) | 16.93 ms | 66.87 ms | 3.9x | 2e-15 | yes |
+
+Measured on an Intel i9-11900K with other programs running, so read the speed as approximate. The random generators of the forests differ, so that row compares accuracy.
 
 ## Verify locally
 

@@ -14,7 +14,7 @@ cargo add kalmar
 | :--- | :--- |
 | `kalmar-core` | `Estimator`, `Transformer`, `Predictor`, `Matrix`, `KalmarError` |
 | `kalmar-ml` | Supervised, unsupervised, trees, ensembles, semi-supervised, online, bandits, causal, conformal |
-| `kalmar-tensor` | Dense `Tensor`, `matmul`, `transpose`, `autograd::Tape`, `nn::{softmax, cross_entropy, Linear, Adam, Optimizer}` |
+| `kalmar-tensor` | Dense `Tensor` with broadcasting, tensor autograd (`autograd::Tape`), `nn::{Linear, Mlp, Params, Adam, Optimizer}` |
 | `kalmar-stats` | Descriptive stats, correlations, drift (`psi`, `js_divergence`), `math` (`cosine_similarity`, `quantile`, `iqr`, `welch_t_stat`) |
 | `kalmar-metrics` | Classification, regression, probabilistic (`roc_auc`, `log_loss`, `brier_score`), ranking/RAG (`mrr`, `ndcg_at_k`) |
 | `kalmar-pipeline` | `StandardScaler`, `MinMaxScaler`, `KFold`, `SimpleImputer`, `OneHotEncoder`, `StratifiedKFold` |

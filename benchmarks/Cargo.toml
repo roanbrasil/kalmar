@@ -1,0 +1,13 @@
+[package]
+name = "kalmar-benchmarks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Compares Kalmar with scikit-learn and PyTorch"
+publish = false
+
+[dependencies]
+kalmar-core = { path = "../crates/kalmar-core" }
+kalmar-ml = { path = "../crates/kalmar-ml" }
+kalmar-tensor = { path = "../crates/kalmar-tensor" }
