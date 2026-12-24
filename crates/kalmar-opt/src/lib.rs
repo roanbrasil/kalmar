@@ -153,6 +153,63 @@ where
     StudyResult { best, trials }
 }
 
+/// Guided search (Optuna-style warm-up + local refinement around best trial).
+pub fn guided_search<F>(
+    spaces: &[ParamSpace],
+    warmup_trials: usize,
+    refine_trials: usize,
+    seed: u64,
+    objective: F,
+) -> StudyResult
+where
+    F: Fn(&[f64]) -> f64,
+{
+    let mut study = random_search(spaces, warmup_trials, seed, &objective);
+    let Some(best_so_far) = study.best.clone() else {
+        return study;
+    };
+    let mut rng = Rng::new(seed ^ 0xA5A5_5A5A);
+    let mut best = Some(best_so_far);
+
+    for _ in 0..refine_trials {
+        let anchor = best.as_ref().expect("best exists").params.clone();
+        let mut params = Vec::with_capacity(spaces.len());
+        for (i, space) in spaces.iter().enumerate() {
+            let val = match space {
+                ParamSpace::Discrete(vals) => {
+                    if rng.next_f64() < 0.7 {
+                        anchor[i]
+                    } else {
+                        vals[(rng.next_u64() as usize) % vals.len()]
+                    }
+                }
+                ParamSpace::Uniform { low, high } => {
+                    let radius = 0.15 * (high - low);
+                    let delta = (2.0 * rng.next_f64() - 1.0) * radius;
+                    (anchor[i] + delta).clamp(*low, *high)
+                }
+                ParamSpace::LogUniform { low, high } => {
+                    let ln_low = low.ln();
+                    let ln_high = high.ln();
+                    let radius = 0.15 * (ln_high - ln_low);
+                    let delta = (2.0 * rng.next_f64() - 1.0) * radius;
+                    (anchor[i].ln() + delta).clamp(ln_low, ln_high).exp()
+                }
+            };
+            params.push(val);
+        }
+        let score = objective(&params);
+        let trial = TrialResult { params, score };
+        if improves(&best, trial.score) {
+            best = Some(trial.clone());
+        }
+        study.trials.push(trial);
+    }
+
+    study.best = best;
+    study
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

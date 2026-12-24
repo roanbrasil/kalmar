@@ -152,6 +152,25 @@ where
     }
 }
 
+/// Computes single-feature marginal attributions (KernelSHAP-style baseline ablation)
+/// for `instance` relative to `baseline`: `phi[i] = f(baseline with x_i) - f(baseline)`.
+pub fn baseline_attributions<P>(baseline: &[f64], instance: &[f64], predict_fn: P) -> Vec<f64>
+where
+    P: Fn(&[Vec<f64>]) -> Vec<f64>,
+{
+    if baseline.is_empty() || baseline.len() != instance.len() {
+        return Vec::new();
+    }
+    let base_pred = predict_fn(&[baseline.to_vec()])[0];
+    (0..baseline.len())
+        .map(|i| {
+            let mut row = baseline.to_vec();
+            row[i] = instance[i];
+            predict_fn(&[row])[0] - base_pred
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
