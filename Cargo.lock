@@ -47,6 +47,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kalmar-io"
+version = "0.1.0"
+dependencies = [
+ "kalmar-core",
+]
+
+[[package]]
 name = "kalmar-metrics"
 version = "0.1.0"
 dependencies = [
@@ -80,6 +87,14 @@ dependencies = [
 
 [[package]]
 name = "kalmar-tensor"
+version = "0.1.0"
+dependencies = [
+ "kalmar-core",
+ "matrixmultiply",
+]
+
+[[package]]
+name = "kalmar-text"
 version = "0.1.0"
 dependencies = [
  "kalmar-core",
