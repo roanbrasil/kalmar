@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="assets/kalmar-logo.png" width="128" alt="Kalmar logo"/>
+  <img src="assets/kalmar-logo.png" width="420" alt="Kalmar logo"/>
 </p>
-
-<h1 align="center">Kalmar</h1>
 
 <p align="center">
   <strong>Swiss Army knife for AI and ML in Rust</strong> — filling the medium, low, and missing layers of the Python ML stack.
