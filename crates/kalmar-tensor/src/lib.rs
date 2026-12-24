@@ -1,5 +1,7 @@
 //! Lightweight N-dimensional tensor primitives (NumPy / PyTorch-style foundation).
 
+pub mod nn;
+
 use kalmar_core::{KalmarError, Result};
 
 /// Row-major dense `f64` tensor.

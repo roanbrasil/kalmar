@@ -1,0 +1,118 @@
+//! Lightweight neural network primitives: softmax, cross-entropy, `Linear`, and `SGD`.
+
+use kalmar_core::{KalmarError, Result};
+
+use crate::Tensor;
+
+/// Numerically stable softmax over a slice of logits.
+pub fn softmax(logits: &[f64]) -> Result<Vec<f64>> {
+    if logits.is_empty() {
+        return Err(KalmarError::EmptyInput("logits"));
+    }
+    let max = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let exps: Vec<f64> = logits.iter().map(|&x| (x - max).exp()).collect();
+    let sum: f64 = exps.iter().sum();
+    Ok(exps.into_iter().map(|e| e / sum).collect())
+}
+
+/// Cross-entropy loss for raw logits and a single target class index.
+pub fn cross_entropy(logits: &[f64], target_idx: usize) -> Result<f64> {
+    if target_idx >= logits.len() {
+        return Err(KalmarError::InvalidParameter {
+            name: "target_idx",
+            reason: format!("out of bounds for {} classes", logits.len()),
+        });
+    }
+    let probs = softmax(logits)?;
+    Ok(-probs[target_idx].max(1e-15).ln())
+}
+
+/// Dense affine layer: `y = x @ W^T + b` where `W` has shape `[out_features, in_features]`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Linear {
+    pub weight: Tensor,
+    pub bias: Vec<f64>,
+}
+
+impl Linear {
+    pub fn new(weight: Tensor, bias: Vec<f64>) -> Result<Self> {
+        if weight.shape().len() != 2 {
+            return Err(KalmarError::InvalidParameter {
+                name: "weight",
+                reason: "must be a 2D tensor [out_features, in_features]".into(),
+            });
+        }
+        let out_features = weight.shape()[0];
+        if bias.len() != out_features {
+            return Err(KalmarError::LengthMismatch {
+                expected: out_features,
+                got: bias.len(),
+            });
+        }
+        Ok(Self { weight, bias })
+    }
+
+    /// Forward pass for a batch `x` of shape `[batch, in_features]`.
+    pub fn forward(&self, x: &Tensor) -> Result<Tensor> {
+        let wt = self.weight.transpose()?;
+        let out = x.matmul(&wt)?;
+        let rows = out.shape()[0];
+        let cols = out.shape()[1];
+        let mut data = out.data().to_vec();
+        for r in 0..rows {
+            for c in 0..cols {
+                data[r * cols + c] += self.bias[c];
+            }
+        }
+        Tensor::from_vec(vec![rows, cols], data)
+    }
+}
+
+/// In-place SGD parameter update: `params[i] -= lr * grads[i]`.
+pub fn sgd_step(params: &mut [f64], grads: &[f64], lr: f64) -> Result<()> {
+    if params.len() != grads.len() {
+        return Err(KalmarError::LengthMismatch {
+            expected: params.len(),
+            got: grads.len(),
+        });
+    }
+    for (p, &g) in params.iter_mut().zip(grads.iter()) {
+        *p -= lr * g;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn softmax_sums_to_one() {
+        let p = softmax(&[1.0, 2.0, 3.0]).unwrap();
+        let sum: f64 = p.iter().sum();
+        assert!((sum - 1.0).abs() < 1e-12);
+        assert!(p[2] > p[1] && p[1] > p[0]);
+    }
+
+    #[test]
+    fn cross_entropy_decreases_for_confident_target() {
+        let low = cross_entropy(&[5.0, 0.0, 0.0], 0).unwrap();
+        let high = cross_entropy(&[0.0, 5.0, 0.0], 0).unwrap();
+        assert!(low < high);
+    }
+
+    #[test]
+    fn linear_forward_and_sgd_step() {
+        let w = Tensor::from_vec(vec![2, 2], vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+        let layer = Linear::new(w, vec![0.5, -0.5]).unwrap();
+        let x = Tensor::from_vec(vec![1, 2], vec![1.0, 1.0]).unwrap();
+        let y = layer.forward(&x).unwrap();
+        assert_eq!(y.shape(), &[1, 2]);
+        assert_eq!(y.data(), &[3.5, 6.5]);
+
+        let mut params = vec![1.0, 2.0];
+        sgd_step(&mut params, &[0.5, -1.0], 0.1).unwrap();
+        assert!((params[0] - 0.95).abs() < 1e-12);
+        assert!((params[1] - 2.1).abs() < 1e-12);
+    }
+}
