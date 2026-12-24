@@ -1,7 +1,9 @@
 //! Lightweight N-dimensional tensor primitives (NumPy / PyTorch-style foundation).
 
 pub mod autograd;
+pub mod backend;
 pub mod nn;
+pub mod npy;
 
 use kalmar_core::linalg::{multiply, MatrixView};
 use kalmar_core::{KalmarError, Result};

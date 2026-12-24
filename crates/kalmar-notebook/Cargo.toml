@@ -5,6 +5,3 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Git-friendly Markdown executable notebook parser for Kalmar and AIDE Studio"
-
-[dependencies]
-kalmar-core = { version = "0.1.0", path = "../kalmar-core" }

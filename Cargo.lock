@@ -70,9 +70,6 @@ dependencies = [
 [[package]]
 name = "kalmar-notebook"
 version = "0.1.0"
-dependencies = [
- "kalmar-core",
-]
 
 [[package]]
 name = "kalmar-opt"
