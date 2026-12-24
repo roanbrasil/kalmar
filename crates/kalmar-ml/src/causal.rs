@@ -2,6 +2,7 @@
 
 use kalmar_core::{Estimator, KalmarError, Matrix, Predictor, Result};
 
+use crate::conformal::conformal_quantile;
 use crate::{FittedLinearRegression, LinearRegression};
 
 /// Estimates the Average Treatment Effect (ATE) as `mean(y | treated) - mean(y | control)`.
@@ -104,19 +105,21 @@ impl ConformalClassifier {
                 reason: "must be strictly between 0 and 1".into(),
             });
         }
+        if probs_cal.iter().zip(y_cal).any(|(p, &y)| y >= p.len()) {
+            return Err(KalmarError::InvalidParameter {
+                name: "y_cal",
+                reason: "class index out of range for its probability row".into(),
+            });
+        }
         let mut scores: Vec<f64> = probs_cal
             .iter()
             .zip(y_cal.iter())
             .map(|(p, &y)| 1.0 - p[y])
             .collect();
         scores.sort_by(|a, b| a.total_cmp(b));
-        let n = scores.len();
-        let idx = (((n + 1) as f64 * (1.0 - alpha)).ceil() as usize)
-            .saturating_sub(1)
-            .min(n - 1);
         Ok(Self {
             alpha,
-            quantile: scores[idx],
+            quantile: conformal_quantile(&scores, alpha),
         })
     }
 
@@ -155,5 +158,13 @@ mod tests {
         let y = vec![0, 1, 0];
         let cc = ConformalClassifier::calibrate(&probs, &y, 0.2).unwrap();
         assert!(cc.predict_set(&[0.9, 0.1]).contains(&0));
+    }
+
+    #[test]
+    fn conformal_classifier_handles_small_sets_and_bad_labels() {
+        let probs = vec![vec![0.9, 0.1], vec![0.2, 0.8]];
+        let c = ConformalClassifier::calibrate(&probs, &[0, 1], 0.1).unwrap();
+        assert_eq!(c.predict_set(&[0.99, 0.01]), vec![0, 1]);
+        assert!(ConformalClassifier::calibrate(&probs, &[0, 2], 0.1).is_err());
     }
 }

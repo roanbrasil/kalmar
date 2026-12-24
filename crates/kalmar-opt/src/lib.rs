@@ -75,6 +75,11 @@ fn cartesian(grids: &[Vec<f64>]) -> Vec<Vec<f64>> {
     acc
 }
 
+/// Whether `score` beats the best trial so far. A NaN score never becomes the best trial.
+fn improves(best: &Option<TrialResult>, score: f64) -> bool {
+    !score.is_nan() && best.as_ref().is_none_or(|b| score > b.score)
+}
+
 /// Exhaustive grid search maximizing `objective`.
 pub fn grid_search<F>(grids: &[Vec<f64>], objective: F) -> StudyResult
 where
@@ -87,7 +92,7 @@ where
     for params in combos {
         let score = objective(&params);
         let trial = TrialResult { params, score };
-        if best.as_ref().is_none_or(|b| trial.score > b.score) {
+        if improves(&best, trial.score) {
             best = Some(trial.clone());
         }
         trials.push(trial);
@@ -106,7 +111,10 @@ pub fn random_search<F>(
 where
     F: Fn(&[f64]) -> f64,
 {
-    if spaces.is_empty() || n_trials == 0 {
+    let has_empty_space = spaces
+        .iter()
+        .any(|s| matches!(s, ParamSpace::Discrete(v) if v.is_empty()));
+    if spaces.is_empty() || has_empty_space || n_trials == 0 {
         return StudyResult {
             best: None,
             trials: Vec::new(),
@@ -136,7 +144,7 @@ where
         }
         let score = objective(&params);
         let trial = TrialResult { params, score };
-        if best.as_ref().is_none_or(|b| trial.score > b.score) {
+        if improves(&best, trial.score) {
             best = Some(trial.clone());
         }
         trials.push(trial);
@@ -177,5 +185,16 @@ mod tests {
         assert_eq!(study.trials.len(), 200);
         let best = study.best.unwrap();
         assert!(best.score > -0.5);
+    }
+
+    #[test]
+    fn nan_scores_and_empty_spaces_are_ignored() {
+        let grid = grid_search(
+            &[vec![0.0, 1.0]],
+            |p| if p[0] == 0.0 { f64::NAN } else { 1.0 },
+        );
+        assert_eq!(grid.best.unwrap().score, 1.0);
+        let empty = random_search(&[ParamSpace::Discrete(vec![])], 3, 1, |_| 0.0);
+        assert!(empty.best.is_none() && empty.trials.is_empty());
     }
 }
