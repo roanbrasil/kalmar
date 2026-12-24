@@ -100,6 +100,17 @@ pub fn z_scores(xs: &[f64]) -> Result<Vec<f64>> {
     Ok(xs.iter().map(|&x| (x - m) / s).collect())
 }
 
+/// 1D Wasserstein distance (Earth Mover's Distance) between equal-length sample vectors.
+pub fn wasserstein_1d(a: &[f64], b: &[f64]) -> Result<f64> {
+    check_same_non_empty(a, b)?;
+    let mut sa = a.to_vec();
+    let mut sb = b.to_vec();
+    sa.sort_by(|x, y| x.total_cmp(y));
+    sb.sort_by(|x, y| x.total_cmp(y));
+    let sum: f64 = sa.iter().zip(sb.iter()).map(|(x, y)| (x - y).abs()).sum();
+    Ok(sum / sa.len() as f64)
+}
+
 /// Welch's two-sample t-test statistic `(mean(a) - mean(b)) / sqrt(var(a)/n_a + var(b)/n_b)`.
 pub fn welch_t_stat(a: &[f64], b: &[f64]) -> Result<f64> {
     let ma = mean(a)?;

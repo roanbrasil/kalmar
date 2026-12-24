@@ -343,6 +343,15 @@ impl Mlp {
     }
 }
 
+/// Cosine annealing learning rate schedule (`torch.optim.lr_scheduler.CosineAnnealingLR`).
+pub fn cosine_lr_schedule(base_lr: f64, min_lr: f64, step: usize, total_steps: usize) -> f64 {
+    if total_steps == 0 || step >= total_steps {
+        return min_lr;
+    }
+    let progress = step as f64 / total_steps as f64;
+    min_lr + 0.5 * (base_lr - min_lr) * (1.0 + (std::f64::consts::PI * progress).cos())
+}
+
 /// In-place SGD parameter update: `params[i] -= lr * grads[i]`.
 pub fn sgd_step(params: &mut [f64], grads: &[f64], lr: f64) -> Result<()> {
     if params.len() != grads.len() {
