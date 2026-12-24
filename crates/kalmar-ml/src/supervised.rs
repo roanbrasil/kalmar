@@ -4,6 +4,8 @@ use std::collections::HashMap;
 
 use kalmar_core::{Estimator, KalmarError, Matrix, Predictor, Result};
 
+use crate::least_squares;
+
 fn sq_dist(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b.iter()).map(|(x, y)| (x - y).powi(2)).sum()
 }
@@ -200,21 +202,17 @@ impl Predictor<Matrix> for FittedGaussianNB {
     }
 }
 
-/// Ridge regression (`sklearn.linear_model.Ridge`) trained with L2-regularized gradient descent.
+/// Ridge regression, solved directly (`sklearn.linear_model.Ridge`).
+///
+/// Minimizes `||y - Xw - b||^2 + alpha * ||w||^2`. The bias is not penalized.
 #[derive(Debug, Clone, Copy)]
 pub struct Ridge {
     pub alpha: f64,
-    pub lr: f64,
-    pub epochs: usize,
 }
 
 impl Default for Ridge {
     fn default() -> Self {
-        Self {
-            alpha: 1.0,
-            lr: 0.01,
-            epochs: 1000,
-        }
+        Self { alpha: 1.0 }
     }
 }
 
@@ -228,40 +226,13 @@ impl Estimator<Matrix, Vec<f64>> for Ridge {
     type Fitted = FittedRidge;
 
     fn fit(self, x: &Matrix, y: &Vec<f64>) -> Result<Self::Fitted> {
-        if x.rows == 0 || x.cols == 0 {
-            return Err(KalmarError::EmptyInput("x"));
-        }
-        if x.rows != y.len() {
-            return Err(KalmarError::LengthMismatch {
-                expected: x.rows,
-                got: y.len(),
+        if !(self.alpha >= 0.0 && self.alpha.is_finite()) {
+            return Err(KalmarError::InvalidParameter {
+                name: "alpha",
+                reason: "must be finite and >= 0".into(),
             });
         }
-        let mut weights = vec![0.0; x.cols];
-        let mut bias = 0.0;
-        let n = x.rows as f64;
-        for _ in 0..self.epochs {
-            let mut dw = vec![0.0; x.cols];
-            let mut db = 0.0;
-            for (r, &yr) in y.iter().enumerate().take(x.rows) {
-                let row = x.row(r);
-                let pred: f64 = row
-                    .iter()
-                    .zip(weights.iter())
-                    .map(|(a, b)| a * b)
-                    .sum::<f64>()
-                    + bias;
-                let err = pred - yr;
-                for c in 0..x.cols {
-                    dw[c] += err * row[c];
-                }
-                db += err;
-            }
-            for c in 0..x.cols {
-                weights[c] -= self.lr * ((2.0 / n) * dw[c] + 2.0 * self.alpha * weights[c]);
-            }
-            bias -= self.lr * (2.0 / n) * db;
-        }
+        let (weights, bias) = least_squares::fit(x, y, self.alpha)?;
         Ok(FittedRidge { weights, bias })
     }
 }
@@ -292,22 +263,18 @@ impl Predictor<Matrix> for FittedRidge {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixtures::{assert_close, samples};
 
     #[test]
-    fn ridge_fits_linear_trend() {
-        let x = Matrix::new(4, 1, vec![1.0, 2.0, 3.0, 4.0]).unwrap();
-        let y = vec![2.0, 4.0, 6.0, 8.0];
-        let model = Ridge {
-            alpha: 0.01,
-            lr: 0.05,
-            epochs: 2000,
-        }
-        .fit(&x, &y)
-        .unwrap();
-        let preds = model
-            .predict(&Matrix::new(1, 1, vec![5.0]).unwrap())
-            .unwrap();
-        assert!((preds[0] - 10.0).abs() < 0.2);
+    fn ridge_matches_scikit_learn() {
+        let (x, y) = samples();
+        let model = Ridge { alpha: 2.0 }.fit(&x, &y).unwrap();
+        assert_close(
+            &model.weights,
+            &[2.286555853936022, 1.338149437823558, -1.8930917403716996],
+        );
+        assert_close(&[model.bias], &[-0.6107339621909735]);
+        assert!(Ridge { alpha: -1.0 }.fit(&x, &y).is_err());
     }
 
     #[test]

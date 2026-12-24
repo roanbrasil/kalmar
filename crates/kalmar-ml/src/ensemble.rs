@@ -2,89 +2,24 @@
 
 use kalmar_core::{Estimator, KalmarError, Matrix, Predictor, Result};
 
-/// Depth-1 regression stump used as a weak learner for [`GradientBoostingRegressor`].
-#[derive(Debug, Clone, Copy)]
-struct RegressionStump {
-    feature: usize,
-    threshold: f64,
-    left_value: f64,
-    right_value: f64,
-}
+use crate::check;
+use crate::rng::Lcg;
+use crate::trees::{grow_regression, Growth, SortedColumns, Tree};
 
-impl RegressionStump {
-    fn fit(x: &Matrix, residuals: &[f64]) -> Self {
-        let mut best_sse = f64::INFINITY;
-        let mut best = Self {
-            feature: 0,
-            threshold: 0.0,
-            left_value: 0.0,
-            right_value: 0.0,
-        };
-        for f in 0..x.cols {
-            let mut vals: Vec<f64> = (0..x.rows).map(|r| x.row(r)[f]).collect();
-            vals.sort_by(|a, b| a.total_cmp(b));
-            vals.dedup();
-            if vals.len() < 2 {
-                continue;
-            }
-            for w in vals.windows(2) {
-                let thr = 0.5 * (w[0] + w[1]);
-                let (mut ls, mut lc, mut rs, mut rc) = (0.0, 0usize, 0.0, 0usize);
-                for r in 0..x.rows {
-                    if x.row(r)[f] <= thr {
-                        ls += residuals[r];
-                        lc += 1;
-                    } else {
-                        rs += residuals[r];
-                        rc += 1;
-                    }
-                }
-                if lc == 0 || rc == 0 {
-                    continue;
-                }
-                let lv = ls / lc as f64;
-                let rv = rs / rc as f64;
-                let sse: f64 = (0..x.rows)
-                    .map(|r| {
-                        let pred = if x.row(r)[f] <= thr { lv } else { rv };
-                        (residuals[r] - pred).powi(2)
-                    })
-                    .sum();
-                if sse < best_sse {
-                    best_sse = sse;
-                    best = Self {
-                        feature: f,
-                        threshold: thr,
-                        left_value: lv,
-                        right_value: rv,
-                    };
-                }
-            }
-        }
-        best
-    }
-
-    fn predict_row(&self, row: &[f64]) -> f64 {
-        if row[self.feature] <= self.threshold {
-            self.left_value
-        } else {
-            self.right_value
-        }
-    }
-}
-
-/// Gradient Boosting Regressor (`sklearn.ensemble.GradientBoostingRegressor`) with stump learners.
+/// Gradient boosting with squared error (`sklearn.ensemble.GradientBoostingRegressor`).
 #[derive(Debug, Clone, Copy)]
 pub struct GradientBoostingRegressor {
     pub n_estimators: usize,
     pub learning_rate: f64,
+    pub max_depth: usize,
 }
 
 impl Default for GradientBoostingRegressor {
     fn default() -> Self {
         Self {
-            n_estimators: 50,
+            n_estimators: 100,
             learning_rate: 0.1,
+            max_depth: 3,
         }
     }
 }
@@ -93,7 +28,7 @@ impl Default for GradientBoostingRegressor {
 pub struct FittedGradientBoostingRegressor {
     init_value: f64,
     learning_rate: f64,
-    stumps: Vec<RegressionStump>,
+    trees: Vec<Tree<f64>>,
     n_features: usize,
 }
 
@@ -101,32 +36,36 @@ impl Estimator<Matrix, Vec<f64>> for GradientBoostingRegressor {
     type Fitted = FittedGradientBoostingRegressor;
 
     fn fit(self, x: &Matrix, y: &Vec<f64>) -> Result<Self::Fitted> {
-        if x.rows == 0 || x.cols == 0 {
-            return Err(KalmarError::EmptyInput("x"));
-        }
-        if x.rows != y.len() {
-            return Err(KalmarError::LengthMismatch {
-                expected: x.rows,
-                got: y.len(),
+        check::training_input(x, y.len())?;
+        check::finite("y", y)?;
+        if !(self.learning_rate > 0.0 && self.learning_rate.is_finite()) {
+            return Err(KalmarError::InvalidParameter {
+                name: "learning_rate",
+                reason: "must be finite and > 0".into(),
             });
         }
+        let growth = Growth {
+            max_depth: self.max_depth,
+            min_samples_split: 2,
+            min_samples_leaf: 1,
+        };
+        let rows: Vec<usize> = (0..x.rows).collect();
+        // The features never change, so all trees share one sort.
+        let data = SortedColumns::new(x, &rows);
         let init_value = y.iter().sum::<f64>() / y.len() as f64;
-        let mut preds = vec![init_value; x.rows];
-        let mut stumps = Vec::with_capacity(self.n_estimators);
-
+        let mut residuals: Vec<f64> = y.iter().map(|t| t - init_value).collect();
+        let mut trees = Vec::with_capacity(self.n_estimators);
         for _ in 0..self.n_estimators {
-            let residuals: Vec<f64> = y.iter().zip(preds.iter()).map(|(t, p)| t - p).collect();
-            let stump = RegressionStump::fit(x, &residuals);
-            for r in 0..x.rows {
-                preds[r] += self.learning_rate * stump.predict_row(x.row(r));
+            let tree = grow_regression(&data, &residuals, growth);
+            for (r, residual) in residuals.iter_mut().enumerate() {
+                *residual -= self.learning_rate * tree.leaf(x.row(r));
             }
-            stumps.push(stump);
+            trees.push(tree);
         }
-
         Ok(FittedGradientBoostingRegressor {
             init_value,
             learning_rate: self.learning_rate,
-            stumps,
+            trees,
             n_features: x.cols,
         })
     }
@@ -136,41 +75,13 @@ impl Predictor<Matrix> for FittedGradientBoostingRegressor {
     type Output = Vec<f64>;
 
     fn predict(&self, x: &Matrix) -> Result<Self::Output> {
-        if x.cols != self.n_features {
-            return Err(KalmarError::LengthMismatch {
-                expected: self.n_features,
-                got: x.cols,
-            });
-        }
+        check::n_features(x, self.n_features)?;
         Ok((0..x.rows)
             .map(|r| {
-                let row = x.row(r);
-                self.init_value
-                    + self.learning_rate
-                        * self.stumps.iter().map(|s| s.predict_row(row)).sum::<f64>()
+                let sum: f64 = self.trees.iter().map(|t| t.leaf(x.row(r))).sum();
+                self.init_value + self.learning_rate * sum
             })
             .collect())
-    }
-}
-
-/// Deterministic LCG for zero-dependency Isolation Forest splits.
-struct Lcg(u64);
-
-impl Lcg {
-    fn next_u64(&mut self) -> u64 {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        self.0
-    }
-
-    fn next_usize(&mut self, upper: usize) -> usize {
-        ((self.next_u64() >> 32) as usize) % upper
-    }
-
-    fn next_f64(&mut self) -> f64 {
-        ((self.next_u64() >> 11) as f64) / ((1u64 << 53) as f64)
     }
 }
 
@@ -327,20 +238,19 @@ impl Estimator<Matrix, ()> for IsolationForest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixtures::{assert_close, queries, samples};
 
     #[test]
-    fn gradient_boosting_reduces_error() {
-        let x = Matrix::new(4, 1, vec![1.0, 2.0, 3.0, 4.0]).unwrap();
-        let y = vec![1.0, 2.0, 10.0, 11.0];
-        let model = GradientBoostingRegressor {
-            n_estimators: 40,
-            learning_rate: 0.2,
-        }
-        .fit(&x, &y)
-        .unwrap();
-        let preds = model.predict(&x).unwrap();
-        assert!((preds[0] - 1.0).abs() < 1.0);
-        assert!((preds[3] - 11.0).abs() < 1.0);
+    fn gradient_boosting_matches_scikit_learn() {
+        let (x, y) = samples();
+        let model = GradientBoostingRegressor::default().fit(&x, &y).unwrap();
+        assert_close(
+            &model.predict(&queries()).unwrap(),
+            &[-0.09326612154741139, 2.0985070145891718, -0.734293786238341],
+        );
+        let predicted = model.predict(&x).unwrap();
+        let squared: f64 = predicted.iter().zip(&y).map(|(p, t)| (p - t).powi(2)).sum();
+        assert_close(&[squared / 200.0], &[0.0015803529403366394]);
     }
 
     #[test]

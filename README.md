@@ -25,7 +25,7 @@ use kalmar_ml::LinearRegression;
 
 let x = Matrix::new(4, 1, vec![1.0, 2.0, 3.0, 4.0])?;
 let y = vec![3.0, 5.0, 7.0, 9.0];
-let model = LinearRegression { lr: 0.05, epochs: 2000 }.fit(&x, &y)?;
+let model = LinearRegression.fit(&x, &y)?;
 let preds = model.predict(&Matrix::new(1, 1, vec![5.0])?)?;
 ```
 
@@ -40,7 +40,7 @@ let preds = model.predict(&Matrix::new(1, 1, vec![5.0])?)?;
 | [`kalmar-pipeline`](crates/kalmar-pipeline) | `StandardScaler`, `MinMaxScaler`, `KFold`, `SimpleImputer`, `OneHotEncoder`, `StratifiedKFold` | ✅ `v0.1.0` |
 | [`kalmar-viz`](crates/kalmar-viz) | Declarative Vega-Lite v5 JSON chart specs for HTML & AIDE Studio | ✅ `v0.1.0` |
 | [`kalmar-xai`](crates/kalmar-xai) | Permutation importance & partial dependence | ✅ `v0.1.0` |
-| [`kalmar-ml`](crates/kalmar-ml) | 22 algorithms: linear, trees, ensembles, clustering, PCA, semi-supervised, online, bandits, causal & conformal | ⏳ queued |
+| [`kalmar-ml`](crates/kalmar-ml) | 23 algorithms: linear, trees, ensembles, clustering, PCA, semi-supervised, online, bandits, causal & conformal | ⏳ queued |
 | [`kalmar-tensor`](crates/kalmar-tensor) | Dense `Tensor`, `matmul`, `autograd::Tape`, `nn::{softmax, cross_entropy, Linear, Adam, Optimizer}` | ⏳ queued |
 | [`kalmar-opt`](crates/kalmar-opt) | `GridSearch` & `RandomSearch` HPO | ⏳ queued |
 | [`kalmar-track`](crates/kalmar-track) | Local-first experiment tracking & model registry | ⏳ queued |
