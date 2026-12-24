@@ -14,9 +14,7 @@ pub fn to_npy_bytes(tensor: &Tensor) -> Vec<u8> {
         let parts: Vec<String> = tensor.shape().iter().map(|d| d.to_string()).collect();
         format!("({})", parts.join(", "))
     };
-    let mut header = format!(
-        "{{'descr': '<f8', 'fortran_order': False, 'shape': {shape_str}, }}"
-    );
+    let mut header = format!("{{'descr': '<f8', 'fortran_order': False, 'shape': {shape_str}, }}");
     // Align (6 magic + 2 version + 2 header_len + header.len() + 1 newline) to 64 bytes.
     let prefix = 10 + header.len() + 1;
     let pad = (64 - (prefix % 64)) % 64;
@@ -59,46 +57,48 @@ pub fn from_npy_bytes(bytes: &[u8]) -> Result<Tensor> {
             reason: "truncated .npy header".into(),
         });
     }
-    let header = std::str::from_utf8(&bytes[10..data_start]).map_err(|_| {
-        KalmarError::InvalidParameter {
+    let header =
+        std::str::from_utf8(&bytes[10..data_start]).map_err(|_| KalmarError::InvalidParameter {
             name: "npy",
             reason: "header is not valid UTF-8".into(),
-        }
-    })?;
+        })?;
     if !header.contains("'<f8'") {
         return Err(KalmarError::InvalidParameter {
             name: "npy",
             reason: "only little-endian f64 ('<f8') is currently supported".into(),
         });
     }
-    let shape_key = header.find("'shape':").ok_or_else(|| {
-        KalmarError::InvalidParameter {
+    let shape_key = header
+        .find("'shape':")
+        .ok_or_else(|| KalmarError::InvalidParameter {
             name: "npy",
             reason: "missing 'shape' field in header".into(),
-        }
-    })?;
-    let open = header[shape_key..].find('(').ok_or_else(|| {
-        KalmarError::InvalidParameter {
+        })?;
+    let open = header[shape_key..]
+        .find('(')
+        .ok_or_else(|| KalmarError::InvalidParameter {
             name: "npy",
             reason: "missing '(' in shape".into(),
-        }
-    })? + shape_key
+        })?
+        + shape_key
         + 1;
-    let close = header[open..].find(')').ok_or_else(|| {
-        KalmarError::InvalidParameter {
+    let close = header[open..]
+        .find(')')
+        .ok_or_else(|| KalmarError::InvalidParameter {
             name: "npy",
             reason: "missing ')' in shape".into(),
-        }
-    })? + open;
+        })?
+        + open;
     let shape: Vec<usize> = header[open..close]
         .split(',')
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| {
-            s.parse::<usize>().map_err(|_| KalmarError::InvalidParameter {
-                name: "npy",
-                reason: format!("invalid shape dimension `{s}`"),
-            })
+            s.parse::<usize>()
+                .map_err(|_| KalmarError::InvalidParameter {
+                    name: "npy",
+                    reason: format!("invalid shape dimension `{s}`"),
+                })
         })
         .collect::<Result<Vec<_>>>()?;
 

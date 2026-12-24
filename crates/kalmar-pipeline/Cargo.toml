@@ -7,4 +7,4 @@ repository.workspace = true
 description = "Pipelines, scalers, encoders, and cross-validation splitters for Kalmar"
 
 [dependencies]
-kalmar-core = { version = "0.1.0", path = "../kalmar-core" }
+kalmar-core = { version = "0.2.0", path = "../kalmar-core" }

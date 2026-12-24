@@ -20,18 +20,27 @@ dependencies = [
 
 [[package]]
 name = "kalmar"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kalmar-core",
+ "kalmar-io",
  "kalmar-metrics",
+ "kalmar-ml",
+ "kalmar-notebook",
+ "kalmar-opt",
  "kalmar-pipeline",
  "kalmar-stats",
+ "kalmar-tensor",
+ "kalmar-text",
+ "kalmar-track",
+ "kalmar-ts",
  "kalmar-viz",
+ "kalmar-xai",
 ]
 
 [[package]]
 name = "kalmar-benchmarks"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cpu-time",
  "kalmar-core",
@@ -41,57 +50,57 @@ dependencies = [
 
 [[package]]
 name = "kalmar-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "matrixmultiply",
 ]
 
 [[package]]
 name = "kalmar-io"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kalmar-core",
 ]
 
 [[package]]
 name = "kalmar-metrics"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kalmar-core",
 ]
 
 [[package]]
 name = "kalmar-ml"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kalmar-core",
 ]
 
 [[package]]
 name = "kalmar-notebook"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "kalmar-opt"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "kalmar-pipeline"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kalmar-core",
 ]
 
 [[package]]
 name = "kalmar-stats"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kalmar-core",
 ]
 
 [[package]]
 name = "kalmar-tensor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kalmar-core",
  "matrixmultiply",
@@ -99,32 +108,32 @@ dependencies = [
 
 [[package]]
 name = "kalmar-text"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kalmar-core",
 ]
 
 [[package]]
 name = "kalmar-track"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "kalmar-ts"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kalmar-core",
 ]
 
 [[package]]
 name = "kalmar-viz"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kalmar-core",
 ]
 
 [[package]]
 name = "kalmar-xai"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "libc"
