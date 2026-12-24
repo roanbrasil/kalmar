@@ -15,6 +15,7 @@ members = [
     "crates/kalmar-io",
     "crates/kalmar-text",
     "crates/kalmar-ts",
+    "crates/kalmar-notebook",
     "crates/kalmar",
 ]
 

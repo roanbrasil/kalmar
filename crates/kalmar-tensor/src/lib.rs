@@ -1,7 +1,9 @@
 //! Lightweight N-dimensional tensor primitives (NumPy / PyTorch-style foundation).
 
 pub mod autograd;
+pub mod backend;
 pub mod nn;
+pub mod npy;
 
 use kalmar_core::linalg::{multiply, MatrixView};
 use kalmar_core::{KalmarError, Result};
@@ -208,6 +210,49 @@ impl Tensor {
     }
 
     /// Element-wise sum with broadcasting.
+    /// 2D broadcasting addition supporting `[m, n] + [1, n]`, `[m, n] + [m, 1]`, or matching shapes.
+    pub fn add_broadcast(&self, other: &Self) -> Result<Self> {
+        if self.shape == other.shape {
+            return self.add(other);
+        }
+        if self.shape.len() != 2 || other.shape.len() != 2 {
+            return Err(KalmarError::InvalidParameter {
+                name: "shape",
+                reason: "add_broadcast requires 2D tensors".into(),
+            });
+        }
+        let (m, n) = (self.shape[0], self.shape[1]);
+        let (om, on) = (other.shape[0], other.shape[1]);
+        if om == 1 && on == n {
+            let mut data = Vec::with_capacity(m * n);
+            for r in 0..m {
+                for c in 0..n {
+                    data.push(self.data[r * n + c] + other.data[c]);
+                }
+            }
+            return Ok(Self {
+                shape: vec![m, n],
+                data,
+            });
+        }
+        if om == m && on == 1 {
+            let mut data = Vec::with_capacity(m * n);
+            for r in 0..m {
+                for c in 0..n {
+                    data.push(self.data[r * n + c] + other.data[r]);
+                }
+            }
+            return Ok(Self {
+                shape: vec![m, n],
+                data,
+            });
+        }
+        Err(KalmarError::InvalidParameter {
+            name: "shape",
+            reason: format!("cannot broadcast {:?} with {:?}", self.shape, other.shape),
+        })
+    }
+
     pub fn add(&self, other: &Self) -> Result<Self> {
         self.zip_with(other, |a, b| a + b)
     }
