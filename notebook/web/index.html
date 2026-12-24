@@ -290,6 +290,50 @@
         padding: 6px;
       }
     }
+
+    #outline {
+      max-height: 22vh;
+      overflow: auto;
+    }
+    #outline button {
+      font-size: 12px;
+      padding-block: 6px;
+    }
+    dialog {
+      border: 1px solid #b5c7d2;
+      border-radius: 14px;
+      color: #193247;
+      width: min(92vw, 550px);
+      padding: 22px;
+    }
+    dialog::backdrop {
+      background: #10253580;
+    }
+    dialog input {
+      padding: 8px;
+      max-width: 45%;
+      border: 1px solid #bbcdd9;
+    }
+    dialog button {
+      margin: 4px 0;
+    }
+    article {
+      scroll-margin: 120px;
+    }
+    article:focus {
+      outline: 2px solid #139880;
+    }
+    #status {
+      font-variant-numeric: tabular-nums;
+    }
+    #range {
+      max-width: 150px;
+    }
+    @media (max-width: 850px) {
+      #outline {
+        display: none;
+      }
+    }
   </style>
   <aside>
     <b
@@ -304,7 +348,11 @@
       >
         <path d="M4 4v26M26 4 13 17l13 13M14 4 5 13m9 17-9-9" /></svg
       >kalmar</b
-    ><small>LABORATÓRIOS</small>
+    ><button class="active" id="tutorial" onclick="tutorial()">
+      Transformer · encoder e decoder</button
+    ><small>SUMÁRIO</small>
+    <div id="outline"></div>
+    <small>LABORATÓRIOS</small>
     <div id="labs"></div>
     <small>ARQUIVOS</small>
     <button onclick="upload.click()">↥　CSV ou Parquet</button
@@ -318,19 +366,58 @@
     <header>
       <input id="titlebox" aria-label="Título" /><span id="saved"></span
       ><button onclick="save()">Salvar</button
+      ><button onclick="openTools()">Ferramentas</button
       ><button onclick="share()">Compartilhar</button>
     </header>
     <nav>
       <button class="primary" onclick="allCells()">▶　Executar tudo</button
+      ><select
+        id="range"
+        aria-label="Executar intervalo"
+        onchange="chooseRange(this)"
+      >
+        <option value="">Executar…</option>
+        <option value="one">Célula atual</option>
+        <option value="above">Acima</option>
+        <option value="below">Da atual até o fim</option>
+        <option value="restart">Reiniciar e rodar tudo</option></select
       ><button onclick="insert('rust')">＋ Rust</button
       ><button onclick="insert('md')">＋ Markdown</button
       ><button onclick="stopKernel()">■ Reiniciar</button
       ><button onclick="clearOut()">Limpar</button
-      ><button onclick="undo()">↶</button><span id="status"></span>
+      ><button title="Desfazer" onclick="undo()">↶</button
+      ><button title="Refazer" onclick="undo(true)">↷</button
+      ><span id="status"></span>
     </nav>
     <div id="msg"></div>
     <div id="book"></div>
   </main>
+  <dialog id="tools">
+    <button style="float: right" onclick="$('tools').close()">Fechar</button>
+    <h2>Ferramentas</h2>
+    <input placeholder="Buscar nas células" id="query" /><input
+      placeholder="Substituir por"
+      id="replacement"
+    /><br />
+    <button onclick="$('tools').close();findNext()">Encontrar próxima</button>
+    <button onclick="replaceAll()">Substituir tudo</button>
+    <button onclick="$('tools').close();mergeNext()">Unir com a próxima</button>
+    <h3>Versões locais</h3>
+    <button onclick="checkpoint(true)">Marcar versão</button>
+    <div id="versions"></div>
+    <h3>Atalhos</h3>
+    <p>
+      Esc ativa o modo de comando. Enter edita. A e B inserem acima e abaixo. M
+      e Y alternam Markdown e Rust. C, X e V copiam, recortam e colam células. D
+      duas vezes exclui. Z desfaz e Shift + Z refaz.
+    </p>
+    <p>
+      Ctrl + Enter executa. Shift + Enter avança. Alt + Enter insere abaixo. Tab
+      completa nomes ou indenta. Ctrl + Shift + - divide a célula. Ctrl + S
+      salva.
+    </p>
+    <button onclick="downloadBook(false,true)">Baixar sem saídas</button>
+  </dialog>
   <script>
     const $ = (id) => document.getElementById(id),
       el = (tag, t) => {
@@ -364,7 +451,7 @@
         "a.softmax_axis(2)?",
         "a.batch_matmul_backward(&b,&Tensor::ones(vec![2,1,1]))?",
         "## Autograd e arquivos NPY\nCalcule o gradiente da soma dos produtos com relação ao primeiro operando. Confira a conversão para bytes e a leitura do tensor.",
-        "{ let mut tape = autograd::Tape::new();\n  let va = tape.var(a.clone());\n  let vb = tape.constant(b.clone());\n  let p = tape.batch_matmul(va, vb)?;\n  let loss = tape.sum(p);\n  println!(\"{:?}\", tape.backward(loss)?.get(va)); }",
+        '{ let mut tape = autograd::Tape::new();\n  let va = tape.var(a.clone());\n  let vb = tape.constant(b.clone());\n  let p = tape.batch_matmul(va, vb)?;\n  let loss = tape.sum(p);\n  println!("{:?}", tape.backward(loss)?.get(va)); }',
         "npy::from_npy_bytes(&npy::to_npy_bytes(&a))?",
       ],
       "Atenção e KV": [
@@ -399,26 +486,26 @@
       "CPU e SIMD": [
         "# Um produto em dois backends\nAs matrizes têm dimensões irregulares para testar as bordas. A versão SIMD usa a seleção de instruções da biblioteca matrixmultiply.",
         "let left: Tensor = Tensor::from_vec(vec![7,13],(0..91).map(|i| (i%9) as f64/7.).collect())?;\nlet right: Tensor = Tensor::ones(vec![13,3]);",
-        "let scalar: Tensor = execution::Engine::Cpu.matmul(&left,&right,execution::Precision::F32)?;\nlet vector: Tensor = execution::Engine::Simd.matmul(&left,&right,execution::Precision::F32)?;\nprintln!(\"Erro máximo {}\",scalar.sub(&vector)?.data().iter().map(|x|x.abs()).fold(0f64,f64::max));",
+        'let scalar: Tensor = execution::Engine::Cpu.matmul(&left,&right,execution::Precision::F32)?;\nlet vector: Tensor = execution::Engine::Simd.matmul(&left,&right,execution::Precision::F32)?;\nprintln!("Erro máximo {}",scalar.sub(&vector)?.data().iter().map(|x|x.abs()).fold(0f64,f64::max));',
       ],
       "Precisão mista": [
         "# Quantização e arredondamento\nCompare o produto com a referência f64. INT8 usa escala simétrica por tensor e desquantização antes do produto.",
         "let values: Tensor = Tensor::from_vec(vec![1,4],vec![0.1,0.25,1.33,-2.])?;\nvalues.pack(execution::Precision::Int8)?",
-        "for p in [execution::Precision::F32,execution::Precision::F16,execution::Precision::BF16,execution::Precision::Int8] {\n    let y = execution::Engine::Simd.matmul(&values,&values.transpose()?,p)?;\n    println!(\"{:?} · {:.8}\",p,y.data()[0]);\n}",
+        'for p in [execution::Precision::F32,execution::Precision::F16,execution::Precision::BF16,execution::Precision::Int8] {\n    let y = execution::Engine::Simd.matmul(&values,&values.transpose()?,p)?;\n    println!("{:?} · {:.8}",p,y.data()[0]);\n}',
       ],
-      "Transformer": [
+      Transformer: [
         "# Treine um decoder causal\nO vocabulário tem quatro símbolos. O modelo aprende a prever o próximo símbolo de um ciclo com duas cabeças, posições aprendidas, RMSNorm e Adam. A perda é de treino.",
         "let mut params: nn::Params = nn::Params::new(42);\nlet decoder: transformer::Decoder = transformer::Decoder::new(&mut params,4,8,8,2)?;\nlet mut optim: nn::Optimizer = nn::Optimizer::Adam(nn::Adam::new(params.numel(),0.02));",
-        "for step in 1..=50 {\n    let loss = decoder.train(&mut params,&mut optim,&[0,1,2,3,0,1,2,3,0])?;\n    if step==1 || step%10==0 { println!(\"Passo {} · perda {:.6}\",step,loss); }\n}",
+        'for step in 1..=50 {\n    let loss = decoder.train(&mut params,&mut optim,&[0,1,2,3,0,1,2,3,0])?;\n    if step==1 || step%10==0 { println!("Passo {} · perda {:.6}",step,loss); }\n}',
         "decoder.next(&params,&[0,1,2])?",
       ],
       "FlashAttention CUDA": [
         "# Atenção causal em CUDA\nUse o servidor com --gpu. A sequência atravessa três blocos de chaves. Compare o resultado do kernel Rust com a implementação em CPU.",
         "let seq: Tensor = Tensor::from_vec(vec![67,12],(0..804).map(|i| (i%13) as f64/11.).collect())?;\nlet att: Tensor = execution::Engine::Cuda(0).flash(&seq,&seq,&seq,3)?;",
-        "let reference: Tensor = transformer::flash(&seq,&seq,&seq,3)?;\nprintln!(\"Erro máximo {}\",att.sub(&reference)?.data().iter().map(|x|x.abs()).fold(0f64,f64::max));",
-        "for p in [execution::Precision::F16,execution::Precision::BF16] {\n    let y = execution::Engine::Cuda(0).matmul(&seq,&seq.transpose()?,p)?;\n    println!(\"{:?} · {:?} · {}\",p,y.shape(),y.data()[0]);\n}",
+        'let reference: Tensor = transformer::flash(&seq,&seq,&seq,3)?;\nprintln!("Erro máximo {}",att.sub(&reference)?.data().iter().map(|x|x.abs()).fold(0f64,f64::max));',
+        'for p in [execution::Precision::F16,execution::Precision::BF16] {\n    let y = execution::Engine::Cuda(0).matmul(&seq,&seq.transpose()?,p)?;\n    println!("{:?} · {:?} · {}",p,y.shape(),y.data()[0]);\n}',
       ],
-      "Distribuição": [
+      Distribuição: [
         "# Divisão por linhas\nO primeiro trabalhador calcula duas linhas e o segundo calcula três. Ambos recebem a matriz da direita. As linhas voltam na ordem original.",
         "let rows: Tensor = Tensor::from_vec(vec![5,2],(1..=10).map(f64::from).collect())?;\nlet rhs: Tensor = Tensor::ones(vec![2,1]);",
         "execution::distributed(&rows,&rhs,execution::Precision::F32,&[execution::Engine::Cpu,execution::Engine::Simd])?",
@@ -434,7 +521,6 @@
       busy = false,
       serial = 0,
       timer,
-      last,
       gpuMode = false,
       writing = false,
       dirty = false,
@@ -489,7 +575,7 @@
         )
       )
         return;
-      last = structuredClone(doc);
+      remember();
       doc.title = title;
       doc.cells = cells;
       selected = 0;
@@ -505,6 +591,18 @@
         })),
       );
     }
+    async function tutorial() {
+      const response = await fetch("/transformer.ipynb");
+      if (!response.ok) throw Error("Exemplo indisponível");
+      const data = await response.json();
+      replace(
+        "Transformer · encoder e decoder",
+        data.cells.map((c) => ({
+          kind: c.cell_type === "markdown" ? "md" : "rust",
+          source: c.source,
+        })),
+      );
+    }
     for (const [i, name] of Object.keys(examples).entries()) {
       let b = el("button", String(i + 1).padStart(2, "0") + "　" + name);
       b.onclick = () => lab(name);
@@ -512,19 +610,315 @@
     }
     function edit(fn) {
       if (busy) return;
-      last = structuredClone(doc);
+      remember();
       fn();
       selected = Math.max(0, Math.min(selected, doc.cells.length - 1));
       render();
       change();
     }
-    function undo() {
-      if (!last?.cells || busy) return;
-      let prev = last;
-      edit(() => {
-        doc.cells = prev.cells;
-        doc.title = prev.title;
+    let preparation = null,
+      clip = null,
+      prior = [],
+      future = [],
+      lastKey = "",
+      lastAt = 0;
+    function prepare() {
+      if (preparation) return preparation;
+      const start = performance.now();
+      const label = () =>
+        (statusLabel.textContent =
+          "Preparando Rust · " +
+          Math.floor((performance.now() - start) / 1000) +
+          " s");
+      label();
+      const timer = setInterval(label, 500);
+      preparation = api("warm")
+        .then(() => true)
+        .catch((e) => {
+          notice(e);
+          preparation = null;
+          return false;
+        })
+        .finally(() => {
+          clearInterval(timer);
+          setBusy(busy);
+        });
+      return preparation;
+    }
+    function remember() {
+      if (!doc?.cells) return;
+      prior.push({ title: doc.title, cells: structuredClone(doc.cells) });
+      if (prior.length > 20) prior.shift();
+      future = [];
+    }
+    function undo(redo = false) {
+      const from = redo ? future : prior,
+        to = redo ? prior : future;
+      if (!from.length || busy) return;
+      to.push({ title: doc.title, cells: doc.cells });
+      Object.assign(doc, from.pop());
+      selected = 0;
+      render();
+      change();
+    }
+    function selectCell(i) {
+      if (!doc.cells.length) return;
+      selected = Math.min(doc.cells.length - 1, Math.max(0, i));
+      let node = $("book").children[selected];
+      document.querySelector(".selected")?.classList.remove("selected");
+      node.classList.add("selected");
+      node.focus({ preventScroll: true });
+      node.scrollIntoView({ block: "nearest" });
+    }
+    function outline() {
+      $("outline").replaceChildren();
+      doc.cells.forEach((c, i) => {
+        if (c.kind !== "md") return;
+        for (let line of c.source.split("\n")) {
+          const m = line.match(/^(#{1,6})\s+(.+)/);
+          if (!m) continue;
+          const b = el("button", m[2]);
+          b.style.paddingLeft = m[1].length * 10 + "px";
+          b.onclick = () => selectCell(i);
+          $("outline").append(b);
+        }
       });
+    }
+    function findNext() {
+      const text = $("query").value.toLowerCase();
+      for (let n = 1; n <= doc.cells.length; n++) {
+        let i = (selected + n) % doc.cells.length;
+        if (doc.cells[i].source.toLowerCase().includes(text)) {
+          selectCell(i);
+          notice("");
+          return;
+        }
+      }
+      notice("Nenhuma célula encontrada.");
+    }
+    function replaceAll() {
+      const q = $("query").value;
+      if (!q || busy) return;
+      let count = doc.cells.reduce(
+        (n, c) => n + c.source.split(q).length - 1,
+        0,
+      );
+      if (!count || !confirm("Substituir " + count + " ocorrências exatas?"))
+        return;
+      edit(() => {
+        for (let c of doc.cells)
+          if (c.source.includes(q)) {
+            c.source = c.source.split(q).join($("replacement").value);
+            delete c.out;
+            delete c.num;
+          }
+      });
+    }
+    async function checkpoint(create) {
+      if (create) {
+        if (writing || busy) return notice("Aguarde a operação atual.");
+        if (dirty) await save();
+        if ($("saved").textContent === "Erro ao salvar") return;
+      }
+      let list = await api(
+        create ? "checkpoint" : "history",
+        JSON.stringify(doc.revision),
+      );
+      $("versions").replaceChildren();
+      if (!list.length) $("versions").textContent = "Nenhuma versão marcada.";
+      for (let rev of list) {
+        let b = el("button", "Restaurar versão " + rev);
+        b.onclick = async () => {
+          let x = await api("snapshot", JSON.stringify(rev));
+          replace(x.title, x.cells);
+          $("tools").close();
+        };
+        $("versions").append(b);
+      }
+    }
+    async function runRange(first, last) {
+      let start = epoch;
+      for (let i = first; i < last && start === epoch; i++)
+        if (!(await run(i))) break;
+    }
+    async function restartAll() {
+      if (busy) return;
+      await stopKernel();
+      clearOut();
+      await allCells();
+    }
+    function split(i, t) {
+      let at = t.selectionStart;
+      edit(() => {
+        let c = doc.cells[i];
+        doc.cells.splice(
+          i,
+          1,
+          { kind: c.kind, source: c.source.slice(0, at) },
+          { kind: c.kind, source: c.source.slice(at) },
+        );
+        selected = i + 1;
+      });
+      focusAt(selected);
+    }
+    function mergeNext() {
+      let a = doc.cells[selected],
+        b = doc.cells[selected + 1];
+      if (!b || a.kind !== b.kind)
+        return notice("Selecione duas células vizinhas do mesmo tipo.");
+      edit(() =>
+        doc.cells.splice(selected, 2, {
+          kind: a.kind,
+          source: a.source + "\n" + b.source,
+        }),
+      );
+    }
+    function typeText(t, s, from = t.selectionStart) {
+      t.setRangeText(s, from, t.selectionEnd, "end");
+      t.dispatchEvent(new Event("input"));
+    }
+    function editorKey(e, t, i) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        selectCell(i);
+        return true;
+      }
+      if (e.key === "-" && e.ctrlKey && e.shiftKey) {
+        e.preventDefault();
+        split(i, t);
+        return true;
+      }
+      if (e.key === "Tab" && !e.shiftKey) {
+        e.preventDefault();
+        let prefix = t.value
+          .slice(0, t.selectionStart)
+          .match(/[A-Za-z_]\w*$/)?.[0];
+        let words = new Set([
+          "println!",
+          "Tensor",
+          "Matrix",
+          "column",
+          "table",
+          "describe",
+          "execution",
+          "transformer",
+          "Vec",
+          "LinearRegression",
+          "scatter",
+          "chart",
+          "assert_eq!",
+        ]);
+        for (let c of doc.cells)
+          for (let w of c.source.match(/[A-Za-z_]\w*/g) || []) words.add(w);
+        let opts = prefix
+          ? [...words].filter((x) => x.startsWith(prefix) && x !== prefix)
+          : [];
+        if (opts.length === 1) typeText(t, opts[0].slice(prefix.length));
+        else if (opts.length > 1) {
+          notice(opts.slice(0, 10).join("  ·  "));
+        } else typeText(t, "    ");
+        return true;
+      }
+      if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey) {
+        let line = t.value.slice(0, t.selectionStart).split("\n").pop();
+        e.preventDefault();
+        typeText(
+          t,
+          "\n" +
+            line.match(/^\s*/)[0] +
+            (line.trimEnd().endsWith("{") ? "    " : ""),
+        );
+        return true;
+      }
+      return false;
+    }
+    addEventListener("keydown", (e) => {
+      if (!doc?.cells || $("tools").open) return;
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && k === "s") {
+        e.preventDefault();
+        save();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && k === "f") {
+        e.preventDefault();
+        $("tools").showModal();
+        $("query").focus();
+        return;
+      }
+      if (
+        busy ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        !e.target.matches("article,body")
+      )
+        return;
+      let c = doc.cells[selected];
+      if (!c) return;
+      let double = k === "d" && lastKey === "d" && Date.now() - lastAt < 650;
+      lastKey = double ? "" : k;
+      lastAt = Date.now();
+      const actions = {
+        arrowup: () => selectCell(selected - 1),
+        arrowdown: () => selectCell(selected + 1),
+        enter: () =>
+          e.shiftKey
+            ? run(selected).then((ok) => {
+                if (ok) selectCell(selected + 1);
+              })
+            : focusAt(selected),
+        a: () => {
+          edit(() =>
+            doc.cells.splice(selected, 0, { kind: "rust", source: "" }),
+          );
+          selectCell(selected);
+        },
+        b: () => insert("rust"),
+        m: () =>
+          edit(() => {
+            c.kind = "md";
+            delete c.out;
+          }),
+        y: () =>
+          edit(() => {
+            c.kind = "rust";
+            delete c.out;
+          }),
+        c: () => (clip = structuredClone(c)),
+        x: () => {
+          clip = structuredClone(c);
+          edit(() => doc.cells.splice(selected, 1));
+        },
+        v: () => {
+          if (clip)
+            edit(() => doc.cells.splice(++selected, 0, structuredClone(clip)));
+        },
+        d: () => {
+          if (double) edit(() => doc.cells.splice(selected, 1));
+        },
+        z: () => undo(e.shiftKey),
+        h: () => $("tools").showModal(),
+      };
+      if (actions[k]) {
+        e.preventDefault();
+        actions[k]();
+      }
+    });
+
+    function openTools() {
+      $("tools").showModal();
+      checkpoint(false).catch(notice);
+    }
+    function chooseRange(s) {
+      const op = s.value;
+      s.value = "";
+      if (busy || !doc.cells.length) return;
+      if (op === "above") runRange(0, selected);
+      if (op === "below") runRange(selected, doc.cells.length);
+      if (op === "one") run(selected);
+      if (op === "restart") restartAll();
     }
     function insert(kind, source = "") {
       edit(() => {
@@ -571,6 +965,7 @@
       a.querySelector("textarea").hidden = true;
     }
     function render() {
+      outline();
       $("titlebox").value = doc.title;
       [...$("labs").children].forEach((b) =>
         b.classList.toggle("active", b.textContent.slice(3) === doc.title),
@@ -578,12 +973,22 @@
       $("book").replaceChildren();
       doc.cells.forEach((c, i) => {
         let a = el("article");
+        a.tabIndex = -1;
         a.innerHTML =
           '<button title="Executar">▶</button><section><select><option value=rust>Rust</option><option value=md>Markdown</option></select><span></span><button>↑</button><button>↓</button><button>⧉</button><button>×</button></section><textarea spellcheck=false></textarea><output></output>';
         $("book").append(a);
         let t = a.querySelector("textarea"),
           s = a.querySelector("select"),
           [go, up, down, copy, del] = a.querySelectorAll("button");
+        if (c.kind === "rust") {
+          let toggle = el("button", "◫");
+          toggle.title = "Mostrar ou ocultar saída";
+          toggle.onclick = () => {
+            let out = a.querySelector("output");
+            out.hidden = !out.hidden;
+          };
+          a.querySelector("section").append(toggle);
+        }
         a.onpointerdown = () => {
           selected = i;
           document.querySelector(".selected")?.classList.remove("selected");
@@ -619,15 +1024,21 @@
         };
         t.oninput = () => {
           c.source = t.value;
+          if (c.kind === "md") outline();
           resize(t);
           a.querySelector("span").textContent = "Modificada";
           change();
         };
         t.onkeydown = async (e) => {
-          if (e.key === "Enter" && (e.shiftKey || e.ctrlKey)) {
+          if (editorKey(e, t, i)) return;
+          if (e.key === "Enter" && (e.shiftKey || e.ctrlKey || e.altKey)) {
             e.preventDefault();
             t.blur();
-            if ((await run(i)) && e.shiftKey) {
+            let ok = await run(i);
+            if (ok && e.altKey) {
+              selected = i;
+              insert("rust");
+            } else if (ok && e.shiftKey) {
               if (i + 1 < doc.cells.length) focusAt(i + 1);
               else insert("rust");
             }
@@ -692,13 +1103,27 @@
       let c = doc.cells[i],
         a = $("book").children[i],
         start = performance.now();
+      const generation = epoch;
       setBusy(true);
+      let ticker = setInterval(() => {
+        if (!busy) return;
+        a.querySelector("span").textContent =
+          "Célula " +
+          (i + 1) +
+          " · " +
+          ((performance.now() - start) / 1000).toFixed(1) +
+          " s";
+      }, 250);
       notice("");
       a.querySelector("span").textContent = "Executando…";
       try {
         if (c.kind === "md") {
           await markdown(a, c);
           return true;
+        }
+        if (!(await prepare()) || generation !== epoch) {
+          a.querySelector("span").textContent = "Interrompida";
+          return false;
         }
         let source = c.source,
           r = await api("run", source);
@@ -712,10 +1137,12 @@
         change();
         return c.ok;
       } catch (e) {
+        preparation = null;
         notice(e);
         a.querySelector("span").textContent = "Falhou";
         return false;
       } finally {
+        clearInterval(ticker);
         setBusy(false);
       }
     }
@@ -727,6 +1154,7 @@
     async function stopKernel() {
       epoch++;
       await api("stop");
+      preparation = null;
       serial = 0;
       setBusy(false);
       notice("Kernel reiniciado. Variáveis e uploads foram removidos.");
@@ -810,7 +1238,11 @@
         let h = 215 - 42 * i;
         add("path", { d: "M60 " + h + "H620", stroke: "#dedfe8" });
         add("text", { x: 12, y: h + 4 }, (ymin + (y * i) / 4).toFixed(1));
-        add("text", { x: 55 + 138 * i, y: 235 }, (xmin + (x * i) / 4).toFixed(1));
+        add(
+          "text",
+          { x: 55 + 138 * i, y: 235 },
+          (xmin + (x * i) / 4).toFixed(1),
+        );
       }
       for (let d of v) {
         let p = add("circle", {
@@ -835,6 +1267,7 @@
       if (!f || busy) return;
       setBusy(true);
       try {
+        if (!(await prepare())) return;
         let p = await api("upload", f, { "x-file": f.name });
         setBusy(false);
         insert("rust", 'table("' + p + '")?;');
@@ -843,7 +1276,7 @@
         e.target.value = "";
       }
     };
-    function downloadBook(rs) {
+    function downloadBook(rs, clean = false) {
       let data = rs
         ? doc.cells
             .map((c) =>
@@ -865,10 +1298,17 @@
               source: c.source,
               ...(c.kind === "rust"
                 ? {
-                    execution_count: c.num || null,
-                    outputs: c.out
-                      ? [{ output_type: "stream", name: "stdout", text: c.out }]
-                      : [],
+                    execution_count: clean ? null : c.num || null,
+                    outputs:
+                      !clean && c.out
+                        ? [
+                            {
+                              output_type: "stream",
+                              name: "stdout",
+                              text: c.out,
+                            },
+                          ]
+                        : [],
                   }
                 : {}),
             })),
@@ -887,6 +1327,14 @@
         j.cells.map((c) => ({
           kind: c.cell_type === "markdown" ? "md" : "rust",
           source: [c.source].flat().join(""),
+          num: c.execution_count,
+          out: (c.outputs || [])
+            .map((o) =>
+              [o.text || o.data?.["text/plain"] || o.traceback || ""]
+                .flat()
+                .join(""),
+            )
+            .join(""),
         })),
       );
       e.target.value = "";
@@ -906,6 +1354,7 @@
       setBusy(false);
       if (doc.cells) render();
       else lab("Energia solar");
+      prepare();
     });
   </script>
 </html>

@@ -70,6 +70,8 @@ pub enum Engine {
     Simd,
     Cuda(usize),
     Ssh(String),
+    SshCuda(String, usize),
+    Wgpu(usize),
 }
 fn operands(x: &Tensor, p: Precision) -> Result<Vec<f32>> {
     let v = x.pack(p)?.unpack();
@@ -123,7 +125,29 @@ fn cuda() -> Command {
         std::env::var_os("KALMAR_COMPUTE").unwrap_or_else(|| "/opt/bin/kalmar-compute".into()),
     )
 }
+fn remote(host: &str, program: &str) -> Command {
+    let mut cmd = Command::new("ssh");
+    cmd.args([
+        "-T",
+        "-oBatchMode=yes",
+        "-oConnectTimeout=10",
+        "-oServerAliveInterval=15",
+        "-oServerAliveCountMax=2",
+        "--",
+        host,
+        program,
+    ]);
+    cmd
+}
 impl Engine {
+    fn accelerator(&self) -> Option<(Command, usize)> {
+        match self {
+            Self::Cuda(id) => Some((cuda(), *id)),
+            Self::SshCuda(host, id) => Some((remote(host, "./.local/lib/kalmar/v02/compute"), *id)),
+            _ => None,
+        }
+    }
+
     fn product(
         &self,
         p: Precision,
@@ -132,30 +156,39 @@ impl Engine {
         b: &[f32],
     ) -> Result<Vec<f32>> {
         match self {
-            Self::Cuda(id) => worker(
-                cuda(),
-                match p {
-                    Precision::F16 => "fp16",
-                    Precision::BF16 => "bf16",
-                    _ => "tensor",
-                },
+            Self::Cuda(_) | Self::SshCuda(..) => {
+                let (cmd, id) = self.accelerator().unwrap();
+                worker(
+                    cmd,
+                    match p {
+                        Precision::F16 => "fp16",
+                        Precision::BF16 => "bf16",
+                        _ => "tensor",
+                    },
+                    id,
+                    [m, k, n],
+                    &[a, b],
+                    m * n,
+                )
+            }
+            Self::Wgpu(id) => worker(
+                Command::new(
+                    std::env::var_os("KALMAR_WGPU").unwrap_or_else(|| "kalmar-wgpu".into()),
+                ),
+                "tensor",
                 *id,
                 [m, k, n],
                 &[a, b],
                 m * n,
             ),
-            Self::Ssh(host) => {
-                let mut cmd = Command::new("ssh");
-                cmd.args([
-                    "-T",
-                    "-oBatchMode=yes",
-                    "-oConnectTimeout=10",
-                    "--",
-                    host,
-                    "./kalmar-worker",
-                ]);
-                worker(cmd, "tensor", 0, [m, k, n], &[a, b], m * n)
-            }
+            Self::Ssh(host) => worker(
+                remote(host, "./kalmar-worker"),
+                "tensor",
+                0,
+                [m, k, n],
+                &[a, b],
+                m * n,
+            ),
             Self::Cpu | Self::Simd => {
                 let mut y = vec![0.; m * n];
                 if matches!(self, Self::Cpu) {
@@ -197,14 +230,14 @@ impl Engine {
     }
     pub fn flash(&self, q: &Tensor, k: &Tensor, v: &Tensor, heads: usize) -> Result<Tensor> {
         let (n, width, _) = super::transformer::dimensions(q, k, v, heads)?;
-        if let Self::Cuda(id) = self {
+        if let Some((cmd, id)) = self.accelerator() {
             if n > 4096 || width > 4096 || width / heads > 32 {
                 return Err(error("CUDA flash requires T,D <=4096, head width <=32"));
             }
             let result = worker(
-                cuda(),
+                cmd,
                 "flash",
-                *id,
+                id,
                 [n, width, heads],
                 &[
                     &operands(q, Precision::F32)?,

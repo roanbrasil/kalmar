@@ -23,6 +23,7 @@ if [[ ${1:-} == --cpu ]]; then
         cargo install --locked --version 0.21.1 --root .kalmar/runtime --force evcxr_repl
     fi
     ln -sfn "$(rustc +1.88 --print sysroot)" .kalmar/rust
+    bash notebook/cache-cpu.sh
     exit
 fi
 docker build -t kalmar-rust-base:local -f notebook/image/base.Dockerfile "$ctx/empty"

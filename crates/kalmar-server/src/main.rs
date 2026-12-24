@@ -21,8 +21,23 @@ struct App {
     libs: Vec<String>,
     kernel: Mutex<Option<Kernel>>,
     stop: Arc<AtomicBool>,
+    starting: AtomicBool,
     cpu: bool,
     doc: Mutex<Value>,
+}
+impl App {
+    fn ensure_kernel(&self, lock: &mut Option<Kernel>) -> Result<(), String> {
+        if lock.is_none() {
+            let name = format!("{}{}", if self.cpu { "cpu-" } else { "kalmar-run-" }, id());
+            *lock = Some(Kernel::start(
+                name,
+                self.gpu,
+                &self.libs,
+                self.stop.clone(),
+            )?);
+        }
+        Ok(())
+    }
 }
 type Error = (StatusCode, String);
 fn bad(e: impl ToString) -> Error {
@@ -64,6 +79,44 @@ async fn api(
                 *doc = new;
                 return Ok(Json(doc["revision"].clone()));
             }
+            "checkpoint" | "history" | "snapshot" => {
+                let doc = app.doc.lock().unwrap();
+                let dir = std::path::PathBuf::from(format!("{}.history", app.file));
+                fs::create_dir_all(&dir).map_err(bad)?;
+                let mut revisions: Vec<u64> = fs::read_dir(&dir)
+                    .map_err(bad)?
+                    .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
+                    .collect();
+                revisions.sort_unstable_by(|a, b| b.cmp(a));
+                if op == "snapshot" {
+                    let revision: u64 = serde_json::from_slice(&body).map_err(bad)?;
+                    if !revisions.contains(&revision) {
+                        return Err(bad("Versão ausente"));
+                    }
+                    let bytes = fs::read(dir.join(revision.to_string())).map_err(bad)?;
+                    return Ok(Json(serde_json::from_slice(&bytes).map_err(bad)?));
+                }
+                if op == "checkpoint" {
+                    if !doc["cells"].is_array()
+                        || doc["revision"] != serde_json::from_slice::<Value>(&body).map_err(bad)?
+                    {
+                        return Err(bad("Salve o documento antes de criar a versão"));
+                    }
+                    let revision = doc["revision"]
+                        .as_u64()
+                        .ok_or_else(|| bad("Revisão inválida"))?;
+                    if !revisions.contains(&revision) {
+                        let tmp = dir.join("pending");
+                        fs::write(&tmp, doc.to_string()).map_err(bad)?;
+                        fs::rename(tmp, dir.join(revision.to_string())).map_err(bad)?;
+                        revisions.insert(0, revision);
+                        for old in revisions.drain(10.min(revisions.len())..) {
+                            fs::remove_file(dir.join(old.to_string())).map_err(bad)?;
+                        }
+                    }
+                }
+                return Ok(Json(json!(revisions)));
+            }
             "stop" => {
                 app.stop.store(true, Ordering::Relaxed);
                 *app.kernel.lock().unwrap() = None;
@@ -83,14 +136,17 @@ async fn api(
                 );
                 return Ok(Json(json!(out)));
             }
-            "run" | "upload" => {}
+            "run" | "upload" | "warm" => {}
             _ => return Err(bad("Operação inválida")),
         }
-        let mut lock = app.kernel.try_lock().map_err(|_| bad("Kernel ocupado"))?;
-        if lock.is_none() {
-            let name = format!("{}{}", if app.cpu { "cpu-" } else { "kalmar-run-" }, id());
-
-            *lock = Some(Kernel::start(name, app.gpu, &app.libs, app.stop.clone()).map_err(bad)?);
+        let mut lock = if op == "warm" || app.starting.load(Ordering::Acquire) {
+            app.kernel.lock().unwrap()
+        } else {
+            app.kernel.try_lock().map_err(|_| bad("Kernel ocupado"))?
+        };
+        app.ensure_kernel(&mut lock).map_err(bad)?;
+        if op == "warm" {
+            return Ok(Json(Value::Null));
         }
         let k = lock.as_mut().unwrap();
         if op == "upload" {
@@ -157,15 +213,29 @@ async fn main() -> std::io::Result<()> {
         doc: Mutex::new(doc),
         kernel: Mutex::new(None),
         stop: Arc::default(),
+        starting: AtomicBool::new(true),
         cpu: env::args().any(|s| s == "--cpu"),
     };
+    let app = Arc::new(app);
+    let background = app.clone();
+    std::thread::spawn(move || {
+        let mut lock = background.kernel.lock().unwrap();
+        if let Err(msg) = background.ensure_kernel(&mut lock) {
+            eprintln!("Kernel: {msg}");
+        }
+        background.starting.store(false, Ordering::Release);
+    });
     let routes = Router::new()
         .route(
             "/",
             get(|| async { Html(include_str!("../../../notebook/web/index.html")) }),
         )
+        .route(
+            "/transformer.ipynb",
+            get(|| async { include_str!("../../../notebook/samples/transformer.ipynb") }),
+        )
         .route("/api/{op}", post(api))
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
-        .with_state(Arc::new(app));
+        .with_state(app);
     axum::serve(socket, routes).await
 }

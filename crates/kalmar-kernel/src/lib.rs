@@ -136,6 +136,7 @@ impl Kernel {
         for line in [
             ":dep kalmar-notebook = { path = \"/opt/kalmar/crates/kalmar-notebook\" }",
             "use kalmar_notebook::*;",
+            "let _ = Tensor::ones(vec![1]);",
         ] {
             let (ok, msg) = k.line(line)?;
             if !ok {

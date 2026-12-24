@@ -164,3 +164,19 @@ fn hybrid() {
         Engine::Ssh(std::env::var("KALMAR_HOST").unwrap()),
     ]);
 }
+
+#[test]
+#[ignore = "requires a configured wgpu adapter"]
+fn portable() {
+    products(&[Engine::Wgpu(0)]);
+}
+#[test]
+#[ignore = "requires two SSH CUDA workers"]
+fn sparks() {
+    let devices = ["KALMAR_SPARK1", "KALMAR_SPARK2"]
+        .map(|key| Engine::SshCuda(std::env::var(key).unwrap(), 0));
+    products(&devices);
+    if std::env::var_os("KALMAR_COMPUTE").is_some() {
+        products(&[devices[0].clone(), devices[1].clone(), Engine::Cuda(0)]);
+    }
+}

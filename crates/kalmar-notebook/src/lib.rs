@@ -50,7 +50,7 @@ pub fn chart(spec: &str) {
     println!("@chart {spec}");
 }
 
-pub use kalmar_tensor::{autograd, backend, execution, nn, npy, transformer, Tensor};
+pub use kalmar_tensor::{autograd, backend, execution, nn, npy, seq2seq, transformer, Tensor};
 
 pub fn gpu(op: &str, n: usize) -> io::Result<()> {
     print!(

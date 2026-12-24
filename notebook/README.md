@@ -88,3 +88,39 @@ Com a imagem GPU pronta, ajuste KALMAR_CUDA_LIB se necessário para apontar ao d
     cargo test --locked -p kalmar-tensor --test waves -- --ignored gpu
     cargo test --locked -p kalmar-tensor --test waves -- --ignored hybrid
     cargo test --locked -p kalmar-tensor --test waves -- --ignored multi
+
+## Estudar um Transformer em Rust
+
+Na barra lateral, escolha **Transformer · encoder e decoder** e execute tudo em uma sessão nova. O [notebook](samples/transformer.ipynb) mostra tokens, embeddings, posições, projeções Q/K/V, atenção bidirecional, máscara causal, atenção cruzada, blocos residuais e treino com Adam. Compare os mapas das duas cabeças e acompanhe a geração até o token de fim. Varie a temperatura, top-k e top-p. As duas frases medem memorização. O treino desse exemplo usa CPU mesmo em sessões com CUDA.
+
+O servidor inicia o Evcxr em segundo plano. O cache preparado na construção contém dependências compiladas. Cada sessão extrai uma cópia privada e executa as células ao vivo. Aguarde o preparo inicial antes de medir o tempo das células. Para renovar apenas o cache CPU após atualizar as crates, rode `bash notebook/cache-cpu.sh`.
+
+## Fluxos de trabalho
+
+Usei como referências o [editor do Jupyter](https://jupyter-notebook.readthedocs.io/en/stable/notebook.html), os [recursos do Notebook 7](https://jupyter-notebook.readthedocs.io/en/stable/notebook_7_features.html) e as [opções de compartilhamento do Colab](https://research.google.com/colaboratory/faq.html).
+
+| Área | Disponível no Kalmar | Pendente |
+|---|---|---|
+| Navegação e edição | Sumário, busca e substituição, divisão e união, desfazer alterações estruturais, sugestões locais com Tab | Realce de sintaxe e sugestões semânticas |
+| Execução | Rodar intervalos, reiniciar e executar tudo, tempos por célula, ocultar saídas | Depurador com pontos de parada |
+| Documentos | Dez versões locais marcadas, restauração e exportação sem resultados | Edição simultânea, permissões do Drive e sincronização |
+| Intercâmbio | Importação de código, Markdown e saída textual | Preservação de widgets e de todos os tipos MIME |
+
+Pressione Esc e depois H para ajuda. Em modo de comando, A e B inserem células, M e Y mudam o tipo e D duas vezes exclui a célula. Use Ctrl+Shift+- no editor para dividir no cursor.
+
+## Produtos de matrizes em máquinas diferentes
+
+Execute no host. O kernel isolado não recebe chaves SSH. Para cada nó CUDA, instale o binário kalmar-compute compilado para a arquitetura do nó em `~/.local/lib/kalmar/v02/compute` e coloque kalmar.ptx ao lado. Com dois nós GB10 acessíveis por SSH e a imagem CUDA local, rode
+
+    export KALMAR_SPARK1=spark-1 KALMAR_SPARK2=spark-2
+    export KALMAR_COMPUTE="$PWD/notebook/cuda-worker.sh"
+    cargo test --locked -p kalmar-tensor --test waves -- --ignored sparks
+
+O teste usa primeiro os dois nós e depois inclui a GPU local quando KALMAR_COMPUTE está definido. Para testar somente os dois nós, remova essa variável do ambiente.
+
+Para o backend portátil WGPU, consulte os adaptadores disponíveis no host. O teste usa o índice zero. Verifique se o adaptador é físico ou de software antes de interpretar tempos.
+
+    cargo build --locked -p kalmar-wgpu
+    target/debug/kalmar-wgpu list
+    export KALMAR_WGPU="$PWD/target/debug/kalmar-wgpu"
+    cargo test --locked -p kalmar-tensor --test waves -- --ignored portable

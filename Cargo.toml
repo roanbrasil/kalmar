@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "benchmarks",
     "crates/kalmar-compute",
+    "crates/kalmar-wgpu",
     "crates/kalmar-data",
     "crates/kalmar-kernel",
     "crates/kalmar-server",

@@ -44,7 +44,7 @@ enum Op {
     MatMul(usize, usize),
     BatchMatMul(usize, usize),
     Embedding(usize, Vec<usize>),
-    Flash(usize, usize, usize, usize),
+    Flash(usize, usize, usize, usize, bool),
     /// Product with the second matrix transposed.
     MatMulTransposed(usize, usize),
     Transpose(usize),
@@ -206,9 +206,19 @@ impl<'p> Tape<'p> {
             Op::Embedding(weight.index, ids.to_vec()),
         ))
     }
+    /// Bidirectional encoder attention or cross-attention with unequal sequence lengths.
+    pub fn attend(&mut self, q: Var, k: Var, v: Var, h: usize) -> Result<Var> {
+        let y =
+            super::transformer::attention(self.value(q), self.value(k), self.value(v), h, false)?;
+        Ok(self.record(
+            y,
+            &[q, k, v],
+            Op::Flash(q.index, k.index, v.index, h, false),
+        ))
+    }
     pub fn flash(&mut self, q: Var, k: Var, v: Var, h: usize) -> Result<Var> {
         let y = super::transformer::flash(self.value(q), self.value(k), self.value(v), h)?;
-        Ok(self.record(y, &[q, k, v], Op::Flash(q.index, k.index, v.index, h)))
+        Ok(self.record(y, &[q, k, v], Op::Flash(q.index, k.index, v.index, h, true)))
     }
     /// Matrix product of 2D tensors.
     pub fn matmul(&mut self, a: Var, b: Var) -> Result<Var> {
@@ -435,7 +445,7 @@ impl<'p> Tape<'p> {
                 }
                 add(*weight, Ok(result))?;
             }
-            &Op::Flash(q, k, v, h) => {
+            &Op::Flash(q, k, v, h, causal) => {
                 let grads = super::transformer::backward(
                     value(q),
                     value(k),
@@ -443,6 +453,7 @@ impl<'p> Tape<'p> {
                     h,
                     &node.value,
                     grad,
+                    causal,
                 )?;
                 for (i, g) in [q, k, v].into_iter().zip(grads) {
                     if tracked(i) {

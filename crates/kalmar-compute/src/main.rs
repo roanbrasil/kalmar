@@ -35,7 +35,9 @@ impl Gpu {
     fn open(id: usize) -> Result<Self> {
         let context = CudaContext::new(id)?;
         eprintln!("GPU {id} · {}", context.name()?);
-        let module = context.load_module(Ptx::from_file("/opt/bin/kalmar.ptx"))?;
+        let module = context.load_module(Ptx::from_file(
+            std::env::current_exe()?.with_file_name("kalmar.ptx"),
+        ))?;
         Ok(Self {
             benchmark: true,
             stream: context.default_stream(),

@@ -6,6 +6,7 @@ pub mod backend;
 pub mod execution;
 pub mod nn;
 pub mod npy;
+pub mod seq2seq;
 pub mod transformer;
 
 use kalmar_core::linalg::{multiply, MatrixView};

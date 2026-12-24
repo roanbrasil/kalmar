@@ -29,7 +29,21 @@ fn score(q: &[f64], k: &[f64]) -> f64 {
     q.iter().zip(k).map(|(x, y)| x * y).sum::<f64>() / (q.len() as f64).sqrt()
 }
 pub fn flash(q: &Tensor, k: &Tensor, v: &Tensor, h: usize) -> Result<Tensor> {
-    let (t, d, w) = dimensions(q, k, v, h)?;
+    dimensions(q, k, v, h)?;
+    attention(q, k, v, h, true)
+}
+pub(crate) fn attention(
+    q: &Tensor,
+    k: &Tensor,
+    v: &Tensor,
+    h: usize,
+    causal: bool,
+) -> Result<Tensor> {
+    let (t, d, w) = dimensions(q, q, q, h)?;
+    let (keys, width, _) = dimensions(k, k, v, h)?;
+    if width != d || (causal && t != keys) {
+        return Err(error("incompatible key dimensions"));
+    }
     let mut out = Tensor::zeros(q.shape.clone());
     for i in 0..t {
         for head in 0..h {
@@ -38,10 +52,11 @@ pub fn flash(q: &Tensor, k: &Tensor, v: &Tensor, h: usize) -> Result<Tensor> {
             let dst = &mut out.data[row..row + w];
             let mut max = f64::NEG_INFINITY;
             let mut sum = 0.;
-            for tile in (0..=i).step_by(32) {
+            let end = if causal { i + 1 } else { keys };
+            for tile in (0..end).step_by(32) {
                 let mut scores = [0.; 32];
                 let mut next = max;
-                let active = &mut scores[..(i + 1 - tile).min(32)];
+                let active = &mut scores[..(end - tile).min(32)];
                 for (j, s) in active.iter_mut().enumerate() {
                     let pos = (tile + j) * d + off;
                     *s = score(&q.data[row..row + w], &k.data[pos..pos + w]);
@@ -75,13 +90,15 @@ pub(crate) fn backward(
     h: usize,
     out: &Tensor,
     g: &Tensor,
+    causal: bool,
 ) -> Result<[Tensor; 3]> {
-    let (t, d, w) = dimensions(q, k, v, h)?;
-    let [mut dq, mut dk, mut dv] = std::array::from_fn(|_| Tensor::zeros(q.shape.clone()));
+    let (t, d, w) = dimensions(q, q, q, h)?;
+    let [mut dq, mut dk, mut dv] = [q, k, v].map(|x| Tensor::zeros(x.shape.clone()));
     for i in 0..t {
         for head in 0..h {
             let row = i * d + head * w;
-            let logits: Vec<_> = (0..=i)
+            let count = if causal { i + 1 } else { k.shape()[0] };
+            let logits: Vec<_> = (0..count)
                 .map(|j| {
                     let b = j * d + head * w;
                     score(&q.data[row..row + w], &k.data[b..b + w])
@@ -202,7 +219,7 @@ impl Decoder {
             .unwrap())
     }
 }
-fn norm(t: &mut Tape, x: Var) -> Result<Var> {
+pub(super) fn norm(t: &mut Tape, x: Var) -> Result<Var> {
     let width = t.value(x).shape()[1];
     let sq = t.mul(x, x)?;
     let sum = t.sum_axis(sq, 1)?;
