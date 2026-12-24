@@ -33,6 +33,13 @@ name = "kalmar-core"
 version = "0.1.0"
 
 [[package]]
+name = "kalmar-io"
+version = "0.1.0"
+dependencies = [
+ "kalmar-core",
+]
+
+[[package]]
 name = "kalmar-metrics"
 version = "0.1.0"
 dependencies = [
@@ -70,6 +77,13 @@ version = "0.1.0"
 dependencies = [
  "kalmar-core",
  "matrixmultiply",
+]
+
+[[package]]
+name = "kalmar-text"
+version = "0.1.0"
+dependencies = [
+ "kalmar-core",
 ]
 
 [[package]]

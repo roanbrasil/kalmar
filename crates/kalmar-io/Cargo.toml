@@ -1,0 +1,10 @@
+[package]
+name = "kalmar-io"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure-Rust CSV/JSONL data loading and saving for Kalmar"
+
+[dependencies]
+kalmar-core = { version = "0.1.0", path = "../kalmar-core" }

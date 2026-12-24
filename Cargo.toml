@@ -12,6 +12,8 @@ members = [
     "crates/kalmar-track",
     "crates/kalmar-tensor",
     "crates/kalmar-ml",
+    "crates/kalmar-io",
+    "crates/kalmar-text",
     "crates/kalmar",
 ]
 
