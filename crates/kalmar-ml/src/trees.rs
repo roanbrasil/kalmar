@@ -25,7 +25,10 @@ fn gini_impurity(labels: &[usize], idxs: &[usize]) -> f64 {
         *counts.entry(labels[i]).or_insert(0) += 1;
     }
     let n = idxs.len() as f64;
-    1.0 - counts.values().map(|&c| (c as f64 / n).powi(2)).sum::<f64>()
+    1.0 - counts
+        .values()
+        .map(|&c| (c as f64 / n).powi(2))
+        .sum::<f64>()
 }
 
 #[derive(Debug, Clone)]
@@ -199,7 +202,9 @@ impl Predictor<Matrix> for FittedDecisionTree {
                 got: x.cols,
             });
         }
-        Ok((0..x.rows).map(|r| self.root.predict_row(x.row(r))).collect())
+        Ok((0..x.rows)
+            .map(|r| self.root.predict_row(x.row(r)))
+            .collect())
     }
 }
 
@@ -208,7 +213,10 @@ struct Lcg(u64);
 
 impl Lcg {
     fn next_usize(&mut self, upper: usize) -> usize {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         ((self.0 >> 32) as usize) % upper
     }
 }
@@ -313,12 +321,7 @@ mod tests {
 
     #[test]
     fn decision_tree_separates_or_gate() {
-        let x = Matrix::new(
-            4,
-            2,
-            vec![0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0],
-        )
-        .unwrap();
+        let x = Matrix::new(4, 2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0]).unwrap();
         let y = vec![0, 1, 1, 1];
         let model = DecisionTreeClassifier {
             max_depth: 3,
@@ -331,12 +334,7 @@ mod tests {
 
     #[test]
     fn random_forest_classifies_linearly_separable_data() {
-        let x = Matrix::new(
-            6,
-            1,
-            vec![0.0, 1.0, 2.0, 10.0, 11.0, 12.0],
-        )
-        .unwrap();
+        let x = Matrix::new(6, 1, vec![0.0, 1.0, 2.0, 10.0, 11.0, 12.0]).unwrap();
         let y = vec![0, 0, 0, 1, 1, 1];
         let model = RandomForestClassifier {
             n_estimators: 15,
