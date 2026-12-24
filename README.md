@@ -11,7 +11,7 @@
   <a href="docs/tutorials/getting-started.md"><strong>Tutorial</strong></a> ·
   <a href="notebook/README.md"><strong>Rust Notebook</strong></a> ·
   <a href="samples/README.md"><strong>Samples</strong></a> ·
-  <a href="https://github.com/roanbrasil/kalmar/releases/tag/v0.1.0"><strong>Release v0.1.0</strong></a>
+  <a href="https://github.com/roanbrasil/kalmar/releases/tag/v0.2.0"><strong>Release v0.2.0</strong></a>
 </p>
 
 ## Quick Start
@@ -38,17 +38,21 @@ fn main() -> Result<()> {
 
 | Crate | Purpose | crates.io |
 | :--- | :--- | :--- |
-| [`kalmar`](crates/kalmar) | Umbrella crate re-exporting modules behind feature flags | ✅ `v0.1.0` |
-| [`kalmar-core`](crates/kalmar-core) | `Estimator`, `Transformer`, `Predictor`, `Matrix`, `KalmarError` | ✅ `v0.1.0` |
-| [`kalmar-metrics`](crates/kalmar-metrics) | Classification, regression, `roc_auc`, `average_precision`, `log_loss`, `brier_score`, `expected_calibration_error`, ranking (`mrr`, `ndcg_at_k`, `precision_at_k`, `recall_at_k`), clustering (`silhouette_score`, `davies_bouldin_score`) | ✅ `v0.1.0` |
-| [`kalmar-stats`](crates/kalmar-stats) | Correlations, hypothesis tests (`t_test_ind`, `t_test_paired`, `anova`, `chi2_independence`, `mann_whitney_u`, `ks_2samp`), drift (`psi`, `js_divergence`, `wasserstein_1d`), time series (`exponential_smoothing`, `seasonal_decompose`), `math` (`cosine_similarity`, `quantile`, `iqr`, `welch_t_stat`) | ✅ `v0.1.0` |
-| [`kalmar-pipeline`](crates/kalmar-pipeline) | `StandardScaler`, `MinMaxScaler`, `KFold`, `SimpleImputer`, `OneHotEncoder`, `StratifiedKFold` | ✅ `v0.1.0` |
-| [`kalmar-viz`](crates/kalmar-viz) | Declarative Vega-Lite v5 JSON chart specs for HTML & AIDE Studio | ✅ `v0.1.0` |
-| [`kalmar-xai`](crates/kalmar-xai) | Permutation importance & partial dependence | ✅ `v0.1.0` |
-| [`kalmar-ml`](crates/kalmar-ml) | 23 algorithms: linear, logistic, trees, ensembles, clustering, PCA, semi-supervised, online, bandits, causal & conformal | ✅ `v0.1.0` |
-| [`kalmar-tensor`](crates/kalmar-tensor) | Dense `Tensor` with broadcasting, tensor autograd (`autograd::Tape`), and `nn::{Linear, Mlp, Params, Adam, Optimizer}` to train networks | ✅ `v0.1.0` |
-| [`kalmar-opt`](crates/kalmar-opt) | `GridSearch` & `RandomSearch` HPO | ✅ `v0.1.0` |
-| [`kalmar-track`](crates/kalmar-track) | Local-first experiment tracking & model registry | ✅ `v0.1.0` |
+| [`kalmar`](crates/kalmar) | Umbrella crate re-exporting modules behind feature flags | ✅ `v0.2.0` |
+| [`kalmar-core`](crates/kalmar-core) | `Estimator`, `Transformer`, `Predictor`, `Matrix`, `KalmarError` | ✅ `v0.2.0` |
+| [`kalmar-metrics`](crates/kalmar-metrics) | Classification, regression, `roc_auc`, `average_precision`, `log_loss`, `brier_score`, `expected_calibration_error`, ranking (`mrr`, `ndcg_at_k`, `precision_at_k`, `recall_at_k`), clustering (`silhouette_score`, `davies_bouldin_score`) | ✅ `v0.2.0` |
+| [`kalmar-stats`](crates/kalmar-stats) | Correlations, hypothesis tests (`t_test_ind`, `t_test_paired`, `anova`, `chi2_independence`, `mann_whitney_u`, `ks_2samp`), drift (`psi`, `js_divergence`, `wasserstein_1d`), time series (`exponential_smoothing`, `seasonal_decompose`), `math` (`cosine_similarity`, `quantile`, `iqr`, `welch_t_stat`) | ✅ `v0.2.0` |
+| [`kalmar-pipeline`](crates/kalmar-pipeline) | `StandardScaler`, `MinMaxScaler`, `KFold`, `SimpleImputer`, `OneHotEncoder`, `StratifiedKFold` | ✅ `v0.2.0` |
+| [`kalmar-viz`](crates/kalmar-viz) | Declarative Vega-Lite v5 JSON chart specs for HTML & AIDE Studio | ✅ `v0.2.0` |
+| [`kalmar-xai`](crates/kalmar-xai) | Permutation importance & partial dependence | ✅ `v0.2.0` |
+| [`kalmar-ml`](crates/kalmar-ml) | 23 algorithms: linear, logistic, trees, ensembles, clustering, PCA, semi-supervised, online, bandits, causal & conformal | ✅ `v0.2.0` |
+| [`kalmar-tensor`](crates/kalmar-tensor) | Dense `Tensor` with broadcasting, tensor autograd (`autograd::Tape`), and `nn::{Linear, Mlp, Params, Adam, Optimizer}` to train networks | ✅ `v0.2.0` |
+| [`kalmar-opt`](crates/kalmar-opt) | `GridSearch` & `RandomSearch` HPO | ✅ `v0.2.0` |
+| [`kalmar-track`](crates/kalmar-track) | Local-first experiment tracking & model registry | ✅ `v0.2.0` |
+| [`kalmar-io`](crates/kalmar-io) | Reads and writes CSV as a `Matrix` | ✅ `v0.2.0` |
+| [`kalmar-text`](crates/kalmar-text) | Tokens, text chunks and BM25 search | ✅ `v0.2.0` |
+| [`kalmar-ts`](crates/kalmar-ts) | Smoothing, Holt forecasts and z-score anomalies | ✅ `v0.2.0` |
+| [`kalmar-notebook`](crates/kalmar-notebook) | Reads Markdown notebooks, and helpers for Rust notebooks | ✅ `v0.2.0` |
 
 ## Benchmarks
 
