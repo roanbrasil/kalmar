@@ -1,0 +1,250 @@
+//! Each private workspace owns a long-lived Evcxr process in a networkless container.
+use rustc_lexer::{tokenize, TokenKind};
+use std::{
+    io::{Read, Write},
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::mpsc::{self, Receiver},
+    time::{Duration, Instant},
+};
+
+pub fn id() -> String {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).expect("OS random source");
+    format!("{:032x}", u128::from_be_bytes(bytes))
+}
+fn single_line(src: &str) -> Result<String, String> {
+    let mut offset = 0;
+    let mut result = String::new();
+    for tok in tokenize(src) {
+        let s = &src[offset..offset + tok.len];
+        offset += tok.len;
+        match tok.kind {
+            TokenKind::Whitespace
+            | TokenKind::LineComment
+            | TokenKind::BlockComment { terminated: true } => result.push(' '),
+            TokenKind::BlockComment { terminated: false } => {
+                return Err("Comentário incompleto".into())
+            }
+            _ if s.contains(['\n', '\r']) => {
+                return Err("Use \\n em literais com múltiplas linhas".into())
+            }
+            _ => result.push_str(s),
+        }
+    }
+    if result.trim_start().starts_with(':') {
+        return Err("Apenas células Rust são aceitas".into());
+    }
+    Ok(result)
+}
+
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+pub struct Kernel {
+    stop: Arc<AtomicBool>,
+    name: String,
+    child: Child,
+    input: ChildStdin,
+    rx: Receiver<Vec<u8>>,
+}
+fn kill(name: &str) {
+    if name.starts_with("kalmar-run-") {
+        let _ = Command::new("docker").args(["rm", "-f", name]).output();
+    }
+}
+impl Drop for Kernel {
+    fn drop(&mut self) {
+        if self.name.starts_with("cpu-") {
+            let _ = self.child.kill();
+            let _ = std::fs::remove_dir_all(format!(".kalmar/{}", self.name));
+        } else {
+            kill(&self.name);
+        }
+        let _ = self.child.wait();
+    }
+}
+impl Kernel {
+    pub fn start(
+        name: String,
+        gpu: bool,
+        libs: &[String],
+        stop: Arc<AtomicBool>,
+    ) -> Result<Self, String> {
+        if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            || !(name.starts_with("cpu-") || name.starts_with("kalmar-run-"))
+        {
+            return Err("Identificador inválido".into());
+        }
+        let mut cmd = Command::new("docker");
+        cmd.args([
+            "run",
+            "--rm",
+            "--pull=never",
+            "-i",
+            "--network=none",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--user=1000:1000",
+            "--memory=4g",
+            "--cpus=4",
+            "--pids-limit=256",
+            "--tmpfs",
+            "/tmp:exec,nosuid,size=2g,mode=1777",
+            "--name",
+            &name,
+        ]);
+        if gpu {
+            cmd.args(["--runtime=nvidia", "--gpus", "all"]);
+            for (i, path) in libs.iter().enumerate() {
+                cmd.args([
+                    "--mount",
+                    &format!("type=bind,src={path},dst=/gpu/{i},readonly"),
+                ]);
+            }
+        }
+        cmd.arg("kalmar-rust:local");
+        if name.starts_with("cpu-") {
+            std::fs::create_dir(format!(".kalmar/{name}")).map_err(|e| e.to_string())?;
+            cmd = Command::new("bash");
+            cmd.args(["notebook/cpu.sh", &name]);
+        }
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let input = child.stdin.take().unwrap();
+        let mut reader = child.stdout.take().unwrap();
+        let (tx, rx) = mpsc::sync_channel(32);
+        std::thread::spawn(move || {
+            let mut bytes = [0u8; 8192];
+            while let Ok(n) = reader.read(&mut bytes) {
+                if n == 0 || tx.send(bytes[..n].to_vec()).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut k = Self {
+            stop,
+            name,
+            child,
+            input,
+            rx,
+        };
+        k.read_prompt()?;
+        for line in [
+            ":dep kalmar-notebook = { path = \"/opt/kalmar/crates/kalmar-notebook\" }",
+            "use kalmar_notebook::*;",
+        ] {
+            let (ok, msg) = k.line(line)?;
+            if !ok {
+                return Err(msg);
+            }
+        }
+        Ok(k)
+    }
+    fn read_prompt(&self) -> Result<(bool, String), String> {
+        let start = Instant::now();
+        let mut bytes = Vec::new();
+        loop {
+            let timeout = Duration::from_secs(120).saturating_sub(start.elapsed());
+            if self.stop.load(Ordering::Relaxed) || timeout.is_zero() {
+                return Err("Kernel interrompido ou tempo esgotado".into());
+            }
+            let buf = match self
+                .rx
+                .recv_timeout(timeout.min(Duration::from_millis(100)))
+            {
+                Ok(b) => b,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(_) => {
+                    return Err(format!(
+                        "Kernel finalizado. {}",
+                        String::from_utf8_lossy(&bytes)
+                    ))
+                }
+            };
+            bytes.extend(buf);
+            if bytes.len() > 1_500_000 {
+                return Err("Limite de saída excedido".into());
+            }
+            if bytes.ends_with(b"\x1b[33m>> \x1b[0m") {
+                let text = String::from_utf8_lossy(&bytes);
+                let ok = !text.contains('\u{92}');
+                let mut out = String::new();
+                let mut esc = false;
+                for c in text.chars() {
+                    if c == '\x1b' {
+                        esc = true;
+                    }
+                    if esc {
+                        if c == 'm' {
+                            esc = false;
+                        }
+                        continue;
+                    }
+                    if c == '\n' || c == '\t' || !c.is_control() {
+                        out.push(c);
+                    }
+                }
+                return Ok((ok, out.trim_end_matches(">> ").trim_end().to_owned()));
+            }
+        }
+    }
+    fn line(&mut self, s: &str) -> Result<(bool, String), String> {
+        writeln!(self.input, "{s}").map_err(|e| e.to_string())?;
+        self.read_prompt()
+    }
+    pub fn eval(&mut self, source: &str) -> Result<(bool, String), String> {
+        match single_line(source) {
+            Ok(s) if s.trim().is_empty() => Ok((true, String::new())),
+            Ok(s) => self.line(&s),
+            Err(e) => Ok((false, e)),
+        }
+    }
+    pub fn upload(&self, name: &str, bytes: &[u8]) -> Result<(), String> {
+        if !(name.ends_with(".csv") || name.ends_with(".parquet"))
+            || name.len() > 100
+            || !name
+                .bytes()
+                .all(|x| x.is_ascii_alphanumeric() || b"-_.".contains(&x))
+        {
+            return Err("Nome de arquivo inválido".into());
+        }
+        if self.name.starts_with("cpu-") {
+            return std::fs::write(format!(".kalmar/{}/{name}", self.name), bytes)
+                .map_err(|e| e.to_string());
+        }
+        let mut proc = Command::new("docker")
+            .args([
+                "exec",
+                "-i",
+                &self.name,
+                "sh",
+                "-c",
+                "cat > \"$1\"",
+                "upload",
+                &format!("/tmp/{name}"),
+            ])
+            .stdin(Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let result = proc.stdin.take().unwrap().write_all(bytes);
+        let status = proc.wait().map_err(|e| e.to_string())?;
+        result.map_err(|e| e.to_string())?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err("Falha ao carregar dados".into())
+        }
+    }
+}
+#[test]
+fn lines() {
+    assert_eq!(
+        single_line("let a=\"//\";// test\n a").unwrap().trim(),
+        "let a=\"//\";  a"
+    );
+    assert!(single_line("//x\n:foo").is_err());
+}

@@ -1,0 +1,10 @@
+[package]
+name = "kalmar-kernel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+rustc_lexer="0.1"
+getrandom="0.4"

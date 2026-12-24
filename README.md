@@ -9,6 +9,7 @@
 <p align="center">
   <a href="https://crates.io/crates/kalmar"><img src="https://img.shields.io/crates/v/kalmar.svg" alt="crates.io"/></a>
   <a href="docs/tutorials/getting-started.md"><strong>Tutorial</strong></a> ·
+  <a href="notebook/README.md"><strong>Rust Notebook</strong></a> ·
   <a href="samples/README.md"><strong>Samples</strong></a> ·
   <a href="https://github.com/roanbrasil/kalmar/releases/tag/v0.1.0"><strong>Release v0.1.0</strong></a>
 </p>

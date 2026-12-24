@@ -1,0 +1,881 @@
+<!doctype html>
+<html lang="pt-BR">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';connect-src 'self';img-src data:;base-uri 'none';form-action 'none'"
+  />
+  <title>Kalmar • Laboratório Rust</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      font: 14px system-ui;
+      color: #1a3143;
+      background: #f6f8fa;
+    }
+    button,
+    input,
+    textarea,
+    select {
+      font: inherit;
+      color: inherit;
+    }
+    button,
+    select {
+      background: white;
+      border: 1px solid #d8e0e7;
+      border-radius: 7px;
+      padding: 7px 11px;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #e2f5ef;
+      color: #08755e;
+    }
+    aside {
+      position: fixed;
+      inset: 0 auto 0 0;
+      width: 228px;
+      background: #102535;
+      color: #c7d7e0;
+      padding: 25px 16px;
+      overflow: auto;
+    }
+    aside button {
+      display: block;
+      text-align: left;
+      width: 100%;
+      background: none;
+      border: 0;
+      margin: 4px 0;
+      padding: 11px;
+    }
+    aside b {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: white;
+      font-size: 23px;
+      letter-spacing: -1px;
+      margin: 0 10px 40px;
+    }
+    aside small {
+      display: block;
+      font-weight: bold;
+      letter-spacing: 2px;
+      font-size: 10px;
+      margin: 30px 10px 14px;
+      color: #8aa7b9;
+    }
+    .active {
+      background: #18434a;
+      color: #74e1ca;
+    }
+    main {
+      margin-left: 228px;
+    }
+    header,
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      background: white;
+      padding: 14px 4%;
+      border-bottom: 1px solid #dfe6eb;
+      flex-wrap: wrap;
+    }
+    header input {
+      font-size: 19px;
+      font-weight: 650;
+      flex: 1;
+      min-width: 130px;
+      border: 0;
+    }
+    nav {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      padding-block: 10px;
+    }
+    #status {
+      margin-left: auto;
+      font-size: 12px;
+      color: #007e6a;
+    }
+    .primary {
+      background: #087963;
+      color: white;
+      border-color: #087963;
+    }
+    #book {
+      max-width: 1080px;
+      margin: auto;
+      padding: 20px 5% 100px 8%;
+    }
+    article {
+      position: relative;
+      background: white;
+      border: 1px solid #dae3e9;
+      border-radius: 10px;
+      margin: 16px 0;
+      box-shadow: 0 2px 3px #1b3e5006;
+    }
+    article:focus-within,
+    .selected {
+      border-color: #13a28a;
+      box-shadow: 0 0 0 2px #13a28a1f;
+    }
+    article > button {
+      position: absolute;
+      left: -50px;
+      top: 7px;
+      color: #07765e;
+      border: 0;
+      background: transparent;
+    }
+    section {
+      display: flex;
+      align-items: center;
+      padding: 5px 10px;
+      color: #687f90;
+      font-size: 12px;
+    }
+    section button,
+    section select {
+      padding: 5px 8px;
+      border: 0;
+      background: none;
+    }
+    section span {
+      margin-right: auto;
+    }
+    textarea,
+    pre {
+      font:
+        14px/1.65 ui-monospace,
+        monospace;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    textarea {
+      width: 100%;
+      display: block;
+      padding: 10px 18px 18px;
+      border: 0;
+      outline: 0;
+      resize: vertical;
+      border-radius: 10px;
+      color: #254486;
+      tab-size: 4;
+    }
+    output {
+      display: block;
+      overflow: auto;
+      max-height: 460px;
+    }
+    pre {
+      margin: 0;
+      padding: 14px 18px;
+      background: #f2f7f8;
+    }
+    output:not(:empty) {
+      border-top: 1px solid #e3e9ef;
+    }
+    .md {
+      background: transparent;
+      border-color: transparent;
+      box-shadow: none;
+    }
+    .md output {
+      border: none;
+      line-height: 1.65;
+      color: #476071;
+    }
+    .md h1,
+    .md h2 {
+      letter-spacing: -0.8px;
+      color: #102535;
+      margin: 0;
+    }
+    h1 {
+      font-size: 30px;
+    }
+    .md p {
+      margin: 6px 0;
+    }
+    .md section,
+    .md > button {
+      display: none;
+    }
+    .md:hover section,
+    .md:hover > button,
+    .md.selected section,
+    .md.selected > button {
+      display: flex;
+    }
+    .md section {
+      position: absolute;
+      right: 0;
+      top: -22px;
+      background: #f6f8fa;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    td,
+    th {
+      padding: 8px 20px;
+      border-bottom: 1px solid #edf1f5;
+    }
+    th {
+      cursor: pointer;
+      background: #edf5f5;
+    }
+    output input {
+      margin: 10px;
+      padding: 6px;
+      border: 1px solid #cedde0;
+    }
+    svg {
+      max-width: 100%;
+    }
+    #msg {
+      color: #b03144;
+      padding: 0 4%;
+      white-space: pre-wrap;
+    }
+    .err pre {
+      color: #a63037;
+      background: #fff4f2;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-width: 850px) {
+      aside {
+        position: static;
+        width: auto;
+        padding: 8px;
+      }
+      aside b,
+      aside small {
+        display: none;
+      }
+      aside button {
+        width: auto;
+        display: inline-block;
+        padding: 5px;
+        font-size: 12px;
+      }
+      main {
+        margin: 0;
+      }
+      #book {
+        padding-left: 45px;
+      }
+      article > button {
+        left: -42px;
+      }
+      nav button {
+        font-size: 12px;
+        padding: 6px;
+      }
+    }
+  </style>
+  <aside>
+    <b
+      ><svg
+        width="32"
+        height="34"
+        viewBox="0 0 32 34"
+        fill="none"
+        stroke="#54dfba"
+        stroke-width="4"
+        stroke-linecap="round"
+      >
+        <path d="M4 4v26M26 4 13 17l13 13M14 4 5 13m9 17-9-9" /></svg
+      >kalmar</b
+    ><small>LABORATÓRIOS</small>
+    <div id="labs"></div>
+    <small>ARQUIVOS</small>
+    <button onclick="upload.click()">↥　CSV ou Parquet</button
+    ><input hidden id="upload" type="file" accept=".csv,.parquet" />
+    <button onclick="openfile.click()">↗　Abrir notebook</button
+    ><input hidden id="openfile" type="file" accept=".ipynb,.json" />
+    <button onclick="downloadBook(false)">↓　Notebook .ipynb</button
+    ><button onclick="downloadBook(true)">↓　Código .rs</button>
+  </aside>
+  <main>
+    <header>
+      <input id="titlebox" aria-label="Título" /><span id="saved"></span
+      ><button onclick="save()">Salvar</button
+      ><button onclick="share()">Compartilhar</button>
+    </header>
+    <nav>
+      <button class="primary" onclick="allCells()">▶　Executar tudo</button
+      ><button onclick="insert('rust')">＋ Rust</button
+      ><button onclick="insert('md')">＋ Markdown</button
+      ><button onclick="stopKernel()">■ Reiniciar</button
+      ><button onclick="clearOut()">Limpar</button
+      ><button onclick="undo()">↶</button><span id="status"></span>
+    </nav>
+    <div id="msg"></div>
+    <div id="book"></div>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      el = (tag, t) => {
+        let e = document.createElement(tag);
+        if (t != null) e.textContent = t;
+        return e;
+      };
+    const key = location.hash.slice(1);
+    const examples = {
+      "Energia solar": [
+        "# Produção de energia solar\nExplore 12 medições, ajuste uma regressão linear e compare previsões. Use **Shift + Enter** para avançar ou **Executar tudo** para rodar em sequência.",
+        'let file = "/data/data/energy.csv";\nlet x: Vec<f64> = column(file, "sun_hours")?;\nlet y: Vec<f64> = column(file, "energy_kwh")?;\ntable(file)?;',
+        "## Horas de sol e geração\nCada ponto mostra a energia produzida em um dia.",
+        'chart(&scatter("Produção diária", &x, &y, "Horas de sol", "Energia (kWh)")?);',
+        "## Experimentos\nCompare o ajuste no conjunto de treino com a previsão pela média.",
+        "let features: Matrix = Matrix::new(x.len(),1,x.clone())?;\nlet model: FittedLinearRegression = LinearRegression.fit(&features,&y)?;\nlet pred: Vec<f64> = model.predict(&features)?;\nlet mut tracker: Tracker = Tracker::new();",
+        'for (name, p) in [("Média",vec![mean(&y)?;y.len()]),("Linear",pred.clone())] {\n    let run = tracker.start_run("solar");\n    tracker.log_param(&run,"modelo",name);\n    tracker.log_metric(&run,"r2",r2_score(&y,&p)?);\n    println!("{} · MAE {:.4} · R² {:.4}",name,mae(&y,&p)?,r2_score(&y,&p)?);\n}',
+      ],
+      "CSV e Parquet": [
+        "# Dados colunares",
+        'let pq = "/data/data/energy.parquet";\ntable(pq)?;',
+        'println!("{}",describe(pq)?);',
+        'assert_eq!(column(pq,"energy_kwh")?,column("/data/data/energy.csv","energy_kwh")?);',
+      ],
+      "Tensores N-D": [
+        "# Tensores em lote\nDois lotes com uma linha e duas colunas. Permute os últimos eixos para obter um produto por lote.",
+        "let a: Tensor = Tensor::from_vec(vec![2,1,2],vec![1.,2.,3.,4.])?;",
+        "let b: Tensor = a.permute(&[0,2,1])?;\na.batch_matmul(&b)?",
+        "a.broadcast_to(&[2,3,2])?.sum_axis(1)?",
+        "a.slice_axis(2, 0..1)?",
+        "a.softmax_axis(2)?",
+        "a.batch_matmul_backward(&b,&Tensor::ones(vec![2,1,1]))?",
+      ],
+      "Atenção e KV": [
+        "# Atenção causal em blocos\nCada chamada inclui um token no cache. As duas cabeças normalizam os escores separadamente. O softmax online evita materializar a matriz quadrada de atenção. Referência em CPU inspirada em FlashAttention.",
+        "let mut cache: KvCache = KvCache::default();\nlet q: [f64;4] = [1.,0.,0.,1.];",
+        "cache.step(&q,&q,&[1.,2.,3.,4.],2,1)?",
+        "cache.step(&q,&[0.;4],&[5.,6.,7.,8.],2,1)?",
+      ],
+      "IEEE 754 e SIMD": [
+        "# Precisão e arredondamento\nSinal, expoente, fração e arredondamento para o par mais próximo em caso de empate.",
+        'for v in [-0.,f32::from_bits(1),2.5,3.5,f32::INFINITY,f32::NAN] { println!("{}",ieee(v)); }',
+        'let z = [1e16,1.,-1e16];\nprintln!("Direta {} · compensada {} · SIMD ou escalar {}", z.iter().sum::<f64>(),compensated(&z),simd_sum(&[1.;19]));',
+      ],
+      "CUDA · GEMM": [
+        "# GEMM e memória\nEscolha 37 para exercitar bordas fora do bloco de 16. Compare o acesso à memória global com blocos em memória compartilhada, duas colunas por thread e laço desenrolado. Observe banda útil e tempo de kernel separados da transferência.",
+        'gpu("gemm",37)?;',
+        'gpu("batch",64)?;',
+      ],
+      "CUDA · Padrões": [
+        "# Paralelismo\nCompare scan de Kogge–Stone com dois buffers e troca entre lanes do warp. Para dados esparsos, compare a acumulação atômica COO com uma linha por thread em CSR.",
+        'gpu("scan",127)?;',
+        'gpu("sparse",32)?;',
+        "## Grafos e programação dinâmica\nA busca avança por fronteiras. Na subsequência comum, cada diagonal depende das anteriores.",
+        'gpu("algorithms",32)?;',
+      ],
+      "CUDA · Campos e CNN": [
+        "# Campos e convoluções\nUma thread por ponto da malha. Compare o potencial com a referência em CPU.",
+        'gpu("fields",32)?;',
+        "## cuDNN\nConvolução seguida de ReLU e pooling.",
+        'gpu("cnn",32)?;',
+      ],
+      "Multi-GPU": [
+        "# Múltiplas GPUs\nRequer pelo menos duas GPUs visíveis.",
+        'gpu("multi",64)?;',
+      ],
+      "Novo notebook": ["# Sem título", ""],
+    };
+    let doc,
+      selected = 0,
+      busy = false,
+      serial = 0,
+      timer,
+      last,
+      gpuMode = false,
+      writing = false,
+      dirty = false,
+      epoch = 0;
+    const statusLabel = $("status"),
+      notice = (e) => ($("msg").textContent = String(e));
+    async function api(op, body = "", headers = {}) {
+      let r = await fetch("/api/" + op, {
+        method: "POST",
+        headers: { "x-kalmar-key": key, ...headers },
+        body,
+      });
+      if (!r.ok) throw Error(await r.text());
+      return r.json();
+    }
+    function change() {
+      dirty = true;
+      $("saved").textContent = "Alterado";
+      clearTimeout(timer);
+      timer = setTimeout(save, 900);
+    }
+    async function save() {
+      if (writing) {
+        dirty = true;
+        return;
+      }
+      writing = true;
+      dirty = false;
+      try {
+        doc.revision = await api("save", JSON.stringify(doc));
+        $("saved").textContent = "Salvo";
+      } catch (e) {
+        notice(e);
+        $("saved").textContent = "Erro ao salvar";
+      } finally {
+        writing = false;
+        if (dirty) change();
+      }
+    }
+    function setBusy(v) {
+      busy = v;
+      statusLabel.textContent = v
+        ? "◌ Executando…"
+        : "● Rust  ·  " + (gpuMode ? "GPU" : "CPU");
+    }
+    function replace(title, cells) {
+      if (busy) return;
+      if (
+        doc.cells &&
+        !confirm(
+          "Substituir as células atuais? Exporte uma cópia para preservá-las.",
+        )
+      )
+        return;
+      last = structuredClone(doc);
+      doc.title = title;
+      doc.cells = cells;
+      selected = 0;
+      render();
+      change();
+    }
+    function lab(name) {
+      replace(
+        name,
+        examples[name].map((source) => ({
+          kind: source.startsWith("#") ? "md" : "rust",
+          source,
+        })),
+      );
+    }
+    for (const [i, name] of Object.keys(examples).entries()) {
+      let b = el("button", String(i + 1).padStart(2, "0") + "　" + name);
+      b.onclick = () => lab(name);
+      $("labs").append(b);
+    }
+    function edit(fn) {
+      if (busy) return;
+      last = structuredClone(doc);
+      fn();
+      selected = Math.max(0, Math.min(selected, doc.cells.length - 1));
+      render();
+      change();
+    }
+    function undo() {
+      if (!last?.cells || busy) return;
+      let prev = last;
+      edit(() => {
+        doc.cells = prev.cells;
+        doc.title = prev.title;
+      });
+    }
+    function insert(kind, source = "") {
+      edit(() => {
+        selected = Math.min(selected + 1, doc.cells.length);
+        doc.cells.splice(selected, 0, { kind, source });
+      });
+      if (!busy) focusAt(selected);
+    }
+    function clearOut() {
+      edit(() =>
+        doc.cells.forEach((c) => {
+          delete c.out;
+          delete c.num;
+          delete c.time;
+        }),
+      );
+    }
+    function focusAt(i) {
+      let a = $("book").children[i];
+      if (a) {
+        a.classList.remove("md");
+        a.querySelector("textarea").hidden = false;
+        a.querySelector("textarea").focus();
+      }
+    }
+    function resize(t) {
+      t.style.height = "auto";
+      t.style.height = Math.max(60, t.scrollHeight + 2) + "px";
+    }
+    async function markdown(a, c) {
+      let html = await api("md", c.source);
+      if (
+        !a.isConnected ||
+        a.querySelector("textarea") === document.activeElement
+      )
+        return;
+      let tmp = document.createElement("template");
+      tmp.innerHTML = html;
+      tmp.content
+        .querySelectorAll("a,img")
+        .forEach((n) => n.replaceWith(n.textContent));
+      a.querySelector("output").replaceChildren(tmp.content);
+      a.classList.add("md");
+      a.querySelector("textarea").hidden = true;
+    }
+    function render() {
+      $("titlebox").value = doc.title;
+      [...$("labs").children].forEach((b) =>
+        b.classList.toggle("active", b.textContent.slice(3) === doc.title),
+      );
+      $("book").replaceChildren();
+      doc.cells.forEach((c, i) => {
+        let a = el("article");
+        a.innerHTML =
+          '<button title="Executar">▶</button><section><select><option value=rust>Rust</option><option value=md>Markdown</option></select><span></span><button>↑</button><button>↓</button><button>⧉</button><button>×</button></section><textarea spellcheck=false></textarea><output></output>';
+        $("book").append(a);
+        let t = a.querySelector("textarea"),
+          s = a.querySelector("select"),
+          [go, up, down, copy, del] = a.querySelectorAll("button");
+        a.onpointerdown = () => {
+          selected = i;
+          document.querySelector(".selected")?.classList.remove("selected");
+          a.classList.add("selected");
+        };
+        s.value = c.kind;
+        s.onchange = () =>
+          edit(() => {
+            c.kind = s.value;
+            delete c.out;
+          });
+        up.onclick = () => move(-1);
+        down.onclick = () => move(1);
+        function move(d) {
+          if (doc.cells[i + d])
+            edit(() => {
+              doc.cells.splice(i, 1);
+              doc.cells.splice(i + d, 0, c);
+              selected = i + d;
+            });
+        }
+        copy.onclick = () => {
+          selected = i;
+          insert(c.kind, c.source);
+        };
+        del.onclick = () => edit(() => doc.cells.splice(i, 1));
+        go.onclick = () => run(i);
+        t.value = c.source;
+        resize(t);
+        t.onfocus = () => {
+          selected = i;
+          resize(t);
+        };
+        t.oninput = () => {
+          c.source = t.value;
+          resize(t);
+          a.querySelector("span").textContent = "Modificada";
+          change();
+        };
+        t.onkeydown = async (e) => {
+          if (e.key === "Enter" && (e.shiftKey || e.ctrlKey)) {
+            e.preventDefault();
+            t.blur();
+            if ((await run(i)) && e.shiftKey) {
+              if (i + 1 < doc.cells.length) focusAt(i + 1);
+              else insert("rust");
+            }
+          }
+        };
+        a.ondblclick = () => {
+          if (c.kind === "md") focusAt(i);
+        };
+        if (c.kind === "md") markdown(a, c).catch(notice);
+        else display(a, c);
+      });
+    }
+    function display(a, c) {
+      a.querySelector("span").textContent = c.num
+        ? "[" + c.num + "]　" + c.time + " ms"
+        : "[ ]";
+      let o = a.querySelector("output");
+      o.replaceChildren();
+      o.classList.toggle("err", c.ok === false);
+      for (let line of (c.out || "").split("\n")) {
+        if (!line) continue;
+        try {
+          if (line.startsWith("@table ")) {
+            table(o, JSON.parse(line.slice(7)));
+            continue;
+          }
+          if (line.startsWith("@chart ")) {
+            chart(o, JSON.parse(line.slice(7)));
+            continue;
+          }
+          if (line.startsWith("@heat ")) {
+            let h = JSON.parse(line.slice(6)),
+              m = Math.max(...h.flat().map(Math.abs));
+            let grid = el("table");
+            for (let row of h) {
+              let tr = grid.insertRow();
+              for (let x of row) {
+                let td = tr.insertCell();
+                td.textContent = x.toFixed(2);
+                td.style.background =
+                  "rgba(" +
+                  (x < 0 ? "255,130,80" : "40,184,160") +
+                  "," +
+                  Math.abs(x) / m +
+                  ")";
+              }
+            }
+            o.append(grid);
+            continue;
+          }
+        } catch {}
+        let p = o.lastChild;
+        if (p?.tagName !== "PRE") {
+          p = el("pre");
+          o.append(p);
+        }
+        p.textContent += line + "\n";
+      }
+    }
+    async function run(i) {
+      if (busy) return false;
+      let c = doc.cells[i],
+        a = $("book").children[i],
+        start = performance.now();
+      setBusy(true);
+      notice("");
+      a.querySelector("span").textContent = "Executando…";
+      try {
+        if (c.kind === "md") {
+          await markdown(a, c);
+          return true;
+        }
+        let source = c.source,
+          r = await api("run", source);
+        if (source !== c.source)
+          throw Error("Célula alterada durante execução");
+        Object.assign(c, r, {
+          num: ++serial,
+          time: Math.round(performance.now() - start),
+        });
+        display(a, c);
+        change();
+        return c.ok;
+      } catch (e) {
+        notice(e);
+        a.querySelector("span").textContent = "Falhou";
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    }
+    async function allCells() {
+      let start = epoch;
+      for (let i = 0; i < doc.cells.length && start === epoch; i++)
+        if (!(await run(i))) break;
+    }
+    async function stopKernel() {
+      epoch++;
+      await api("stop");
+      serial = 0;
+      setBusy(false);
+      notice("Kernel reiniciado. Variáveis e uploads foram removidos.");
+    }
+    function table(o, { columns, rows, total }) {
+      let f = el("input"),
+        tb = el("table"),
+        info = el("span"),
+        dir = 1,
+        page = 0,
+        prev = el("button", "‹"),
+        next = el("button", "›");
+      f.placeholder = "Filtrar linhas";
+      o.append(f, prev, next, info, tb);
+      function draw() {
+        let data = rows.filter((r) =>
+          r.join(" ").toLowerCase().includes(f.value.toLowerCase()),
+        );
+        tb.replaceChildren();
+        let tr = tb.insertRow();
+        columns.forEach((name, i) => {
+          let h = el("th", name + " ↕");
+          h.onclick = () => {
+            dir *= -1;
+            rows.sort(
+              (a, b) =>
+                dir *
+                (Number.isFinite(+a[i]) && Number.isFinite(+b[i])
+                  ? a[i] - b[i]
+                  : String(a[i]).localeCompare(String(b[i]))),
+            );
+            draw();
+          };
+          tr.append(h);
+        });
+        for (let r of data.slice(page, page + 6)) {
+          let t = tb.insertRow();
+          for (let x of r) t.insertCell().textContent = x;
+        }
+        prev.disabled = !page;
+        next.disabled = page + 6 >= data.length;
+        info.textContent =
+          "　" +
+          data.length +
+          " de " +
+          total +
+          " linhas · página " +
+          (page / 6 + 1);
+      }
+      prev.onclick = () => {
+        page -= 6;
+        draw();
+      };
+      next.onclick = () => {
+        page += 6;
+        draw();
+      };
+      f.oninput = () => {
+        page = 0;
+        draw();
+      };
+      draw();
+    }
+    function chart(o, s) {
+      let v = s.data.values,
+        xmin = Math.min(0, ...v.map((d) => d.x)),
+        ymin = Math.min(0, ...v.map((d) => d.y)),
+        x = Math.max(1, ...v.map((d) => d.x)) - xmin,
+        y = Math.max(1, ...v.map((d) => d.y)) - ymin,
+        svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 650 260");
+      function add(tag, attrs, text) {
+        let n = document.createElementNS(svg.namespaceURI, tag);
+        for (let k in attrs) n.setAttribute(k, attrs[k]);
+        if (text) n.textContent = text;
+        svg.append(n);
+        return n;
+      }
+      add("text", { x: 18, y: 24 }, s.title + " · " + s.encoding.y.title);
+      for (let i = 0; i <= 4; i++) {
+        let h = 215 - 42 * i;
+        add("path", { d: "M60 " + h + "H620", stroke: "#dedfe8" });
+        add("text", { x: 12, y: h + 4 }, (ymin + (y * i) / 4).toFixed(1));
+        add("text", { x: 55 + 138 * i, y: 235 }, (xmin + (x * i) / 4).toFixed(1));
+      }
+      for (let d of v) {
+        let p = add("circle", {
+          cx: 60 + (552 * (d.x - xmin)) / x,
+          cy: 215 - (168 * (d.y - ymin)) / y,
+          r: 6,
+          fill: "#078a75",
+        });
+        let t = document.createElementNS(svg.namespaceURI, "title");
+        t.textContent = d.x + " · " + d.y;
+        p.append(t);
+      }
+      add("text", { x: 280, y: 255 }, s.encoding.x.title);
+      o.append(svg);
+    }
+    $("titlebox").oninput = (e) => {
+      doc.title = e.target.value;
+      change();
+    };
+    $("upload").onchange = async (e) => {
+      let f = e.target.files[0];
+      if (!f || busy) return;
+      setBusy(true);
+      try {
+        let p = await api("upload", f, { "x-file": f.name });
+        setBusy(false);
+        insert("rust", 'table("' + p + '")?;');
+      } finally {
+        setBusy(false);
+        e.target.value = "";
+      }
+    };
+    function downloadBook(rs) {
+      let data = rs
+        ? doc.cells
+            .map((c) =>
+              c.kind === "md"
+                ? c.source
+                    .split("\n")
+                    .map((l) => "// " + l)
+                    .join("\n")
+                : c.source,
+            )
+            .join("\n\n")
+        : JSON.stringify({
+            nbformat: 4,
+            nbformat_minor: 4,
+            metadata: { language_info: { name: "rust" } },
+            cells: doc.cells.map((c) => ({
+              cell_type: c.kind === "md" ? "markdown" : "code",
+              metadata: {},
+              source: c.source,
+              ...(c.kind === "rust"
+                ? {
+                    execution_count: c.num || null,
+                    outputs: c.out
+                      ? [{ output_type: "stream", name: "stdout", text: c.out }]
+                      : [],
+                  }
+                : {}),
+            })),
+          });
+      let a = el("a");
+      a.href = URL.createObjectURL(new Blob([data]));
+      a.download = doc.title + (rs ? ".rs" : ".ipynb");
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    }
+    $("openfile").onchange = async (e) => {
+      let f = e.target.files[0],
+        j = JSON.parse(await f.text());
+      replace(
+        f.name,
+        j.cells.map((c) => ({
+          kind: c.cell_type === "markdown" ? "md" : "rust",
+          source: [c.source].flat().join(""),
+        })),
+      );
+      e.target.value = "";
+    };
+    async function share() {
+      if (
+        confirm(
+          "A chave permite executar código nesta sessão. Copiar o link apenas para pessoas de confiança?",
+        )
+      )
+        await navigator.clipboard.writeText(location.href);
+    }
+    addEventListener("unhandledrejection", (e) => notice(e.reason));
+    api("load").then((r) => {
+      doc = r.doc;
+      gpuMode = r.gpu;
+      setBusy(false);
+      if (doc.cells) render();
+      else lab("Energia solar");
+    });
+  </script>
+</html>

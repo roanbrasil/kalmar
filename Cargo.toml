@@ -1,6 +1,11 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/kalmar-compute",
+    "crates/kalmar-data",
+    "crates/kalmar-notebook",
+    "crates/kalmar-kernel",
+    "crates/kalmar-server",
     "crates/kalmar-core",
     "crates/kalmar-metrics",
     "crates/kalmar-stats",

@@ -2,6 +2,7 @@
 
 pub mod autograd;
 pub mod nn;
+mod axes;
 
 use kalmar_core::{KalmarError, Result};
 
@@ -15,7 +16,7 @@ pub struct Tensor {
 impl Tensor {
     /// Creates a tensor from shape and flat row-major data.
     pub fn from_vec(shape: Vec<usize>, data: Vec<f64>) -> Result<Self> {
-        let expected: usize = shape.iter().product();
+        let expected = axes::size(&shape)?;
         if data.len() != expected {
             return Err(KalmarError::LengthMismatch {
                 expected,
@@ -54,7 +55,7 @@ impl Tensor {
     }
 
     pub fn reshape(&self, new_shape: Vec<usize>) -> Result<Self> {
-        let expected: usize = new_shape.iter().product();
+        let expected = axes::size(&new_shape)?;
         if expected != self.data.len() {
             return Err(KalmarError::LengthMismatch {
                 expected,

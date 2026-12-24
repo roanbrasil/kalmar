@@ -90,7 +90,9 @@ fn c_factor(n: usize) -> f64 {
         return 0.0;
     }
     let nf = n as f64;
-    let h = (nf - 1.0).ln() + std::f64::consts::EULER_GAMMA;
+    // Evcxr runs on Rust 1.88, before the standard constant was available.
+    #[allow(clippy::approx_constant)]
+    let h = (nf - 1.0).ln() + 0.577_215_664_901_532_9_f64;
     2.0 * h - (2.0 * (nf - 1.0) / nf)
 }
 

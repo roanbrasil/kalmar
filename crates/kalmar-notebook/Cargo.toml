@@ -1,0 +1,15 @@
+[package]
+name = "kalmar-notebook"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+kalmar-core = { path = "../kalmar-core" }
+kalmar-metrics = { path = "../kalmar-metrics" }
+kalmar-ml = { path = "../kalmar-ml" }
+kalmar-stats = { path = "../kalmar-stats" }
+kalmar-track = { path = "../kalmar-track" }
+kalmar-viz = { path = "../kalmar-viz" }
+kalmar-tensor={path="../kalmar-tensor"}
