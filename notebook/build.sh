@@ -17,6 +17,7 @@ if [[ ${1:-} == --cpu ]]; then
     command -v bwrap >/dev/null
     mkdir -p .kalmar/runtime/bin
     cp target/debug/kalmar-data .kalmar/runtime/bin/
+    bash notebook/vendor.sh .kalmar/runtime/bin
     cp "$ctx/native/bin/evcxr" .kalmar/runtime/bin/
     if ! .kalmar/runtime/bin/evcxr --version >/dev/null 2>&1; then
         cargo install --locked --version 0.21.1 --root .kalmar/runtime --force evcxr_repl

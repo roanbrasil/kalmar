@@ -21,13 +21,17 @@ cargo add kalmar
 ```
 
 ```rust
-use kalmar_core::{Estimator, Matrix, Predictor};
-use kalmar_ml::LinearRegression;
+use kalmar::core::{Estimator, Matrix, Predictor, Result};
+use kalmar::ml::LinearRegression;
 
-let x = Matrix::new(4, 1, vec![1.0, 2.0, 3.0, 4.0])?;
-let y = vec![3.0, 5.0, 7.0, 9.0];
-let model = LinearRegression.fit(&x, &y)?;
-let preds = model.predict(&Matrix::new(1, 1, vec![5.0])?)?;
+fn main() -> Result<()> {
+    let x = Matrix::new(4, 1, vec![1.0, 2.0, 3.0, 4.0])?;
+    let y = vec![3.0, 5.0, 7.0, 9.0];
+    let model = LinearRegression.fit(&x, &y)?;
+    let predicted = model.predict(&Matrix::new(1, 1, vec![5.0])?)?;
+    assert!((predicted[0] - 11.0).abs() < 1e-9);
+    Ok(())
+}
 ```
 
 ## Crates
@@ -41,10 +45,29 @@ let preds = model.predict(&Matrix::new(1, 1, vec![5.0])?)?;
 | [`kalmar-pipeline`](crates/kalmar-pipeline) | `StandardScaler`, `MinMaxScaler`, `KFold`, `SimpleImputer`, `OneHotEncoder`, `StratifiedKFold` | ✅ `v0.1.0` |
 | [`kalmar-viz`](crates/kalmar-viz) | Declarative Vega-Lite v5 JSON chart specs for HTML & AIDE Studio | ✅ `v0.1.0` |
 | [`kalmar-xai`](crates/kalmar-xai) | Permutation importance & partial dependence | ✅ `v0.1.0` |
-| [`kalmar-ml`](crates/kalmar-ml) | 23 algorithms: linear, logistic, trees, ensembles, clustering, PCA, semi-supervised, online, bandits, causal & conformal | ⏳ queued |
-| [`kalmar-tensor`](crates/kalmar-tensor) | Dense `Tensor`, `matmul`, `autograd::Tape`, `nn::{softmax, cross_entropy, Linear, Adam, Optimizer}` | ⏳ queued |
-| [`kalmar-opt`](crates/kalmar-opt) | `GridSearch` & `RandomSearch` HPO | ⏳ queued |
-| [`kalmar-track`](crates/kalmar-track) | Local-first experiment tracking & model registry | ⏳ queued |
+| [`kalmar-ml`](crates/kalmar-ml) | 23 algorithms: linear, logistic, trees, ensembles, clustering, PCA, semi-supervised, online, bandits, causal & conformal | ✅ `v0.1.0` |
+| [`kalmar-tensor`](crates/kalmar-tensor) | Dense `Tensor` with broadcasting, tensor autograd (`autograd::Tape`), and `nn::{Linear, Mlp, Params, Adam, Optimizer}` to train networks | ✅ `v0.1.0` |
+| [`kalmar-opt`](crates/kalmar-opt) | `GridSearch` & `RandomSearch` HPO | ✅ `v0.1.0` |
+| [`kalmar-track`](crates/kalmar-track) | Local-first experiment tracking & model registry | ✅ `v0.1.0` |
+
+## Benchmarks
+
+`python benchmarks/compare.py` runs Kalmar, scikit-learn and PyTorch on the same data, checks that the results agree, and compares the CPU time to fit and predict. Both sides use one thread and 64-bit floats. Where scikit-learn offers several algorithms, it uses the fastest one for this data.
+
+| Model | Kalmar | Reference | Speed | Largest difference | Same result |
+| :--- | ---: | ---: | ---: | ---: | :---: |
+| LinearRegression | 0.86 ms | 2.26 ms | 2.6x | 5e-15 | yes |
+| Ridge | 0.85 ms | 1.21 ms | 1.4x | 5e-15 | yes |
+| LogisticRegression | 28.29 ms | 41.30 ms | 1.5x | 7e-11 | yes |
+| GaussianNB | 1.12 ms | 2.83 ms | 2.5x | 4e-16 | yes |
+| KNeighborsClassifier | 21.51 ms | 45.85 ms | 2.1x | 0e+00 | yes |
+| DecisionTreeClassifier | 12.13 ms | 90.79 ms | 7.5x | 0e+00 | yes |
+| DecisionTreeRegressor | 15.44 ms | 116.05 ms | 7.5x | 2e-16 | yes |
+| GradientBoostingRegressor | 83.63 ms | 1099.52 ms | 13.1x | 1e-16 | yes |
+| RandomForestClassifier | 308.07 ms | 741.70 ms | 2.4x | 5e-03 | yes |
+| MLP training (PyTorch) | 15.11 ms | 27.03 ms | 1.8x | 2e-15 | yes |
+
+Measured on an Intel i9-11900K with scikit-learn 1.7.2 and PyTorch 2.11: 20,000 rows and 10 features, or 20 training steps of a 784-128-10 network. Other sizes and machines give other ratios. The random generators of the forests differ, so that row compares accuracy.
 
 ## Verify locally
 

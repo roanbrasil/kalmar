@@ -1,0 +1,10 @@
+[package]
+name = "kalmar-text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Lightweight text processing, TF-IDF, BM25, and RAG chunking for Kalmar"
+
+[dependencies]
+kalmar-core = { version = "0.2.0", path = "../kalmar-core" }

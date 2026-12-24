@@ -71,21 +71,6 @@ impl Tensor {
             .collect();
         Self::from_vec(shape.to_vec(), data)
     }
-    pub fn sum_axis(&self, axis: usize) -> Result<Self> {
-        let mut shape = self.shape.clone();
-        if axis >= shape.len() {
-            return Err(invalid());
-        }
-        shape.remove(axis);
-        size(&shape)?;
-        let mut out = Self::zeros(shape);
-        for (i, x) in self.data.iter().enumerate() {
-            let mut a = indices(i, &self.shape);
-            a.remove(axis);
-            out.data[offset(&out.shape, &a)] += x;
-        }
-        Ok(out)
-    }
     pub fn batch_matmul(&self, b: &Self) -> Result<Self> {
         let d = self.shape.len().checked_sub(2).ok_or_else(invalid)?;
         if b.shape.len() != d + 2
@@ -212,4 +197,16 @@ fn gradients_and_softmax() {
     assert_eq!(z.softmax_axis(0).unwrap().data(), [0.5; 4]);
     assert_eq!(z.slice_axis(1, 1..2).unwrap().data(), [-500.; 2]);
     assert!(Tensor::from_vec(vec![usize::MAX, 2], vec![]).is_err());
+}
+
+#[test]
+fn shared_batch_operand_accumulates_gradients() {
+    let mut tape = autograd::Tape::new();
+    let x = tape.var(Tensor::from_vec(vec![2, 1, 1], vec![2., -3.]).unwrap());
+    let squared = tape.batch_matmul(x, x).unwrap();
+    let loss = tape.sum(squared);
+    assert_eq!(
+        tape.backward(loss).unwrap().get(x).unwrap().data(),
+        [4., -6.]
+    );
 }

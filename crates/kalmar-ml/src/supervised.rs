@@ -1,12 +1,9 @@
 //! Supervised classical ML algorithms inspired by `scikit-learn`.
 
+use kalmar_core::linalg::{nearest_in_groups, GROUP};
 use kalmar_core::{Estimator, KalmarError, Matrix, Predictor, ProbabilisticPredictor, Result};
 
 use crate::{check, labels, least_squares};
-
-fn sq_dist(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b.iter()).map(|(x, y)| (x - y).powi(2)).sum()
-}
 
 /// k-Nearest Neighbors classifier (`sklearn.neighbors.KNeighborsClassifier`).
 #[derive(Debug, Clone, Copy)]
@@ -17,12 +14,18 @@ pub struct KnnClassifier {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FittedKnnClassifier {
     pub k: usize,
-    pub x_train: Matrix,
     /// Labels in the column order of `predict_proba`.
     pub classes: Vec<usize>,
     /// Class of each training row, as an index into `classes`.
     targets: Vec<usize>,
+    /// Training rows in groups of [`GROUP`]. Each group holds all values of the first feature,
+    /// then of the second, and so on. The last group is padded with NaN.
+    groups: Vec<f64>,
+    n_features: usize,
 }
+
+/// Values of training data compared with all queries before moving on, to stay in the CPU cache.
+const BLOCK: usize = 16 * 1024;
 
 impl Estimator<Matrix, Vec<usize>> for KnnClassifier {
     type Fitted = FittedKnnClassifier;
@@ -35,31 +38,52 @@ impl Estimator<Matrix, Vec<usize>> for KnnClassifier {
                 reason: "must be in 1..=x.rows".into(),
             });
         }
+        let mut groups = vec![f64::NAN; x.rows.div_ceil(GROUP) * GROUP * x.cols];
+        for r in 0..x.rows {
+            let group = &mut groups[r / GROUP * GROUP * x.cols..];
+            for (c, v) in x.row(r).iter().enumerate() {
+                group[c * GROUP + r % GROUP] = *v;
+            }
+        }
         let (classes, targets) = labels::encode(y);
         Ok(FittedKnnClassifier {
             k: self.k,
-            x_train: x.clone(),
             classes,
             targets,
+            groups,
+            n_features: x.cols,
         })
+    }
+}
+
+impl FittedKnnClassifier {
+    /// Squared distance and training row of the `k` nearest neighbors of each query, nearest
+    /// first. Equal distances keep the training order.
+    fn neighbors(&self, x: &Matrix) -> Vec<Vec<(f64, usize)>> {
+        let group_len = GROUP * self.n_features;
+        let groups_per_block = (BLOCK / group_len).max(1);
+        let mut nearest = vec![Vec::with_capacity(self.k + 1); x.rows];
+        for (b, block) in self.groups.chunks(groups_per_block * group_len).enumerate() {
+            let first = b * groups_per_block * GROUP;
+            for (r, found) in nearest.iter_mut().enumerate() {
+                nearest_in_groups(block, first, x.row(r), self.k, found);
+            }
+        }
+        nearest
     }
 }
 
 impl ProbabilisticPredictor<Matrix> for FittedKnnClassifier {
     /// Share of the `k` nearest neighbors in each class.
     fn predict_proba(&self, x: &Matrix) -> Result<Vec<Vec<f64>>> {
-        check::n_features(x, self.x_train.cols)?;
-        Ok((0..x.rows)
-            .map(|r| {
-                let mut neighbors: Vec<(f64, usize)> = (0..self.x_train.rows)
-                    .map(|i| (sq_dist(x.row(r), self.x_train.row(i)), i))
-                    .collect();
-                // Equal distances fall back to the training order, so results are reproducible.
-                neighbors.select_nth_unstable_by(self.k - 1, |a, b| {
-                    a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))
-                });
+        check::n_features(x, self.n_features)?;
+        check::finite("x", &x.data)?;
+        Ok(self
+            .neighbors(x)
+            .iter()
+            .map(|neighbors| {
                 let mut votes = vec![0usize; self.classes.len()];
-                for &(_, i) in &neighbors[..self.k] {
+                for &(_, i) in neighbors {
                     votes[self.targets[i]] += 1;
                 }
                 votes.iter().map(|&v| v as f64 / self.k as f64).collect()
@@ -328,6 +352,40 @@ mod tests {
                 .unwrap()[0][0]
         };
         assert!((proba(1.0) - proba(1e-4)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_long_constant_column_gets_no_weight() {
+        // Adding 0.1 this often drifts far from the exact sum.
+        let rows = 200_000;
+        let value = |i: usize| (i * 7919 % 1009) as f64;
+        let x = (0..rows).flat_map(|i| [0.1, value(i)]).collect();
+        let x = Matrix::new(rows, 2, x).unwrap();
+        let y = (0..rows).map(|i| value(i) + (i * 31 % 7) as f64).collect();
+        assert_eq!(crate::LinearRegression.fit(&x, &y).unwrap().weights[0], 0.0);
+    }
+
+    #[test]
+    fn knn_finds_the_same_neighbors_as_a_full_sort() {
+        // Coarse values create many equal distances, and the sizes cross group and block limits.
+        for (rows, cols) in [(1, 1), (7, 2), (8, 3), (1001, 5), (3000, 11)] {
+            let value = |i: usize| (i * 7919 % 1009 % 6) as f64;
+            let x = Matrix::new(rows, cols, (0..rows * cols).map(value).collect()).unwrap();
+            let queries = Matrix::new(3, cols, (0..3 * cols).map(|i| value(i + 5)).collect());
+            let queries = queries.unwrap();
+            let k = rows.min(9);
+            let model = KnnClassifier { k }.fit(&x, &vec![0; rows]).unwrap();
+            for (r, found) in model.neighbors(&queries).iter().enumerate() {
+                let mut all: Vec<(f64, usize)> = (0..rows)
+                    .map(|i| {
+                        let pairs = x.row(i).iter().zip(queries.row(r));
+                        (pairs.map(|(a, b)| (a - b) * (a - b)).sum(), i)
+                    })
+                    .collect();
+                all.sort_by(|a, b| a.0.total_cmp(&b.0));
+                assert_eq!(found, &all[..k], "{rows} x {cols}");
+            }
+        }
     }
 
     #[test]

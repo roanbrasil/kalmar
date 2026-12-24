@@ -7,4 +7,4 @@ repository.workspace = true
 description = "Declarative Vega-Lite JSON chart specs for Kalmar, HTML, and AIDE Studio"
 
 [dependencies]
-kalmar-core = { version = "0.1.0", path = "../kalmar-core" }
+kalmar-core = { version = "0.2.0", path = "../kalmar-core" }

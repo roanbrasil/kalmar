@@ -4,7 +4,7 @@ COPY bin /opt/bin
 COPY Cargo.toml Cargo.lock /opt/kalmar/
 COPY crates /opt/kalmar/crates
 COPY samples /data
-ENV PATH=/opt/bin:/opt/rust/bin:/usr/bin:/bin HOME=/tmp CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 LD_LIBRARY_PATH=/gpu/0:/gpu/1:/gpu/2
+ENV PATH=/opt/bin:/opt/rust/bin:/usr/bin:/bin HOME=/tmp CARGO_HOME=/opt/bin/cargo-home CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 LD_LIBRARY_PATH=/gpu/0:/gpu/1:/gpu/2
 USER 1000:1000
 WORKDIR /tmp
 ENTRYPOINT ["/bin/sh","-c","exec evcxr --disable-readline --ide-mode 2>&1"]

@@ -1,4 +1,6 @@
 //! Local notebook helpers for Evcxr. Data never leaves the session container.
+mod parser;
+pub use parser::*;
 pub use kalmar_core::{Estimator, Matrix, Predictor};
 pub use kalmar_metrics::{mae, mse, r2_score};
 pub use kalmar_ml::{FittedLinearRegression, LinearRegression};
@@ -48,7 +50,7 @@ pub fn chart(spec: &str) {
     println!("@chart {spec}");
 }
 
-pub use kalmar_tensor::{autograd, nn, Tensor};
+pub use kalmar_tensor::{autograd, backend, nn, npy, Tensor};
 
 pub fn gpu(op: &str, n: usize) -> io::Result<()> {
     print!(

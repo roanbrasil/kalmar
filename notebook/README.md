@@ -45,6 +45,6 @@ Os kernels ficam sem rede. O modo CPU usa Bubblewrap com /usr e as crates acess�
 ## Escopo
 
 - Editor, execução sequencial, estado compartilhado entre células, salvamento, tabelas filtráveis, gráfico de dispersão, métricas e comparação de regressão com uma referência pela média.
-- Tensor denso f64 em CPU com eixos arbitrários, broadcasting explícito, produtos em lote de dimensões compatíveis, derivadas do produto e fita de diferenciação escalar.
-- Atenção causal com cache KV em CPU recebe Q, K e V já projetados. É uma referência para softmax online em blocos. Integração com FlashAttention, treinamento de LLM e diferenciação automática geral de tensores ainda estão em aberto.
+- Tensor denso f64 em CPU com eixos arbitrários, broadcasting explícito, produtos em lote de dimensões compatíveis, derivadas do produto e fita de diferenciação automática tensorial e leitura e escrita de NPY.
+- Atenção causal com cache KV em CPU recebe Q, K e V já projetados. É uma referência para softmax online em blocos. Integração com FlashAttention, treinamento de LLM e diferenciação de todas as operações de eixo ainda estão em aberto.
 - Os kernels CUDA operam sobre exemplos f32. A execução genérica das operações de Tensor em GPU e a validação física em múltiplas GPUs continuam pendentes.

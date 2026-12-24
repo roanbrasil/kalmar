@@ -1,5 +1,6 @@
 //! Logistic regression, binary and multinomial.
 
+use kalmar_core::linalg::{dot, multiply, MatrixView};
 use kalmar_core::{Estimator, KalmarError, Matrix, Predictor, ProbabilisticPredictor, Result};
 
 use crate::{check, labels};
@@ -8,6 +9,9 @@ use crate::{check, labels};
 /// quadratic, so that last step already leaves an error near the precision of `f64`.
 const TOLERANCE: f64 = 1e-10;
 const MAX_NEWTON_STEPS: usize = 200;
+/// With at most this many parameters, building the Hessian matrix is cheaper than multiplying by
+/// it implicitly in every iteration of conjugate gradients.
+const MAX_DENSE_HESSIAN: usize = 128;
 
 /// L2-regularized logistic regression (`sklearn.linear_model.LogisticRegression`).
 ///
@@ -60,13 +64,15 @@ impl Estimator<Matrix, Vec<usize>> for LogisticRegression {
                 *m += v / x.rows as f64;
             }
         }
-        let mut centered = x.clone();
-        for row in centered.data.chunks_exact_mut(x.cols) {
-            row.iter_mut().zip(&means).for_each(|(v, m)| *v -= m);
+        let mut design = Vec::with_capacity(x.rows * (x.cols + 1));
+        for row in x.data.chunks_exact(x.cols) {
+            design.extend(row.iter().zip(&means).map(|(v, m)| v - m));
+            design.push(1.0);
         }
 
         let problem = Problem {
-            x: &centered,
+            data: &design,
+            design: MatrixView::new(&design, x.rows, x.cols + 1)?,
             targets: &targets,
             outputs: if classes.len() == 2 { 1 } else { classes.len() },
             c: self.c,
@@ -128,26 +134,26 @@ impl Predictor<Matrix> for FittedLogisticRegression {
 
 /// `||W||^2 / 2 + c * sum(log loss)`. Parameters are the weights and then the bias of each output.
 struct Problem<'a> {
-    x: &'a Matrix,
+    /// Features and a last column of ones for the bias.
+    design: MatrixView<'a>,
+    /// Row-major values of `design`.
+    data: &'a [f64],
     targets: &'a [usize],
     outputs: usize,
     c: f64,
 }
 
 impl Problem<'_> {
-    /// Newton's method. Each step solves its linear system by conjugate gradients, which needs
-    /// no Hessian matrix in memory.
+    /// Newton's method with a line search.
     fn minimize(&self) -> Result<Vec<f64>> {
-        let mut parameters = vec![0.0; self.outputs * (self.x.cols + 1)];
-        let (mut loss, mut probabilities) = self.evaluate(&parameters);
-        // Probabilities carry rounding errors of this size, so a smaller decrease is noise. It
-        // matters when the classes separate perfectly and the loss itself is close to 0.
-        let noise = 4.0 * f64::EPSILON * loss;
+        let mut parameters = vec![0.0; self.outputs * self.design.cols()];
+        let (mut loss, mut errors) = self.evaluate(&parameters)?;
+        let mut first_error = None;
         for _ in 0..MAX_NEWTON_STEPS {
-            let gradient = self.gradient(&parameters, &probabilities);
-            let step = self.newton_step(&gradient, &probabilities);
+            let gradient = self.pull_back(&parameters, &errors)?;
+            let step = self.newton_step(&gradient, &errors, loss, &mut first_error)?;
             let decrease = dot(&gradient, &step);
-            let converged = decrease <= noise.max(TOLERANCE * loss);
+            let converged = decrease <= TOLERANCE * loss;
 
             let mut size = 1.0;
             loop {
@@ -156,11 +162,11 @@ impl Problem<'_> {
                     .zip(&step)
                     .map(|(p, s)| p - size * s)
                     .collect();
-                let (new_loss, new_probabilities) = self.evaluate(&candidate);
+                let (new_loss, new_errors) = self.evaluate(&candidate)?;
                 if new_loss <= loss - 1e-4 * size * decrease {
                     parameters = candidate;
                     loss = new_loss;
-                    probabilities = new_probabilities;
+                    errors = new_errors;
                     break;
                 }
                 size *= 0.5;
@@ -179,118 +185,181 @@ impl Problem<'_> {
         Err(not_converged())
     }
 
-    /// Loss, and the probability of each output for each row.
-    fn evaluate(&self, parameters: &[f64]) -> (f64, Vec<f64>) {
-        let stride = self.x.cols + 1;
-        let mut probabilities = Vec::with_capacity(self.x.rows * self.outputs);
+    /// Linear score of each output for each row.
+    fn scores(&self, parameters: &[f64]) -> Result<Vec<f64>> {
+        let parameters = MatrixView::new(parameters, self.outputs, self.design.cols())?;
+        let mut scores = vec![0.0; self.design.rows() * self.outputs];
+        multiply(self.design, parameters.transposed(), &mut scores)?;
+        Ok(scores)
+    }
+
+    /// Loss, and the error (probability minus target) of each output for each row.
+    ///
+    /// The error of the right class is computed from the other classes. `1 - p` would lose its
+    /// digits as `p` approaches 1, which happens in every row when the classes separate.
+    fn evaluate(&self, parameters: &[f64]) -> Result<(f64, Vec<f64>)> {
+        let mut errors = self.scores(parameters)?;
         let mut log_loss = 0.0;
-        for (r, &target) in self.targets.iter().enumerate() {
-            let start = probabilities.len();
-            for output in parameters.chunks_exact(stride) {
-                let (w, b) = output.split_at(self.x.cols);
-                probabilities.push(dot(w, self.x.row(r)) + b[0]);
-            }
-            let scores = &mut probabilities[start..];
+        for (scores, &target) in errors.chunks_exact_mut(self.outputs).zip(self.targets) {
             if let [z] = scores {
-                let margin = if target == 1 { *z } else { -*z };
-                log_loss += (-margin.abs()).exp().ln_1p() + (-margin).max(0.0);
-                *z = sigmoid(*z);
+                let sign = if target == 1 { -1.0 } else { 1.0 };
+                let wrong = sign * *z;
+                log_loss += (-wrong.abs()).exp().ln_1p() + wrong.max(0.0);
+                *z = sign * sigmoid(wrong);
             } else {
-                let max = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                let sum: f64 = scores.iter().map(|s| (s - max).exp()).sum();
-                log_loss += max - scores[target] + sum.ln();
-                labels::softmax(scores);
+                log_loss += softmax_errors(scores, target);
             }
         }
+        let cols = self.design.cols();
         let penalty: f64 = parameters
-            .chunks_exact(stride)
-            .map(|output| dot(&output[..self.x.cols], &output[..self.x.cols]))
+            .chunks_exact(cols)
+            .map(|output| dot(&output[..cols - 1], &output[..cols - 1]))
             .sum();
-        (0.5 * penalty + self.c * log_loss, probabilities)
+        Ok((0.5 * penalty + self.c * log_loss, errors))
     }
 
-    fn gradient(&self, parameters: &[f64], probabilities: &[f64]) -> Vec<f64> {
-        self.accumulate(parameters, |r, errors| {
-            errors.copy_from_slice(&probabilities[r * self.outputs..][..self.outputs]);
-            if self.outputs == 1 {
-                errors[0] -= self.targets[r] as f64;
-            } else {
-                errors[self.targets[r]] -= 1.0;
+    fn hessian_times(&self, direction: &[f64], errors: &[f64]) -> Result<Vec<f64>> {
+        let mut curvature = self.scores(direction)?;
+        if self.outputs == 1 {
+            for (t, e) in curvature.iter_mut().zip(errors) {
+                *t *= variance(*e);
             }
-        })
-    }
-
-    fn hessian_times(&self, direction: &[f64], probabilities: &[f64]) -> Vec<f64> {
-        self.accumulate(direction, |r, curvature| {
-            let p = &probabilities[r * self.outputs..][..self.outputs];
-            for (t, d) in curvature
-                .iter_mut()
-                .zip(direction.chunks_exact(self.x.cols + 1))
-            {
-                *t = dot(&d[..self.x.cols], self.x.row(r)) + d[self.x.cols];
-            }
-            if let [t] = curvature {
-                *t *= p[0] * (1.0 - p[0]);
-            } else {
-                let mean = dot(p, curvature);
-                curvature
-                    .iter_mut()
-                    .zip(p)
-                    .for_each(|(t, p)| *t = p * (*t - mean));
-            }
-        })
-    }
-
-    /// Penalty term of `v` plus `c * sum(factor * row)`, where `factors` sets one factor per
-    /// output for a given row.
-    fn accumulate(&self, v: &[f64], factors: impl Fn(usize, &mut [f64])) -> Vec<f64> {
-        let cols = self.x.cols;
-        let mut total = v.to_vec();
-        total.chunks_exact_mut(cols + 1).for_each(|o| o[cols] = 0.0);
-        let mut factor = vec![0.0; self.outputs];
-        for r in 0..self.x.rows {
-            factors(r, &mut factor);
-            for (output, f) in total.chunks_exact_mut(cols + 1).zip(&factor) {
-                let f = self.c * f;
-                output
-                    .iter_mut()
-                    .zip(self.x.row(r))
-                    .for_each(|(o, v)| *o += f * v);
-                output[cols] += f;
+        } else {
+            let rows = curvature.chunks_exact_mut(self.outputs);
+            let errors = errors.chunks_exact(self.outputs);
+            for ((row, e), &target) in rows.zip(errors).zip(self.targets) {
+                // Relative to the right class, whose term in the mean is then 0.
+                let origin = row[target];
+                row.iter_mut().for_each(|t| *t -= origin);
+                let mean = dot(row, e);
+                for (k, (t, e)) in row.iter_mut().zip(e).enumerate() {
+                    *t = probability(*e, k == target) * (*t - mean);
+                }
             }
         }
-        total
+        self.pull_back(direction, &curvature)
     }
 
-    /// Solves `Hessian * step = gradient`, preconditioned with the diagonal of the Hessian so
-    /// that features on different scales converge equally fast.
-    fn newton_step(&self, gradient: &[f64], probabilities: &[f64]) -> Vec<f64> {
-        let cols = self.x.cols;
-        let mut diagonal = vec![1.0; gradient.len()];
+    /// The full Hessian matrix, one block per pair of outputs.
+    fn hessian(&self, errors: &[f64]) -> Result<Vec<f64>> {
+        let cols = self.design.cols();
+        let size = self.outputs * cols;
+        let mut hessian = vec![0.0; size * size];
+        let mut weighted = vec![0.0; self.data.len()];
+        let mut block = vec![0.0; cols * cols];
+        for a in 0..self.outputs {
+            for b in a..self.outputs {
+                let rows = weighted
+                    .chunks_exact_mut(cols)
+                    .zip(self.data.chunks_exact(cols));
+                let errors = errors.chunks_exact(self.outputs);
+                for (((out, row), e), &target) in rows.zip(errors).zip(self.targets) {
+                    let weight = if a == b {
+                        variance(e[a])
+                    } else {
+                        -probability(e[a], a == target) * probability(e[b], b == target)
+                    };
+                    out.iter_mut()
+                        .zip(row)
+                        .for_each(|(o, v)| *o = self.c * weight * v);
+                }
+                let weighted = MatrixView::new(&weighted, self.design.rows(), cols)?;
+                multiply(self.design.transposed(), weighted, &mut block)?;
+                for (i, row) in block.chunks_exact(cols).enumerate() {
+                    for (row_block, col_block) in [(a, b), (b, a)] {
+                        let start = (row_block * cols + i) * size + col_block * cols;
+                        hessian[start..start + cols].copy_from_slice(row);
+                    }
+                }
+            }
+        }
+        for i in (0..size).filter(|i| i % cols != cols - 1) {
+            hessian[i * size + i] += 1.0;
+        }
+        Ok(hessian)
+    }
+
+    fn hessian_diagonal(&self, errors: &[f64]) -> Vec<f64> {
+        let cols = self.design.cols();
+        let mut diagonal = vec![0.0; self.outputs * cols];
+        let rows = self.data.chunks_exact(cols);
+        for (row, e) in rows.zip(errors.chunks_exact(self.outputs)) {
+            for (output, e) in diagonal.chunks_exact_mut(cols).zip(e) {
+                let weight = self.c * variance(*e);
+                output
+                    .iter_mut()
+                    .zip(row)
+                    .for_each(|(d, v)| *d += weight * v * v);
+            }
+        }
+        for (i, d) in diagonal.iter_mut().enumerate() {
+            *d += if i % cols == cols - 1 { 0.0 } else { 1.0 };
+        }
         diagonal
-            .chunks_exact_mut(cols + 1)
-            .for_each(|o| o[cols] = 1e-12);
-        for (r, p) in probabilities.chunks_exact(self.outputs).enumerate() {
-            for (output, p) in diagonal.chunks_exact_mut(cols + 1).zip(p) {
-                let f = self.c * p * (1.0 - p);
-                output
-                    .iter_mut()
-                    .zip(self.x.row(r))
-                    .for_each(|(o, v)| *o += f * v * v);
-                output[cols] += f;
-            }
+    }
+
+    /// Penalty term of `v` plus `c * factors^T @ design`.
+    fn pull_back(&self, v: &[f64], factors: &[f64]) -> Result<Vec<f64>> {
+        let cols = self.design.cols();
+        let factors = MatrixView::new(factors, self.design.rows(), self.outputs)?;
+        let mut total = vec![0.0; v.len()];
+        multiply(factors.transposed(), self.design, &mut total)?;
+        for (i, (t, v)) in total.iter_mut().zip(v).enumerate() {
+            let is_bias = i % cols == cols - 1;
+            *t = self.c * *t + if is_bias { 0.0 } else { *v };
         }
+        Ok(total)
+    }
+
+    /// Solves `Hessian * step = gradient` by conjugate gradients, preconditioned with the diagonal
+    /// of the Hessian so that features on different scales converge equally fast.
+    ///
+    /// The Hessian is singular: equal changes to every bias cancel out. Conjugate gradients
+    /// handle that, unlike a Cholesky factorization.
+    fn newton_step(
+        &self,
+        gradient: &[f64],
+        errors: &[f64],
+        loss: f64,
+        first_error: &mut Option<f64>,
+    ) -> Result<Vec<f64>> {
+        let size = gradient.len();
+        let hessian = if size <= MAX_DENSE_HESSIAN {
+            Some(self.hessian(errors)?)
+        } else {
+            None
+        };
+        let mut diagonal = match &hessian {
+            Some(h) => h.iter().step_by(size + 1).copied().collect(),
+            None => self.hessian_diagonal(errors),
+        };
+        // The curvature of a bias vanishes when every row is classified with certainty.
+        diagonal.iter_mut().for_each(|d| *d = d.max(1e-300));
 
         let mut step = vec![0.0; gradient.len()];
         let mut residual = gradient.to_vec();
         let mut direction: Vec<f64> = residual.iter().zip(&diagonal).map(|(r, d)| r / d).collect();
         let mut error = dot(&residual, &direction);
-        let goal = 1e-16 * error;
-        for _ in 0..10 * gradient.len() {
+        // Early steps are far from the solution and need no exact direction. Tightening the goal
+        // with the gradient keeps the quadratic convergence of Newton's method. A direction that
+        // changes the loss far below its last digit is always good enough.
+        let first = *first_error.get_or_insert(error);
+        let accuracy = match hessian {
+            Some(_) => 1e-16,
+            None => (error / first).clamp(1e-16, 1e-2),
+        };
+        let goal = (error * accuracy).max(1e-22 * loss);
+        for _ in 0..10 * size {
             if error <= goal {
                 break;
             }
-            let product = self.hessian_times(&direction, probabilities);
+            let product = match &hessian {
+                Some(h) => h
+                    .chunks_exact(size)
+                    .map(|row| dot(row, &direction))
+                    .collect(),
+                None => self.hessian_times(&direction, errors)?,
+            };
             let curvature = dot(&direction, &product);
             if curvature <= 0.0 {
                 break;
@@ -307,8 +376,43 @@ impl Problem<'_> {
             }
             error = new_error;
         }
-        step
+        Ok(step)
     }
+}
+
+/// Turns the scores of one row into errors, and returns its log loss.
+fn softmax_errors(scores: &mut [f64], target: usize) -> f64 {
+    let max = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let behind = max - scores[target];
+    let mut others = 0.0;
+    for (k, s) in scores.iter_mut().enumerate() {
+        *s = (*s - max).exp();
+        if k != target {
+            others += *s;
+        }
+    }
+    let total = others + scores[target];
+    scores[target] = -others;
+    scores.iter_mut().for_each(|s| *s /= total);
+    if behind == 0.0 {
+        others.ln_1p()
+    } else {
+        behind + total.ln()
+    }
+}
+
+/// Probability of an output, given its error.
+fn probability(error: f64, is_target: bool) -> f64 {
+    if is_target {
+        1.0 + error
+    } else {
+        error
+    }
+}
+
+/// `p * (1 - p)`. The error is `p` or `p - 1`, and both give the same result.
+fn variance(error: f64) -> f64 {
+    error.abs() * (1.0 - error.abs())
 }
 
 fn not_converged() -> KalmarError {
@@ -320,10 +424,6 @@ fn not_converged() -> KalmarError {
 
 fn sigmoid(z: f64) -> f64 {
     1.0 / (1.0 + (-z).exp())
-}
-
-fn dot(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
 #[cfg(test)]
@@ -389,15 +489,19 @@ mod tests {
     fn gradient_is_zero_at_the_solution() {
         let (x, _) = samples();
         let targets = three_classes(&x);
+        let design: Vec<f64> = (0..x.rows)
+            .flat_map(|r| x.row(r).iter().copied().chain([1.0]))
+            .collect();
         let problem = Problem {
-            x: &x,
+            data: &design,
+            design: MatrixView::new(&design, x.rows, x.cols + 1).unwrap(),
             targets: &targets,
             outputs: 3,
             c: 1.0,
         };
         let solution = problem.minimize().unwrap();
-        let (_, probabilities) = problem.evaluate(&solution);
-        for g in problem.gradient(&solution, &probabilities) {
+        let (_, errors) = problem.evaluate(&solution).unwrap();
+        for g in problem.pull_back(&solution, &errors).unwrap() {
             assert!(g.abs() < 1e-8, "{g}");
         }
     }

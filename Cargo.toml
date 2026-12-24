@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
 members = [
+    "benchmarks",
     "crates/kalmar-compute",
     "crates/kalmar-data",
-    "crates/kalmar-notebook",
     "crates/kalmar-kernel",
     "crates/kalmar-server",
     "crates/kalmar-core",
@@ -16,11 +16,15 @@ members = [
     "crates/kalmar-track",
     "crates/kalmar-tensor",
     "crates/kalmar-ml",
+    "crates/kalmar-io",
+    "crates/kalmar-text",
+    "crates/kalmar-ts",
+    "crates/kalmar-notebook",
     "crates/kalmar",
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/roanbrasil/kalmar"

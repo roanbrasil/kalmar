@@ -1,5 +1,7 @@
 //! Core traits, errors, and lightweight data structures for Kalmar.
 
+pub mod linalg;
+
 use std::fmt;
 
 /// Unified error type returned across Kalmar crates.
@@ -144,7 +146,9 @@ impl Matrix {
                 reason: format!("column index {idx} out of bounds for {} cols", self.cols),
             });
         }
-        Ok((0..self.rows).map(|r| self.data[r * self.cols + idx]).collect())
+        Ok((0..self.rows)
+            .map(|r| self.data[r * self.cols + idx])
+            .collect())
     }
 
     /// Returns the transposed matrix (`[rows, cols]` -> `[cols, rows]`).
@@ -216,7 +220,10 @@ mod tests {
     #[test]
     fn matrix_new_rejects_overflow() {
         let err = Matrix::new(usize::MAX, 2, vec![]).unwrap_err();
-        assert!(matches!(err, KalmarError::InvalidParameter { name: "shape", .. }));
+        assert!(matches!(
+            err,
+            KalmarError::InvalidParameter { name: "shape", .. }
+        ));
     }
 
     #[test]

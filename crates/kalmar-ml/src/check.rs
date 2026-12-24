@@ -1,5 +1,6 @@
 //! Input validation shared by the estimators.
 
+use kalmar_core::linalg::all_finite;
 use kalmar_core::{KalmarError, Matrix, Result};
 
 /// Checks a training matrix against its number of targets.
@@ -17,7 +18,7 @@ pub(crate) fn training_input(x: &Matrix, n_targets: usize) -> Result<()> {
 }
 
 pub(crate) fn finite(name: &'static str, values: &[f64]) -> Result<()> {
-    if values.iter().any(|v| !v.is_finite()) {
+    if !all_finite(values) {
         return Err(KalmarError::InvalidParameter {
             name,
             reason: "values must be finite".into(),

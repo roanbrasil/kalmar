@@ -363,6 +363,9 @@
         "a.slice_axis(2, 0..1)?",
         "a.softmax_axis(2)?",
         "a.batch_matmul_backward(&b,&Tensor::ones(vec![2,1,1]))?",
+        "## Autograd e arquivos NPY\nCalcule o gradiente da soma dos produtos com relação ao primeiro operando. Confira a conversão para bytes e a leitura do tensor.",
+        "{ let mut tape = autograd::Tape::new();\n  let va = tape.var(a.clone());\n  let vb = tape.constant(b.clone());\n  let p = tape.batch_matmul(va, vb)?;\n  let loss = tape.sum(p);\n  println!(\"{:?}\", tape.backward(loss)?.get(va)); }",
+        "npy::from_npy_bytes(&npy::to_npy_bytes(&a))?",
       ],
       "Atenção e KV": [
         "# Atenção causal em blocos\nCada chamada inclui um token no cache. As duas cabeças normalizam os escores separadamente. O softmax online evita materializar a matriz quadrada de atenção. Referência em CPU inspirada em FlashAttention.",
