@@ -7,14 +7,18 @@ pub mod conformal;
 pub mod ensemble;
 #[cfg(test)]
 mod fixtures;
+mod labels;
 mod least_squares;
 pub mod linear;
+pub mod logistic;
 pub mod online;
 mod rng;
 pub mod semi;
 pub mod supervised;
 pub mod trees;
 pub mod unsupervised;
+
+pub use logistic::{FittedLogisticRegression, LogisticRegression};
 
 use kalmar_core::{Estimator, KalmarError, Matrix, Predictor, Result};
 
@@ -58,101 +62,6 @@ impl Predictor<Matrix> for FittedLinearRegression {
                     .map(|(a, b)| a * b)
                     .sum::<f64>()
                     + self.bias
-            })
-            .collect())
-    }
-}
-
-/// Binary logistic regression trained via batch gradient descent.
-#[derive(Debug, Clone, Copy)]
-pub struct LogisticRegression {
-    pub lr: f64,
-    pub epochs: usize,
-}
-
-impl Default for LogisticRegression {
-    fn default() -> Self {
-        Self {
-            lr: 0.1,
-            epochs: 1000,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct FittedLogisticRegression {
-    pub weights: Vec<f64>,
-    pub bias: f64,
-}
-
-fn sigmoid(z: f64) -> f64 {
-    1.0 / (1.0 + (-z).exp())
-}
-
-impl Estimator<Matrix, Vec<bool>> for LogisticRegression {
-    type Fitted = FittedLogisticRegression;
-
-    fn fit(self, x: &Matrix, y: &Vec<bool>) -> Result<Self::Fitted> {
-        if x.rows == 0 || x.cols == 0 {
-            return Err(KalmarError::EmptyInput("x"));
-        }
-        if x.rows != y.len() {
-            return Err(KalmarError::LengthMismatch {
-                expected: x.rows,
-                got: y.len(),
-            });
-        }
-        let mut weights = vec![0.0; x.cols];
-        let mut bias = 0.0;
-        let n = x.rows as f64;
-        for _ in 0..self.epochs {
-            let mut dw = vec![0.0; x.cols];
-            let mut db = 0.0;
-            for (r, &yr) in y.iter().enumerate().take(x.rows) {
-                let row = x.row(r);
-                let z: f64 = row
-                    .iter()
-                    .zip(weights.iter())
-                    .map(|(a, b)| a * b)
-                    .sum::<f64>()
-                    + bias;
-                let p = sigmoid(z);
-                let target = if yr { 1.0 } else { 0.0 };
-                let err = p - target;
-                for c in 0..x.cols {
-                    dw[c] += err * row[c];
-                }
-                db += err;
-            }
-            for c in 0..x.cols {
-                weights[c] -= self.lr * dw[c] / n;
-            }
-            bias -= self.lr * db / n;
-        }
-        Ok(FittedLogisticRegression { weights, bias })
-    }
-}
-
-impl Predictor<Matrix> for FittedLogisticRegression {
-    type Output = Vec<bool>;
-
-    fn predict(&self, x: &Matrix) -> Result<Self::Output> {
-        if x.cols != self.weights.len() {
-            return Err(KalmarError::LengthMismatch {
-                expected: self.weights.len(),
-                got: x.cols,
-            });
-        }
-        Ok((0..x.rows)
-            .map(|r| {
-                let z: f64 = x
-                    .row(r)
-                    .iter()
-                    .zip(self.weights.iter())
-                    .map(|(a, b)| a * b)
-                    .sum::<f64>()
-                    + self.bias;
-                sigmoid(z) >= 0.5
             })
             .collect())
     }
@@ -316,15 +225,6 @@ mod tests {
         assert!(LinearRegression.fit(&x, &vec![1.0, 2.0]).is_err());
         let x = Matrix::new(2, 1, vec![1.0, 2.0]).unwrap();
         assert!(LinearRegression.fit(&x, &vec![1.0, f64::NAN]).is_err());
-    }
-
-    #[test]
-    fn logistic_regression_separates_linearly() {
-        let x = Matrix::new(4, 1, vec![-3.0, -1.0, 1.0, 3.0]).unwrap();
-        let y = vec![false, false, true, true];
-        let model = LogisticRegression::default().fit(&x, &y).unwrap();
-        let preds = model.predict(&x).unwrap();
-        assert_eq!(preds, y);
     }
 
     #[test]

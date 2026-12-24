@@ -5,8 +5,8 @@
 
 use kalmar_core::{Estimator, KalmarError, Matrix, Predictor, ProbabilisticPredictor, Result};
 
-use crate::check;
 use crate::rng::Lcg;
+use crate::{check, labels};
 
 /// Limits on tree growth.
 #[derive(Debug, Clone, Copy)]
@@ -345,29 +345,6 @@ pub(crate) fn grow_regression(data: &SortedColumns, y: &[f64], growth: Growth) -
     grow(data, &Mean(y), growth, None)
 }
 
-/// Sorted distinct labels, and each label as an index into them.
-fn encode_labels(y: &[usize]) -> (Vec<usize>, Vec<usize>) {
-    let mut classes = y.to_vec();
-    classes.sort_unstable();
-    classes.dedup();
-    let encoded = y
-        .iter()
-        .map(|label| classes.partition_point(|c| c < label))
-        .collect();
-    (classes, encoded)
-}
-
-/// Label with the highest probability. Ties go to the smaller label.
-fn most_likely(classes: &[usize], probabilities: &[f64]) -> usize {
-    let mut best = 0;
-    for (i, p) in probabilities.iter().enumerate() {
-        if *p > probabilities[best] {
-            best = i;
-        }
-    }
-    classes[best]
-}
-
 /// CART classifier using Gini impurity (`sklearn.tree.DecisionTreeClassifier`).
 #[derive(Debug, Clone, Copy)]
 pub struct DecisionTreeClassifier {
@@ -405,7 +382,7 @@ impl Estimator<Matrix, Vec<usize>> for DecisionTreeClassifier {
 
     fn fit(self, x: &Matrix, y: &Vec<usize>) -> Result<Self::Fitted> {
         check::training_input(x, y.len())?;
-        let (classes, labels) = encode_labels(y);
+        let (classes, labels) = labels::encode(y);
         let rows: Vec<usize> = (0..x.rows).collect();
         let target = Gini {
             labels: &labels,
@@ -439,7 +416,7 @@ impl Predictor<Matrix> for FittedDecisionTree {
     fn predict(&self, x: &Matrix) -> Result<Self::Output> {
         check::n_features(x, self.n_features)?;
         Ok((0..x.rows)
-            .map(|r| most_likely(&self.classes, self.tree.leaf(x.row(r))))
+            .map(|r| labels::most_likely(&self.classes, self.tree.leaf(x.row(r))))
             .collect())
     }
 }
@@ -561,7 +538,7 @@ impl Estimator<Matrix, Vec<usize>> for RandomForestClassifier {
             min_samples_split: self.min_samples_split,
             min_samples_leaf: self.min_samples_leaf,
         };
-        let (classes, labels) = encode_labels(y);
+        let (classes, labels) = labels::encode(y);
         let mut rng = Lcg(self.seed);
         let trees = (0..self.n_estimators)
             .map(|_| {
@@ -615,7 +592,7 @@ impl Predictor<Matrix> for FittedRandomForest {
         Ok(self
             .predict_proba(x)?
             .iter()
-            .map(|p| most_likely(&self.classes, p))
+            .map(|p| labels::most_likely(&self.classes, p))
             .collect())
     }
 }
@@ -623,16 +600,7 @@ impl Predictor<Matrix> for FittedRandomForest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixtures::{assert_close, queries, samples};
-
-    fn three_classes(x: &Matrix) -> Vec<usize> {
-        (0..x.rows)
-            .map(|r| {
-                let row = x.row(r);
-                usize::from(row[0] + row[1] > 1.0) + usize::from(row[2] > 0.7)
-            })
-            .collect()
-    }
+    use crate::fixtures::{assert_close, queries, samples, three_classes};
 
     #[test]
     fn regression_tree_matches_scikit_learn() {
