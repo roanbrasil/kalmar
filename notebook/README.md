@@ -136,3 +136,19 @@ Abra **Depurar tensores** na barra lateral. Células Rust destacam palavras-chav
 Em **Depurar**, clique numa instrução para marcar uma pausa antes dela. **Passo** executa a instrução atual. **Continuar** executa até a próxima pausa ou erro. Cada instrução de nível superior é enviada separadamente ao Evcxr. Um bloco, laço ou chamada inteira constitui um passo. Use anotações de tipo quando a inferência depender de uma instrução posterior. O limite por célula em depuração é 64 KiB e 512 tokens sem espaços. O registro fica na janela de depuração. Fechar preserva o estado do kernel e uma nova execução pode repetir efeitos.
 
 Em **Variáveis do Rust** ou durante uma pausa, clique em **Inspecionar** para calcular forma, quantidade de elementos, mínimo, média e máximo dos valores finitos, quantidade de não finitos e amostra de até 32 valores. A inspeção lê todos os elementos do Tensor local e envia apenas o resumo à interface.
+
+### Qwen nos Spark e API da NVIDIA
+
+Habilite os laboratórios de inferência no servidor com `KALMAR_MODELS=1 KALMAR_SESSION=modelos-gb10 KALMAR_PORT=8853 bash notebook/start.sh --gpu`. O modo CPU também permite fazer pedidos aos servidores remotos. Na barra lateral, escolha **Qwen nos Spark** ou **NVIDIA API · Nemotron**.
+
+| Identificador | Modelo | Acesso do servidor |
+|---|---|---|
+| spark2 | qwen4-35b-a3b | SSH spark-2, llama.cpp na porta 8030 local ao nó |
+| spark1 | qwen3:30b-a3b-instruct-2507-q4_K_M | SSH spark-1, Ollama na porta 11434 local ao nó |
+| nvidia | nvidia/nemotron-3-nano-30b-a3b | [API da NVIDIA](https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3-nano-30b-a3b-infer) via HTTPS |
+
+O host precisa de curl e, para os nós locais, acesso SSH sem interação e curl no nó. Para a API externa, configure NVIDIA_API_KEY no ambiente do servidor antes de iniciar. Nunca coloque a chave em uma célula. A API pode consumir créditos.
+
+Para preparar um pedido em uma célula Rust, imprima uma linha como `println!("@chat spark2 Explique uma máscara causal em duas frases.");`. Cada linha com esse formato cria um botão. Confira o destino e o texto antes de enviar. Os pedidos são independentes, com um prompt de até 4096 bytes em uma linha, até 512 tokens de geração e limite de 120 segundos para a chamada HTTP. O primeiro carregamento de um modelo pode levar mais tempo. O notebook salva o prompt na saída da célula. A resposta aparece temporariamente no cartão e desaparece ao redesenhar o notebook.
+
+O kernel permanece sem rede. O servidor permite apenas os três destinos fixos e usa sua própria autorização. Trate quem possui o link da sessão como autorizado a fazer pedidos, inclusive à API externa quando a chave estiver configurada. Desative a integração omitindo KALMAR_MODELS.

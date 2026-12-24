@@ -560,6 +560,20 @@
         "let features: Matrix = Matrix::new(x.len(),1,x.clone())?;\nlet model: FittedLinearRegression = LinearRegression.fit(&features,&y)?;\nlet pred: Vec<f64> = model.predict(&features)?;\nlet mut tracker: Tracker = Tracker::new();",
         'for (name, p) in [("Média",vec![mean(&y)?;y.len()]),("Linear",pred.clone())] {\n    let run = tracker.start_run("solar");\n    tracker.log_param(&run,"modelo",name);\n    tracker.log_metric(&run,"r2",r2_score(&y,&p)?);\n    println!("{} · MAE {:.4} · R² {:.4}",name,mae(&y,&p)?,r2_score(&y,&p)?);\n}',
       ],
+      "Qwen nos Spark": [
+        "# Qwen em dois NVIDIA GB10\nExecute as células para preparar os prompts. Depois confira cada destino e clique em **Enviar**. O Spark 2 usa llama.cpp e o Spark 1 usa Ollama.",
+        'let pergunta = "Explique em duas frases por que o decoder usa uma máscara causal e o encoder pode consultar tokens futuros.";\nprintln!("@chat spark2 {}", pergunta);',
+        'println!("@chat spark1 {}", pergunta);',
+        "## Verifique uma resposta com Rust\nPeça ao Qwen4 o resultado de um produto de matrizes. Confira na célula seguinte.",
+        'println!("@chat spark2 Quanto vale a soma dos elementos do produto matricial de duas matrizes 2 por 2 preenchidas com uns? Mostre o cálculo.");',
+        "let entrada: Tensor = Tensor::ones(vec![2,2]);\nentrada.matmul(&entrada)?.sum()",
+      ],
+      "NVIDIA API · Nemotron": [
+        "# NVIDIA Nemotron 3 Nano\nAPI externa da NVIDIA. O envio usa a chave do servidor e pode consumir créditos. Use dados sintéticos. Executar a célula apenas prepara o pedido.",
+        'println!("@chat nvidia Explique em três frases a diferença entre atenção causal, atenção cruzada e atenção bidirecional.");',
+        'let dados_demo = [2.4,5.0,6.2,8.4];\nprintln!("@chat nvidia Calcule a média destes quatro valores sintéticos em kWh e mostre a soma usada: {:?}", dados_demo);',
+        "dados_demo.iter().sum::<f64>() / dados_demo.len() as f64",
+      ],
       "Depurar tensores": [
         "# Depurar tensores\nEscolha **Depurar**, marque a segunda instrução e use **Continuar**. Inspecione a matriz de entrada. Use **Passo** para multiplicar as matrizes e compare o resultado com a entrada.",
         "let feats: Tensor = Tensor::ones(vec![2, 2]);\nlet prod: Tensor = feats.matmul(&feats)?;\nprod.sum()",
@@ -1207,6 +1221,11 @@
       for (let line of (c.out || "").split("\n")) {
         if (!line) continue;
         try {
+          const chat = line.match(/^@chat (spark1|spark2|nvidia) (.+)$/);
+          if (chat) {
+            chatCard(o, chat[1], chat[2]);
+            continue;
+          }
           if (line.startsWith("@table ")) {
             table(o, JSON.parse(line.slice(7)));
             continue;

@@ -199,3 +199,49 @@ async function debugCell(c) {
     if (!closed) mark();
   }
 }
+
+function chatCard(parent, target, prompt) {
+  const destination = {
+    spark1: "Spark 1 · Qwen3 30B · Ollama",
+    spark2: "Spark 2 · Qwen4 35B · llama.cpp",
+    nvidia: "NVIDIA API externa · Nemotron 3 Nano 30B",
+  }[target];
+  const card = el("div"),
+    send = el("button", "Enviar para " + destination),
+    result = el("pre");
+  card.style.padding = "12px";
+  card.append(el("pre", prompt), send, result);
+  parent.append(card);
+  result.hidden = true;
+  send.onclick = async () => {
+    if (
+      !confirm(
+        "Enviar este texto para " +
+          destination +
+          "?" +
+          (target === "nvidia" ? " Pode consumir créditos." : "") +
+          "\n\n" +
+          prompt,
+      )
+    )
+      return;
+    send.disabled = true;
+    result.hidden = false;
+    result.textContent = "Aguardando resposta…";
+    try {
+      const reply = await api("chat", JSON.stringify({ target, prompt }));
+      result.textContent =
+        reply.model +
+        " · " +
+        reply.ms +
+        " ms" +
+        (reply.tokens != null ? " · " + reply.tokens + " tokens" : "") +
+        "\n\n" +
+        reply.text;
+    } catch (e) {
+      result.textContent = String(e);
+    } finally {
+      send.disabled = false;
+    }
+  };
+}

@@ -1,4 +1,5 @@
 mod editor;
+mod models;
 use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, Path, State},
@@ -55,6 +56,7 @@ async fn api(
     }
     tokio::task::spawn_blocking(move || {
         match op.as_str() {
+            "chat" => return models::chat(&body).map(Json).map_err(bad),
             "steps" => {
                 return editor::steps(std::str::from_utf8(&body).map_err(bad)?)
                     .map(Json)
