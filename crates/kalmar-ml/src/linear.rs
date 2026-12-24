@@ -307,14 +307,20 @@ mod tests {
 
     #[test]
     fn svm_regularization_does_not_grow_with_the_sample_count() {
-        // Hard-margin solution for x = +-1 is w = 1; duplicating rows must not shrink it.
+        // For x = +-1 the objective w^2 / 2 + C * n * max(0, 1 - w) has its minimum at w = 1
+        // when C * n >= 1. Here C * n = 2.
         let n = 200;
         let data: Vec<f64> = (0..n)
             .map(|i| if i % 2 == 0 { 1.0 } else { -1.0 })
             .collect();
         let y: Vec<bool> = data.iter().map(|&v| v > 0.0).collect();
         let x = Matrix::new(n, 1, data).unwrap();
-        let svm = LinearSVM::default().fit(&x, &y).unwrap();
+        let svm = LinearSVM {
+            c: 0.01,
+            ..LinearSVM::default()
+        }
+        .fit(&x, &y)
+        .unwrap();
         assert!((svm.weights[0] - 1.0).abs() < 0.05, "{:?}", svm.weights);
     }
 }
