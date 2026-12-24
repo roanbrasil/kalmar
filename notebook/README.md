@@ -2,6 +2,12 @@
 
 Editor web com células Rust e Markdown. Cada processo do servidor controla um documento e um kernel Evcxr persistente. Os exemplos usam as crates do workspace. O formato de intercâmbio é ipynb. O editor importa os textos das células e exporta também as saídas de texto. Arquivos .rs são trechos de código para o REPL.
 
+## Área de trabalho
+
+A barra de menus agrupa Arquivo, Editar, Exibir, Inserir, Célula, Executar, Kernel, Ferramentas e Ajuda. Use **Ctrl+K** para pesquisar comandos, **Exibir** para trocar o tema ou a numeração de linhas e **Arquivos** para enviar, reutilizar, baixar ou excluir CSV e Parquet da sessão. A exclusão exige confirmação. Reiniciar limpa os uploads. O histórico de execução da aba registra até 50 células.
+
+Ao importar ipynb 4, a interface preserva metadados, IDs válidos, anexos e as saídas originais até limpar ou reexecutar a célula. HTML importado aparece como texto. A opção de exportar sem saídas remove resultados, contagens e o estado de widgets, mas o código e os demais metadados ainda podem conter informações pessoais. Revise-os antes de compartilhar.
+
 ## Nesta máquina
 
 Na raiz do Kalmar, escolha um modo e abra a URL impressa no terminal.
@@ -58,7 +64,7 @@ Em uma célula, use `execution::Engine::Simd.matmul(&a, &b, execution::Precision
 
 ### Wave 8 — precisão
 
-`Tensor::pack` armazena F32, F16, BF16 ou Int8. Para F16 e BF16 a CPU reproduz o arredondamento e acumula em FP32. A GPU usa cuBLAS com operandos de 16 bits, acumulação e saída FP32. Int8 usa quantização simétrica por tensor, arredondamento para o par mais próximo e desquantização antes do produto. Não há GEMM inteiro. Dados não finitos ou incompatíveis com a precisão do produto geram erro.
+`Tensor::pack` armazena F32, F16, BF16 ou Int8. Para F16 e BF16 a CPU reproduz o arredondamento e acumula em FP32. A GPU usa cuBLAS com operandos de 16 bits, acumulação e saída FP32. INT8 usa quantização simétrica por tensor e arredondamento para o par mais próximo. A multiplicação acumula em i32 e aplica as escalas uma vez por saída. Cada operando viaja em um byte. O backend CUDA usa cuBLAS com preenchimento para dimensões não alinhadas. WGPU expande os bytes em i32 para o shader. CPU e Simd compartilham o caminho inteiro. Atualize os workers de todos os nós antes de usar INT8. Dados não finitos ou incompatíveis com a precisão do produto geram erro.
 
 ### Wave 9 — texto e atenção
 
@@ -104,7 +110,7 @@ Usei como referências o [editor do Jupyter](https://jupyter-notebook.readthedoc
 | Navegação e edição | Sumário, busca e substituição, divisão e união, desfazer alterações estruturais, sugestões locais com Tab | Análise semântica de projetos Rust inteiros |
 | Execução | Rodar intervalos, reiniciar e executar tudo, tempos por célula, ocultar saídas | Entrada em funções e pilha de chamadas |
 | Documentos | Dez versões locais marcadas, restauração e exportação sem resultados | Edição simultânea, permissões do Drive e sincronização |
-| Intercâmbio | Importação de código, Markdown e saída textual | Preservação de widgets e de todos os tipos MIME |
+| Intercâmbio | Código, Markdown, metadados, saídas de texto, imagens raster, erros e JSON | Execução de widgets de terceiros e edição de todos os tipos MIME |
 
 Pressione Esc e depois H para ajuda. Em modo de comando, A e B inserem células, M e Y mudam o tipo e D duas vezes exclui a célula. Use Ctrl+Shift+- no editor para dividir no cursor.
 

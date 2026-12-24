@@ -339,6 +339,9 @@ impl Gpu {
 }
 fn main() -> Result<()> {
     let command = std::env::args().nth(1).unwrap_or_else(|| "all".into());
+    if command == "int8" {
+        return protocol::serve_int8(int8_gemm);
+    }
     if matches!(command.as_str(), "tensor" | "flash" | "fp16" | "bf16") {
         return protocol::serve(|op, id, m, k, n, a, b| {
             let mut gpu = Gpu::open(id)?;
@@ -481,4 +484,73 @@ impl Gpu {
         }
         Ok(stream.clone_dtoh(&cd)?)
     }
+}
+
+fn int8_gemm(id: usize, [m, k, n]: [u32; 3], a: &[i8], b: &[i8]) -> Result<Vec<i32>> {
+    use cudarc::{
+        cublas::{
+            result,
+            sys::{
+                cublasComputeType_t::CUBLAS_COMPUTE_32I, cublasGemmAlgo_t::CUBLAS_GEMM_DFALT,
+                cublasOperation_t::CUBLAS_OP_N, cudaDataType_t::*,
+            },
+            CudaBlas,
+        },
+        driver::{DevicePtr, DevicePtrMut},
+    };
+    let context = CudaContext::new(id)?;
+    let stream = context.default_stream();
+    let blas = CudaBlas::new(stream.clone())?;
+    // cuBLAS integer GEMM requires 4-byte aligned row strides in both inputs.
+    let (kp, np) = (k.next_multiple_of(4), n.next_multiple_of(4));
+    let pad = |input: &[i8], width: u32, rows: u32, stride: u32, height: u32| {
+        let mut data = vec![0i8; (stride * height) as usize];
+        for (src, dst) in input
+            .chunks_exact(width as usize)
+            .take(rows as usize)
+            .zip(data.chunks_exact_mut(stride as usize))
+        {
+            dst[..src.len()].copy_from_slice(src);
+        }
+        data
+    };
+    let ad = stream.clone_htod(&pad(a, k, m, kp, m))?;
+    let bd = stream.clone_htod(&pad(b, n, k, np, kp))?;
+    let mut cd = stream.alloc_zeros::<i32>((m * np) as usize)?;
+    {
+        let (ap, _a) = ad.device_ptr(&stream);
+        let (bp, _b) = bd.device_ptr(&stream);
+        let (cp, _c) = cd.device_ptr_mut(&stream);
+        let (alpha, beta) = (1i32, 0i32);
+        // SAFETY: exact dimensions are bounded by the worker protocol. Padded device
+        // buffers store B^T, A^T and C^T in column-major order on the same stream.
+        unsafe {
+            result::gemm_ex(
+                *blas.handle(),
+                CUBLAS_OP_N,
+                CUBLAS_OP_N,
+                np as i32,
+                m as i32,
+                kp as i32,
+                (&alpha as *const i32).cast(),
+                bp as *const _,
+                CUDA_R_8I,
+                np as i32,
+                ap as *const _,
+                CUDA_R_8I,
+                kp as i32,
+                (&beta as *const i32).cast(),
+                cp as *mut _,
+                CUDA_R_32I,
+                np as i32,
+                CUBLAS_COMPUTE_32I,
+                CUBLAS_GEMM_DFALT,
+            )
+        }?;
+    }
+    let out = stream.clone_dtoh(&cd)?;
+    Ok(out
+        .chunks_exact(np as usize)
+        .flat_map(|r| r[..n as usize].iter().copied())
+        .collect())
 }

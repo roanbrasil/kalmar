@@ -47,6 +47,31 @@ type Error = (StatusCode, String);
 fn bad(e: impl ToString) -> Error {
     (StatusCode::BAD_REQUEST, e.to_string())
 }
+async fn read_file(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<([(&'static str, &'static str); 2], Vec<u8>), Error> {
+    if headers.get("x-kalmar-key").and_then(|k| k.to_str().ok()) != Some(&app.key) {
+        return Err((StatusCode::FORBIDDEN, "Chave inválida".into()));
+    }
+    tokio::task::spawn_blocking(move || {
+        let lock = app.kernel.try_lock().map_err(|_| bad("Kernel ocupado"))?;
+        let k = lock.as_ref().ok_or_else(|| bad("Kernel sem arquivos"))?;
+        let data = k
+            .read_file(std::str::from_utf8(&body).map_err(bad)?)
+            .map_err(bad)?;
+        Ok((
+            [
+                ("content-type", "application/octet-stream"),
+                ("cache-control", "no-store"),
+            ],
+            data,
+        ))
+    })
+    .await
+    .map_err(bad)?
+}
 async fn api(
     State(app): State<Arc<App>>,
     Path(op): Path<String>,
@@ -58,6 +83,15 @@ async fn api(
     }
     tokio::task::spawn_blocking(move || {
         match op.as_str() {
+            "files" | "deletefile" => {
+                let mut lock=app.kernel.try_lock().map_err(|_|bad("Kernel ocupado"))?;
+                if op=="files"{
+                    let rows:Vec<_>=lock.iter().flat_map(|k|k.files()).map(|(name,size)|json!({"name":name,"size":size})).collect();
+                    return Ok(Json(Value::Array(rows)));
+                }
+                lock.as_mut().ok_or_else(||bad("Kernel sem arquivos"))?.delete_file(std::str::from_utf8(&body).map_err(bad)?).map_err(bad)?;
+                return Ok(Json(Value::Null))
+            }
             "device" => {
                 let gpu = match body.as_ref() {
                     b"gpu" => true,
@@ -150,12 +184,12 @@ async fn api(
                 return Ok(Json(Value::Null));
             }
             "md" => {
-                use pulldown_cmark::{html, Event, Parser};
+                use pulldown_cmark::{html, Event, Parser, Options};
                 let mut out = String::new();
                 let input = std::str::from_utf8(&body).map_err(bad)?;
                 html::push_html(
                     &mut out,
-                    Parser::new(input).map(|e| match e {
+                    Parser::new_ext(input, Options::ENABLE_TABLES|Options::ENABLE_STRIKETHROUGH).map(|e| match e {
                         Event::Html(s) | Event::InlineHtml(s) => Event::Text(s),
                         e => e,
                     }),
@@ -276,6 +310,52 @@ async fn main() -> std::io::Result<()> {
                 )
             }),
         )
+        .route(
+            "/assets/kalmar-logo.png",
+            get(|| async {
+                (
+                    [("content-type", "image/png")],
+                    include_bytes!("../../../assets/kalmar-logo.png").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/assets/kalmar-icon.png",
+            get(|| async {
+                (
+                    [("content-type", "image/png")],
+                    include_bytes!("../../../assets/kalmar-icon.png").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/workspace.css",
+            get(|| async {
+                (
+                    [("content-type", "text/css")],
+                    include_str!("../../../notebook/web/workspace.css"),
+                )
+            }),
+        )
+        .route(
+            "/workspace.js",
+            get(|| async {
+                (
+                    [("content-type", "text/javascript")],
+                    include_str!("../../../notebook/web/workspace.js"),
+                )
+            }),
+        )
+        .route(
+            "/format.js",
+            get(|| async {
+                (
+                    [("content-type", "text/javascript")],
+                    include_str!("../../../notebook/web/format.js"),
+                )
+            }),
+        )
+        .route("/api/readfile", post(read_file))
         .route("/api/{op}", post(api))
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
         .with_state(app);

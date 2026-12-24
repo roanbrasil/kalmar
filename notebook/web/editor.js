@@ -227,6 +227,8 @@ async function switchDevice() {
     epoch++;
     gpuMode = r.gpu;
     serial = 0;
+    executions.length = 0;
+    $("fileList").replaceChildren();
     preparation = Promise.resolve(true);
     $("variables").textContent = "Nenhuma variável.";
     $("tensors").replaceChildren();

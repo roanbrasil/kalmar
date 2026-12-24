@@ -30,6 +30,9 @@ fn products(workers: &[Engine]) {
     ] {
         let y = distributed(&a, &b, p, workers).unwrap();
         close(&y, &a.matmul(&b).unwrap(), tol);
+        if matches!(p, Precision::Int8) {
+            assert_eq!(y.data(), Engine::Cpu.matmul(&a, &b, p).unwrap().data());
+        }
         close(&y, &Engine::Cpu.matmul(&a, &b, p).unwrap(), 1e-5);
     }
 }
@@ -178,5 +181,57 @@ fn sparks() {
     products(&devices);
     if std::env::var_os("KALMAR_COMPUTE").is_some() {
         products(&[devices[0].clone(), devices[1].clone(), Engine::Cuda(0)]);
+    }
+}
+
+#[test]
+fn int8_exact_sums_before_rescaling() {
+    use kalmar_tensor::execution::Packed;
+    let k = 4096;
+    let a = Tensor::from_vec(
+        vec![3, k],
+        [vec![127.; k], vec![-127.; k], vec![0.; k]].concat(),
+    )
+    .unwrap();
+    let b = Tensor::from_vec(vec![k, 1], vec![127.; k]).unwrap();
+    // The exact sum exceeds f32's consecutive-integer range.
+    let expected = (127 * 127 * k) as f64;
+    for workers in [&[Engine::Cpu][..], &[Engine::Simd, Engine::Cpu][..]] {
+        let y = distributed(&a, &b, Precision::Int8, workers).unwrap();
+        assert_eq!(y.data(), &[expected, -expected, 0.]);
+    }
+    let a = data(7, 13, 7);
+    let b = data(13, 5, 3);
+    let Packed::Int8 {
+        values: x,
+        scale: sx,
+    } = a.pack(Precision::Int8).unwrap()
+    else {
+        panic!()
+    };
+    let Packed::Int8 {
+        values: y,
+        scale: sy,
+    } = b.pack(Precision::Int8).unwrap()
+    else {
+        panic!()
+    };
+    let out = distributed(
+        &a,
+        &b,
+        Precision::Int8,
+        &[Engine::Cpu, Engine::Simd, Engine::Cpu],
+    )
+    .unwrap();
+    for i in 0..7 {
+        for j in 0..5 {
+            let raw: i64 = (0..13)
+                .map(|l| i64::from(x[i * 13 + l]) * i64::from(y[l * 5 + j]))
+                .sum();
+            assert_eq!(
+                out.data()[i * 5 + j],
+                raw as f64 * (f64::from(sx) * f64::from(sy))
+            );
+        }
     }
 }

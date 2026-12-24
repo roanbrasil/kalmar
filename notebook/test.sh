@@ -17,7 +17,7 @@ cleanup() {
 }
 trap cleanup EXIT
 request(){
-    sed 's/^.*#/x-kalmar-key: /' "$dir/url" | curl --max-time 150 -fsS -H @- --data-binary "$2" "http://127.0.0.1:$KALMAR_PORT/api/$1"
+    sed 's/^.*#/x-kalmar-key: /' "$dir/url" | curl "${@:3}" --max-time 150 -fsS -H @- --data-binary "$2" "http://127.0.0.1:$KALMAR_PORT/api/$1"
 }
 for _ in {1..50}; do [[ -s "$dir/url" ]] && break; sleep 0.1; done
 test -s "$dir/url"
@@ -29,5 +29,11 @@ request run 'let invalid = ;' |grep -F '"ok":false'
 if [[ ${1:-} == --gpu ]]; then
     request run 'gpu("all",37)?;' |grep -F 'cuDNN'
 fi
+request upload 'x,y' -H 'x-file: sample.csv' | grep -F 'sample.csv'
+request files '' | grep -F '"size":3'
+test "$(request readfile 'sample.csv')" = 'x,y'
+if request readfile '../sample.csv' 2>/dev/null; then exit 1; fi
+request deletefile 'sample.csv' | grep -F 'null'
+test "$(request files '')" = '[]'
 request stop '' >/dev/null
 request vars '' |grep -F '"out":""'

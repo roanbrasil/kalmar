@@ -6,7 +6,7 @@
   />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'none';script-src 'self' 'unsafe-inline';style-src 'unsafe-inline';connect-src 'self';img-src data:;base-uri 'none';form-action 'none'"
+    content="default-src 'none';script-src 'self' 'unsafe-inline';style-src 'self' 'unsafe-inline';connect-src 'self';img-src 'self' data:;base-uri 'none';form-action 'none'"
   />
   <title>Kalmar • Laboratório Rust</title>
   <style>
@@ -432,67 +432,159 @@
       }
     }
   </style>
-  <aside>
-    <b
-      ><svg
-        width="32"
-        height="34"
-        viewBox="0 0 32 34"
-        fill="none"
-        stroke="#54dfba"
-        stroke-width="4"
-        stroke-linecap="round"
+  <link rel="stylesheet" href="/workspace.css" />
+  <link rel="icon" href="/assets/kalmar-logo.png" />
+  <aside id="sidebar" aria-label="Painel do notebook">
+    <div class="brand">
+      <img
+        alt="Kalmar"
+        width="147"
+        height="49"
+        src="/assets/kalmar-logo.png"
+      /><button
+        title="Recolher painel"
+        aria-label="Recolher painel"
+        onclick="panel(false)"
       >
-        <path d="M4 4v26M26 4 13 17l13 13M14 4 5 13m9 17-9-9" /></svg
-      >kalmar</b
-    ><button class="active" id="tutorial" onclick="tutorial()">
-      Transformer · encoder e decoder
-    </button>
+        «
+      </button>
+    </div>
+    <div id="sideNav">
+      <button onclick="showPanel('summary')" data-tab="summary">Sumário</button
+      ><button onclick="showPanel('library')" data-tab="library">
+        Exemplos</button
+      ><button onclick="showPanel('files')" data-tab="files">Arquivos</button>
+    </div>
     <details id="inspector" ontoggle="refreshVariables()">
       <summary>Variáveis do Rust</summary>
       <pre id="variables" aria-live="polite"></pre>
       <div id="tensors"></div>
     </details>
-    <small>SUMÁRIO</small>
-    <div id="outline"></div>
-    <small>LABORATÓRIOS</small>
-    <div id="labs"></div>
-    <small>ARQUIVOS</small>
-    <button onclick="upload.click()">↥　CSV ou Parquet</button
-    ><input hidden id="upload" type="file" accept=".csv,.parquet" />
-    <button onclick="openfile.click()">↗　Abrir notebook</button
-    ><input hidden id="openfile" type="file" accept=".ipynb,.json" />
-    <button onclick="downloadBook(false)">↓　Notebook .ipynb</button
-    ><button onclick="downloadBook(true)">↓　Código .rs</button>
+    <div id="summary" class="sidepane">
+      <small>Neste notebook</small>
+      <div id="outline"></div>
+      <small>Laboratórios recentes</small>
+      <div id="recent"></div>
+      <button id="browse" onclick="showPanel('library')">
+        Todos os exemplos →
+      </button>
+    </div>
+    <div id="library" class="sidepane" hidden>
+      <input
+        type="search"
+        id="labQuery"
+        placeholder="Filtrar exemplos"
+        aria-label="Filtrar exemplos"
+      />
+      <button id="tutorial" onclick="tutorial()">
+        Transformer · encoder e decoder
+      </button>
+      <div id="labs"></div>
+    </div>
+    <div id="files" class="sidepane" hidden>
+      <small>Arquivos da sessão</small>
+      <button onclick="$('upload').click()">↑ Enviar CSV ou Parquet</button>
+      <button onclick="refreshFiles()">↻ Atualizar lista</button>
+      <div id="fileList" aria-live="polite"></div>
+      <p>
+        Os arquivos enviados ficam no kernel atual. Baixe uma cópia antes de
+        reiniciar.
+      </p>
+    </div>
+    <input hidden id="upload" type="file" accept=".csv,.parquet" />
+    <input hidden id="openfile" type="file" accept=".ipynb,.json" />
+    <button id="lower" onclick="palette()">
+      Pesquisar comandos <kbd>Ctrl K</kbd>
+    </button>
   </aside>
   <main>
-    <header>
-      <input id="titlebox" aria-label="Título" /><span id="saved"></span
-      ><button onclick="save()">Salvar</button
-      ><button onclick="$('compute').showModal()">Computação</button>
-      <button onclick="openTools()">Ferramentas</button
-      ><button onclick="share()">Compartilhar</button>
-    </header>
-    <nav>
-      <button class="primary" onclick="allCells()">▶　Executar tudo</button
-      ><select
-        id="range"
-        aria-label="Executar intervalo"
-        onchange="chooseRange(this)"
-      >
-        <option value="">Executar…</option>
-        <option value="one">Célula atual</option>
-        <option value="above">Acima</option>
-        <option value="below">Da atual até o fim</option>
-        <option value="restart">Reiniciar e rodar tudo</option></select
-      ><button onclick="insert('rust')">＋ Rust</button
-      ><button onclick="insert('md')">＋ Markdown</button
-      ><button onclick="stopKernel()">■ Reiniciar</button
-      ><button onclick="clearOut()">Limpar</button
-      ><button title="Desfazer" onclick="undo()">↶</button
-      ><button title="Refazer" onclick="undo(true)">↷</button
-      ><span id="status"></span>
-    </nav>
+    <div id="top">
+      <header>
+        <button
+          id="expandPanel"
+          aria-label="Abrir painel"
+          title="Abrir painel"
+          onclick="panel(true)"
+        >
+          ☰
+        </button>
+        <img id="mobileLogo" src="/assets/kalmar-logo.png" alt="Kalmar" />
+        <input id="titlebox" aria-label="Título" /><span
+          id="saved"
+          role="status"
+        ></span>
+        <button class="saveButton" onclick="save()">Salvar</button>
+        <button onclick="$('compute').showModal()">Computação</button>
+        <button class="shareButton" onclick="share()">Compartilhar</button>
+      </header>
+      <div id="menubar" role="menubar" aria-label="Menu principal"></div>
+      <nav aria-label="Ações rápidas">
+        <button class="primary" onclick="allCells()">▶　Executar tudo</button>
+        <select
+          id="range"
+          aria-label="Executar intervalo"
+          onchange="chooseRange(this)"
+        >
+          <option value="">Executar…</option>
+          <option value="one">Célula atual</option>
+          <option value="above">Acima</option>
+          <option value="below">Da atual até o fim</option>
+          <option value="restart">Reiniciar e rodar tudo</option>
+        </select>
+        <button onclick="insert('rust')">＋ Rust</button>
+        <button onclick="insert('md')">＋ Markdown</button>
+        <button id="restart" onclick="stopKernel()">■ Reiniciar</button>
+        <button
+          title="Desfazer alteração de células"
+          aria-label="Desfazer"
+          onclick="undo()"
+        >
+          ↶
+        </button>
+        <button
+          title="Refazer alteração de células"
+          aria-label="Refazer"
+          onclick="undo(true)"
+        >
+          ↷
+        </button>
+        <span id="status" aria-live="polite"></span>
+      </nav>
+    </div>
+    <div id="actions" role="menu" hidden></div>
+    <dialog id="commands">
+      <button style="float: right" onclick="$('commands').close()">
+        Fechar
+      </button>
+      <h2>Pesquisar comandos</h2>
+      <input
+        type="search"
+        id="searchCommands"
+        placeholder="Digite um comando ou atalho"
+        aria-label="Pesquisar comandos"
+      />
+      <div id="results"></div>
+    </dialog>
+    <dialog id="runHistory">
+      <button style="float: right" onclick="$('runHistory').close()">
+        Fechar
+      </button>
+      <h2>Histórico de execução</h2>
+      <p>
+        Últimas 50 execuções de células Rust nesta aba. A prévia mostra até
+        8.000 caracteres de cada célula.
+      </p>
+      <button onclick="executions.length=0;runHistory()">
+        Limpar histórico
+      </button>
+      <div id="runs"></div>
+    </dialog>
+    <dialog id="keys">
+      <button style="float: right" onclick="$('keys').close()">Fechar</button>
+      <h2>Atalhos do teclado</h2>
+      <p>Use Esc para selecionar uma célula e Enter para editá-la.</p>
+      <div id="keymap"></div>
+    </dialog>
     <div id="msg"></div>
     <div id="book"></div>
   </main>
@@ -605,7 +697,9 @@
     <pre id="debugVars"></pre>
     <div id="debugTensors"></div>
   </dialog>
+  <script src="/format.js"></script>
   <script src="/editor.js"></script>
+  <script src="/workspace.js"></script>
   <script>
     const $ = (id) => document.getElementById(id),
       el = (tag, t) => {
@@ -777,7 +871,7 @@
         ? "◌ Executando…"
         : "● Rust  ·  " + (gpuMode ? "GPU" : "CPU");
     }
-    function replace(title, cells) {
+    function replace(title, cells, metadata) {
       if (busy) return;
       if (
         doc.cells &&
@@ -787,8 +881,10 @@
       )
         return;
       remember();
+      doc.metadata = metadata;
       doc.title = title;
       doc.cells = cells;
+      recordLab(title);
       selected = 0;
       render();
       change();
@@ -858,7 +954,11 @@
     }
     function remember() {
       if (!doc?.cells) return;
-      prior.push({ title: doc.title, cells: structuredClone(doc.cells) });
+      prior.push({
+        metadata: doc.metadata,
+        title: doc.title,
+        cells: structuredClone(doc.cells),
+      });
       if (prior.length > 20) prior.shift();
       future = [];
     }
@@ -866,7 +966,7 @@
       const from = redo ? future : prior,
         to = redo ? prior : future;
       if (!from.length || busy) return;
-      to.push({ title: doc.title, cells: doc.cells });
+      to.push({ metadata: doc.metadata, title: doc.title, cells: doc.cells });
       Object.assign(doc, from.pop());
       selected = 0;
       render();
@@ -890,7 +990,10 @@
           if (!m) continue;
           const b = el("button", m[2]);
           b.style.paddingLeft = m[1].length * 10 + "px";
-          b.onclick = () => selectCell(i);
+          b.onclick = () => {
+            selectCell(i);
+            if (narrow.matches) panel(false);
+          };
           $("outline").append(b);
         }
       });
@@ -1045,7 +1148,12 @@
       return false;
     }
     addEventListener("keydown", (e) => {
-      if (!doc?.cells || document.querySelector("dialog[open]")) return;
+      if (
+        e.defaultPrevented ||
+        !doc?.cells ||
+        document.querySelector("dialog[open]")
+      )
+        return;
       const k = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && k === "s") {
         e.preventDefault();
@@ -1110,7 +1218,7 @@
           if (double) edit(() => doc.cells.splice(selected, 1));
         },
         z: () => undo(e.shiftKey),
-        h: () => $("tools").showModal(),
+        h: () => $("keys").showModal(),
       };
       if (actions[k]) {
         e.preventDefault();
@@ -1150,12 +1258,14 @@
     function focusAt(i) {
       let a = $("book").children[i];
       if (a) {
+        if (document.body.classList.contains("resultsOnly")) toggleSource();
         a.classList.remove("md");
         a.querySelector("textarea").hidden = false;
         a.querySelector("textarea").focus();
       }
     }
     function resize(t) {
+      numberLines(t);
       colorRust(t);
       t.style.height = "auto";
       t.style.height = Math.max(60, t.scrollHeight + 2) + "px";
@@ -1177,6 +1287,7 @@
       a.querySelector("textarea").hidden = true;
     }
     function render() {
+      updateTitle();
       outline();
       $("titlebox").value = doc.title;
       [...$("labs").children].forEach((b) =>
@@ -1192,6 +1303,22 @@
         let t = a.querySelector("textarea"),
           s = a.querySelector("select"),
           [go, up, down, copy, del] = a.querySelectorAll("button");
+        t.setAttribute(
+          "aria-label",
+          "Célula " + (i + 1) + " " + (c.kind === "rust" ? "Rust" : "Markdown"),
+        );
+        s.setAttribute("aria-label", "Tipo de célula");
+        [go, up, down, copy, del].forEach((b, n) => {
+          b.title = [
+            "Executar célula",
+            "Mover para cima",
+            "Mover para baixo",
+            "Duplicar",
+            "Excluir",
+          ][n];
+          b.setAttribute("aria-label", b.title);
+        });
+        a.dataset.cell = i + 1;
         if (c.kind === "rust") {
           const wrapper = el("div"),
             layer = el("pre");
@@ -1280,12 +1407,14 @@
       });
     }
     function display(a, c) {
-      a.querySelector("span").textContent = c.num
-        ? "[" + c.num + "]　" + c.time + " ms"
-        : "[ ]";
+      a.querySelector("span").textContent =
+        c.num != null
+          ? "[" + c.num + "]" + (c.time == null ? "" : "　" + c.time + " ms")
+          : "[ ]";
       let o = a.querySelector("output");
       o.replaceChildren();
       o.classList.toggle("err", c.ok === false);
+      if (Array.isArray(c.out)) return renderBundle(o, c.out);
       for (let line of (c.out || "").split("\n")) {
         if (!line) continue;
         try {
@@ -1352,7 +1481,7 @@
       return inspection;
     }
     async function run(i) {
-      if (busy) return false;
+      if (busy || !doc.cells[i]) return false;
       let c = doc.cells[i],
         a = $("book").children[i],
         start = performance.now();
@@ -1391,6 +1520,7 @@
           num: ++serial,
           time: Math.round(performance.now() - start),
         });
+        recordRun(c, i);
         display(a, c);
         change();
         return c.ok;
@@ -1415,7 +1545,9 @@
       $("tensors").replaceChildren();
       await api("stop");
       preparation = null;
+      $("fileList").replaceChildren();
       serial = 0;
+      executions.length = 0;
       setBusy(false);
       notice("Kernel reiniciado. Variáveis e uploads foram removidos.");
     }
@@ -1509,7 +1641,7 @@
           cx: 60 + (552 * (d.x - xmin)) / x,
           cy: 215 - (168 * (d.y - ymin)) / y,
           r: 6,
-          fill: "#078a75",
+          fill: "#176fdc",
         });
         let t = document.createElementNS(svg.namespaceURI, "title");
         t.textContent = d.x + " · " + d.y;
@@ -1520,6 +1652,7 @@
     }
     $("titlebox").oninput = (e) => {
       doc.title = e.target.value;
+      updateTitle();
       change();
     };
     $("upload").onchange = async (e) => {
@@ -1531,6 +1664,7 @@
         let p = await api("upload", f, { "x-file": f.name });
         setBusy(false);
         insert("rust", 'table("' + p + '")?;');
+        if (!$("files").hidden) refreshFiles();
       } finally {
         setBusy(false);
         e.target.value = "";
@@ -1548,31 +1682,7 @@
                 : c.source,
             )
             .join("\n\n")
-        : JSON.stringify({
-            nbformat: 4,
-            nbformat_minor: 4,
-            metadata: { language_info: { name: "rust" } },
-            cells: doc.cells.map((c) => ({
-              cell_type: c.kind === "md" ? "markdown" : "code",
-              metadata: {},
-              source: c.source,
-              ...(c.kind === "rust"
-                ? {
-                    execution_count: clean ? null : c.num || null,
-                    outputs:
-                      !clean && c.out
-                        ? [
-                            {
-                              output_type: "stream",
-                              name: "stdout",
-                              text: c.out,
-                            },
-                          ]
-                        : [],
-                  }
-                : {}),
-            })),
-          });
+        : JSON.stringify(exportIpynb(doc, clean));
       let a = el("a");
       a.href = URL.createObjectURL(new Blob([data]));
       a.download = doc.title + (rs ? ".rs" : ".ipynb");
@@ -1580,24 +1690,28 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     }
     $("openfile").onchange = async (e) => {
-      let f = e.target.files[0],
-        j = JSON.parse(await f.text());
-      replace(
-        f.name,
-        j.cells.map((c) => ({
-          kind: c.cell_type === "markdown" ? "md" : "rust",
-          source: [c.source].flat().join(""),
-          num: c.execution_count,
-          out: (c.outputs || [])
-            .map((o) =>
-              [o.text || o.data?.["text/plain"] || o.traceback || ""]
-                .flat()
-                .join(""),
-            )
-            .join(""),
-        })),
-      );
-      e.target.value = "";
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const book = JSON.parse(await file.text());
+        const cells = importIpynb(book);
+        const lang = book.metadata?.language_info?.name;
+        if (
+          lang &&
+          lang !== "rust" &&
+          !confirm(
+            "Arquivo " +
+              lang +
+              ". O Kalmar só executa Rust. Abrir para leitura e edição?",
+          )
+        )
+          return;
+        replace(file.name.replace(/\.ipynb$/i, ""), cells, book.metadata);
+      } catch (e) {
+        notice(e);
+      } finally {
+        e.target.value = "";
+      }
     };
     async function share() {
       if (
@@ -1608,14 +1722,17 @@
         await navigator.clipboard.writeText(location.href);
     }
     addEventListener("unhandledrejection", (e) => notice(e.reason));
+    initWorkspace();
     api("load").then((r) => {
       doc = r.doc;
       gpuMode = r.gpu;
       $("device").value = gpuMode ? "gpu" : "cpu";
       loadProvider();
       setBusy(false);
-      if (doc.cells) render();
-      else lab("Energia solar");
+      if (doc.cells) {
+        recordLab(doc.title);
+        render();
+      } else lab("Energia solar");
       prepare();
     });
   </script>

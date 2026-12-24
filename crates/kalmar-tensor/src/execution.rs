@@ -1,4 +1,4 @@
-//! Explicit placement. Low precision operands are rounded before FP32 accumulation.
+//! Explicit placement. FP16 and BF16 use FP32 sums. INT8 uses exact i32 sums.
 use super::*;
 use half::{bf16, f16};
 use std::{
@@ -80,14 +80,14 @@ fn operands(x: &Tensor, p: Precision) -> Result<Vec<f32>> {
     }
     Ok(v)
 }
-fn worker(
+fn invoke(
     mut cmd: Command,
     op: &str,
     id: usize,
     dims: [usize; 3],
-    parts: &[&[f32]],
     count: usize,
-) -> Result<Vec<f32>> {
+    write: impl FnOnce(&mut dyn Write) -> std::io::Result<()>,
+) -> Result<Vec<u8>> {
     let mut child = cmd
         .arg(op)
         .arg(id.to_string())
@@ -98,27 +98,43 @@ fn worker(
         .spawn()
         .map_err(error)?;
     let mut input = std::io::BufWriter::new(child.stdin.take().unwrap());
-    let sent = (|| {
-        for part in parts {
-            for x in *part {
-                input.write_all(&x.to_le_bytes())?;
-            }
-        }
-        input.flush()
-    })();
+    let sent = write(&mut input).and_then(|_| input.flush());
     drop(input);
     let out = child.wait_with_output().map_err(error)?;
     if !out.status.success() || out.stdout.len() != 4 * count {
-        return Err(error(String::from_utf8_lossy(&out.stderr)));
+        return Err(error(format!(
+            "{op} worker failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        )));
     }
     sent.map_err(error)?;
+    Ok(out.stdout)
+}
+fn worker(
+    cmd: Command,
+    op: &str,
+    id: usize,
+    dims: [usize; 3],
+    parts: &[&[f32]],
+    count: usize,
+) -> Result<Vec<f32>> {
+    let out = invoke(cmd, op, id, dims, count, |w| {
+        for part in parts {
+            for x in *part {
+                w.write_all(&x.to_le_bytes())?
+            }
+        }
+        Ok(())
+    })?;
     Ok(out
-        .stdout
         .as_chunks::<4>()
         .0
         .iter()
         .map(|b| f32::from_le_bytes(*b))
         .collect())
+}
+fn portable() -> Command {
+    Command::new(std::env::var_os("KALMAR_WGPU").unwrap_or_else(|| "kalmar-wgpu".into()))
 }
 fn cuda() -> Command {
     Command::new(
@@ -148,6 +164,39 @@ impl Engine {
         }
     }
 
+    fn int8_product(&self, [m, k, n]: [usize; 3], a: &[i8], b: &[i8]) -> Result<Vec<i32>> {
+        let (cmd, id) = match self {
+            Self::Cpu | Self::Simd => {
+                // With K <= 4096 the largest possible sum is 4096 * 127^2 < i32::MAX.
+                let mut sums = vec![0i32; m * n];
+                for (row, out) in a.chunks_exact(k).zip(sums.chunks_exact_mut(n)) {
+                    for (&x, rhs) in row.iter().zip(b.chunks_exact(n)) {
+                        for (s, &y) in out.iter_mut().zip(rhs) {
+                            *s += i32::from(x) * i32::from(y)
+                        }
+                    }
+                }
+                return Ok(sums);
+            }
+            Self::Ssh(host) => (remote(host, "./kalmar-worker"), 0),
+            Self::Wgpu(id) => (portable(), *id),
+            _ => self.accelerator().unwrap(),
+        };
+        let bytes = invoke(cmd, "int8", id, [m, k, n], m * n, |w| {
+            for xs in [a, b] {
+                for part in xs.chunks(8192) {
+                    w.write_all(&part.iter().map(|&v| v as u8).collect::<Vec<_>>())?;
+                }
+            }
+            Ok(())
+        })?;
+        Ok(bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| i32::from_le_bytes(*b))
+            .collect())
+    }
     fn product(
         &self,
         p: Precision,
@@ -171,16 +220,7 @@ impl Engine {
                     m * n,
                 )
             }
-            Self::Wgpu(id) => worker(
-                Command::new(
-                    std::env::var_os("KALMAR_WGPU").unwrap_or_else(|| "kalmar-wgpu".into()),
-                ),
-                "tensor",
-                *id,
-                [m, k, n],
-                &[a, b],
-                m * n,
-            ),
+            Self::Wgpu(id) => worker(portable(), "tensor", *id, [m, k, n], &[a, b], m * n),
             Self::Ssh(host) => worker(
                 remote(host, "./kalmar-worker"),
                 "tensor",
@@ -267,26 +307,54 @@ pub fn distributed(a: &Tensor, b: &Tensor, p: Precision, engines: &[Engine]) -> 
     {
         return Err(error("invalid matrix or worker count"));
     }
-    let (x, y) = (operands(a, p)?, operands(b, p)?);
+    // Quantize both matrices once, before sharding. Every worker sees the same scales.
+    let data = if matches!(p, Precision::Int8) {
+        let Packed::Int8 {
+            values: x,
+            scale: sx,
+        } = a.pack(p)?
+        else {
+            unreachable!()
+        };
+        let Packed::Int8 {
+            values: y,
+            scale: sy,
+        } = b.pack(p)?
+        else {
+            unreachable!()
+        };
+        let scale = f64::from(sx) * f64::from(sy);
+        shards(m, engines, |e, start, end| {
+            let sums = e.int8_product([end - start, k, n], &x[start * k..end * k], &y)?;
+            Ok(sums.into_iter().map(|s| f64::from(s) * scale).collect())
+        })?
+    } else {
+        let (x, y) = (operands(a, p)?, operands(b, p)?);
+        shards(m, engines, |e, start, end| {
+            let values = e.product(p, [end - start, k, n], &x[start * k..end * k], &y)?;
+            Ok(values.into_iter().map(f64::from).collect())
+        })?
+    };
+    Tensor::from_vec(vec![m, n], data)
+}
+
+fn shards(
+    m: usize,
+    engines: &[Engine],
+    run: impl Fn(&Engine, usize, usize) -> Result<Vec<f64>> + Sync,
+) -> Result<Vec<f64>> {
     let count = engines.len();
-    let rows = std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
+        let run = &run;
         let jobs: Vec<_> = engines
             .iter()
             .enumerate()
-            .map(|(i, e)| {
-                let start = i * m / count;
-                let end = (i + 1) * m / count;
-                let chunk = &x[start * k..end * k];
-                let rhs = &y;
-                scope.spawn(move || e.product(p, [end - start, k, n], chunk, rhs))
-            })
+            .map(|(i, e)| scope.spawn(move || run(e, i * m / count, (i + 1) * m / count)))
             .collect();
-        jobs.into_iter()
-            .map(|j| j.join().map_err(|_| error("worker failed"))?)
-            .collect::<Result<Vec<_>>>()
-    })?;
-    Tensor::from_vec(
-        vec![m, n],
-        rows.into_iter().flatten().map(f64::from).collect(),
-    )
+        let mut values = Vec::new();
+        for job in jobs {
+            values.extend(job.join().map_err(|_| error("worker failed"))??);
+        }
+        Ok(values)
+    })
 }

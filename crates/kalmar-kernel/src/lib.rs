@@ -42,6 +42,7 @@ use std::sync::{
     Arc,
 };
 pub struct Kernel {
+    uploads: std::collections::BTreeMap<String, usize>,
     stop: Arc<AtomicBool>,
     name: String,
     child: Child,
@@ -130,6 +131,7 @@ impl Kernel {
             }
         });
         let mut k = Self {
+            uploads: Default::default(),
             stop,
             name,
             child,
@@ -211,7 +213,59 @@ impl Kernel {
             Err(e) => Ok((false, e)),
         }
     }
-    pub fn upload(&self, name: &str, bytes: &[u8]) -> Result<(), String> {
+    pub fn files(&self) -> &std::collections::BTreeMap<String, usize> {
+        &self.uploads
+    }
+
+    pub fn read_file(&self, name: &str) -> Result<Vec<u8>, String> {
+        let size = *self.uploads.get(name).ok_or("Arquivo desconhecido")?;
+        if self.name.starts_with("cpu-") {
+            return std::fs::read(format!(".kalmar/{}/{name}", self.name))
+                .map_err(|e| e.to_string());
+        }
+        // Bound reads even if a cell modified the uploaded file in the container.
+        let out = Command::new("timeout")
+            .args([
+                "15s",
+                "docker",
+                "exec",
+                &self.name,
+                "head",
+                "-c",
+                &(size + 1).to_string(),
+                &format!("/tmp/{name}"),
+            ])
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() || out.stdout.len() != size {
+            return Err("O arquivo foi removido ou alterado no kernel".into());
+        }
+        Ok(out.stdout)
+    }
+    pub fn delete_file(&mut self, name: &str) -> Result<(), String> {
+        if !self.uploads.contains_key(name) {
+            return Err("Arquivo desconhecido".into());
+        }
+        if self.name.starts_with("cpu-") {
+            std::fs::remove_file(format!(".kalmar/{}/{name}", self.name))
+                .map_err(|e| e.to_string())?;
+        } else if !Command::new("docker")
+            .args(["exec", &self.name, "rm", "--", &format!("/tmp/{name}")])
+            .status()
+            .map_err(|e| e.to_string())?
+            .success()
+        {
+            return Err("Falha ao remover arquivo".into());
+        }
+        self.uploads.remove(name);
+        Ok(())
+    }
+    pub fn upload(&mut self, name: &str, bytes: &[u8]) -> Result<(), String> {
+        self.write_file(name, bytes)?;
+        self.uploads.insert(name.into(), bytes.len());
+        Ok(())
+    }
+    fn write_file(&self, name: &str, bytes: &[u8]) -> Result<(), String> {
         if !(name.ends_with(".csv") || name.ends_with(".parquet"))
             || name.len() > 100
             || !name
