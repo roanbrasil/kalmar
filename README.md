@@ -27,6 +27,14 @@
 cargo test --workspace
 ```
 
+## Before you push
+
+CI runs `cargo fmt --check`, `clippy -D warnings` and the tests. To run the first two before each push:
+
+```bash
+git config core.hooksPath .githooks
+```
+
 ## Note on naming
 
 On `crates.io`, `kalmar` and `kalmar-core` are already taken. Candidate crate names that are currently available on `crates.io`: `kalmar-ml`, `tako-ml`, `octoml`.
