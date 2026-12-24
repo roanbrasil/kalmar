@@ -1,6 +1,6 @@
 //! Pipelines, feature scalers, and cross-validation splitters.
 
-use kalmar_core::{Estimator, Matrix, KalmarError, Result, Transformer};
+use kalmar_core::{Estimator, KalmarError, Matrix, Result, Transformer};
 
 /// Standardizes each feature column to zero mean and unit variance.
 #[derive(Debug, Clone, Default)]

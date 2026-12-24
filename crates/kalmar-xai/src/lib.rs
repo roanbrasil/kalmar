@@ -27,7 +27,11 @@ struct Rng(u64);
 
 impl Rng {
     fn new(seed: u64) -> Self {
-        Self(if seed == 0 { 0x9e37_79b9_7f4a_7c15 } else { seed })
+        Self(if seed == 0 {
+            0x9e37_79b9_7f4a_7c15
+        } else {
+            seed
+        })
     }
 
     fn next_u64(&mut self) -> u64 {
@@ -90,11 +94,7 @@ where
         }
 
         let mean = drops.iter().sum::<f64>() / (n_repeats as f64);
-        let var = drops
-            .iter()
-            .map(|d| (d - mean) * (d - mean))
-            .sum::<f64>()
-            / (n_repeats as f64);
+        let var = drops.iter().map(|d| (d - mean) * (d - mean)).sum::<f64>() / (n_repeats as f64);
 
         results.push(FeatureImportance {
             feature_index: feat,
