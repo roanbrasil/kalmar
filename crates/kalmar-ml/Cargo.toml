@@ -1,0 +1,10 @@
+[package]
+name = "kalmar-ml"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Classical machine learning algorithms (linear/logistic regression, K-Means, k-NN) for Kalmar"
+
+[dependencies]
+kalmar-core = { version = "0.1.0", path = "../kalmar-core" }
