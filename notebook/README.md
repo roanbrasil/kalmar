@@ -223,8 +223,16 @@ Após atualizar o kernel e o servidor, inicie uma sessão dedicada na raiz do pr
 KALMAR_SESSION=meu-treino KALMAR_CHECKPOINTS=1 bash notebook/open.sh --gpu
 ```
 
-Abra **Dense · AdamW · CPU / CUDA**. Cada execução da célula treina uma época e grava `/checkpoints/dense.adam`. Reinicie com o mesmo nome e opção para continuar, inclusive com `--cpu`. O arquivo fica em `.kalmar/meu-treino.checkpoints/`. Use outro nome de arquivo ao mudar o modelo ou os dados. Sem a opção, o exemplo usa /tmp e o arquivo desaparece ao encerrar o kernel.
+Abra **Dense · AdamW · CPU / CUDA**. Cada execução da célula treina dez épocas e grava `/checkpoints/dense.adam`. Reinicie com o mesmo nome e opção para continuar, inclusive com `--cpu`. O arquivo fica em `.kalmar/meu-treino.checkpoints/`. Use outro nome de arquivo ao mudar o modelo ou os dados. Sem a opção, o exemplo usa /tmp e o arquivo desaparece ao encerrar o kernel.
 
 A pasta persistente permite que todas as células da sessão leiam, alterem e apaguem arquivos nela. Habilite apenas para código confiável. Não há cota de disco. A imagem Docker usa UID 1000 e precisa de permissão de escrita nessa pasta. Os arquivos ficam fora do .irstnb e das versões do editor.
 
 `TrainingState::dense_epoch` recebe matrizes de pesos em ordem, sem viés, com tanh entre camadas e saída linear. Em CUDA os produtos matriciais da passagem direta e da retropropagação e a atualização AdamW usam FP32 na GPU. A CPU calcula ativações, suas derivadas, a perda e os fatores de correção de viés. Há cópias entre CPU e GPU por operação. O exemplo linear anterior continua usando Adam em CPU.
+
+### Blocos de treino na VRAM
+
+O exemplo **Dense · AdamW · CPU / CUDA** usa `dense.dense_epochs(active_device(), &inputs, &targets, 10)?;`. O último argumento controla quantas épocas serão executadas antes de devolver o estado ao Rustbook. O gráfico inclui as perdas individuais. O notebook atualiza o gráfico e o arquivo ao concluir o bloco. Interromper uma execução descarta o progresso desde o último bloco salvo.
+
+Em CUDA, um processo recebe o lote completo e os pesos uma vez. Ativações tanh, perda quadrática, retropropagação e atualizações AdamW usam FP32 na GPU. O host prepara os coeficientes por passo. Os gradientes são consumidos diretamente pela atualização. No fim do bloco, apenas pesos, momentos e perdas voltam ao host. A VRAM é liberada entre chamadas. O caminho CPU repete as atualizações de uma época.
+
+Limites do bloco CUDA local incluem 1 a 1024 épocas, até 64 matrizes de pesos, largura e tamanho do lote de 1 a 4096 e 256 MiB para o conjunto de buffers. O limite de tempo da célula continua valendo. Para medir quatro épocas com a mesma rede e o mesmo dispositivo, execute `python3 -B notebook/tests/resident.py` após preparar o kernel CUDA. O teste mede as chamadas Rust, incluindo criação de processos e transferências.

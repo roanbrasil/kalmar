@@ -6,6 +6,14 @@ if ! command -v cargo >/dev/null; then . "$HOME/.cargo/env"; fi
 ctx=$(mktemp -d)
 trap 'rm -rf "$ctx"' EXIT
 mkdir -p "$ctx/empty" "$ctx/native/bin"
+compile_ptx() {
+    rustc "+${KALMAR_NIGHTLY:-nightly}" --target nvptx64-nvidia-cuda --emit asm --crate-type lib -C opt-level=3 -C panic=abort crates/kalmar-compute/device/kernels.rs -o "$ctx/device.ptx"
+    if grep -Eq '^[[:space:]]*\.extern \.func' "$ctx/device.ptx"; then
+        echo "Unresolved external function in CUDA kernels" >&2
+        exit 1
+    fi
+    cp "$ctx/device.ptx" "$1"
+}
 cargo build --locked -p kalmar-data -p kalmar-compute -p kalmar-server
 
 cp -r "$(rustc +1.88 --print sysroot)" "$ctx/native/rust"
@@ -16,7 +24,7 @@ test -d "$ctx/native/rust/lib/rustlib/src/rust/library" || { echo 'Install rust-
 if [[ ${1:-} == --cpu || ${1:-} == --native-gpu ]]; then
     if [[ ${1:-} == --native-gpu ]]; then
         mkdir -p .kalmar/runtime/bin
-        rustc "+${KALMAR_NIGHTLY:-nightly}" --target nvptx64-nvidia-cuda --emit asm --crate-type lib -C opt-level=3 -C panic=abort crates/kalmar-compute/device/kernels.rs -o .kalmar/runtime/bin/kalmar.ptx
+        compile_ptx .kalmar/runtime/bin/kalmar.ptx
         cp target/debug/kalmar-compute .kalmar/runtime/bin/
     fi
     command -v bwrap >/dev/null
@@ -33,6 +41,6 @@ if [[ ${1:-} == --cpu || ${1:-} == --native-gpu ]]; then
 fi
 docker build -t kalmar-rust-base:local -f notebook/image/base.Dockerfile "$ctx/empty"
 if [[ ${1:-} == --gpu ]]; then
-    rustc "+${KALMAR_NIGHTLY:-nightly}" --target nvptx64-nvidia-cuda --emit asm --crate-type lib -C opt-level=3 -C panic=abort crates/kalmar-compute/device/kernels.rs -o "$ctx/native/bin/kalmar.ptx"
+    compile_ptx "$ctx/native/bin/kalmar.ptx"
 fi
 bash notebook/assemble.sh "$ctx/native"

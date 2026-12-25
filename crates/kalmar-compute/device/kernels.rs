@@ -440,3 +440,76 @@ pub unsafe extern "ptx-kernel" fn adam(
     store(out, len + i, m);
     store(out, 2 * len + i, v);
 }
+
+// One stream orders the layer passes. The arena holds weights, moments,
+// losses, step constants, targets, activations and deltas for the entire run.
+#[no_mangle]
+pub unsafe extern "ptx-kernel" fn dense_pass(
+    p: *mut f32,
+    mode: u32,
+    batch: u32,
+    k: u32,
+    n: u32,
+    w: u32,
+    total: u32,
+    x: u32,
+    stride: u32,
+    target: u32,
+    loss: u32,
+    h: u32,
+) {
+    if n == 0 || k == 0 {
+        return;
+    }
+    let i = _block_idx_x() * 256 + _thread_idx_x();
+    let y = x + batch * k;
+    if mode == 0 || mode == 1 {
+        if i >= batch * n {
+            return;
+        }
+        let mut z = 0.;
+        for j in 0..k {
+            z += read(p, x + i / n * k + j) * read(p, w + j * n + i % n);
+        }
+        if mode == 0 {
+            let e = exp2(-2. * z.abs() * core::f32::consts::LOG2_E);
+            let t = (1. - e) / (1. + e);
+            store(p, y + i, if z < 0. { -t } else { t });
+        } else {
+            let d = z - read(p, target + i);
+            let size = (batch * n) as f32;
+            store(p, y + stride + i, 2. * d / size);
+            add(p.add(loss as usize), d * d / size);
+        }
+    } else if mode == 2 {
+        if i >= batch * k {
+            return;
+        }
+        let mut d = 0.;
+        for j in 0..n {
+            d += read(p, y + stride + i / k * n + j) * read(p, w + i % k * n + j);
+        }
+        let a = read(p, x + i);
+        store(p, x + stride + i, d * (1. - a * a));
+    } else {
+        if i >= k * n {
+            return;
+        }
+        let mut g = 0.;
+        for j in 0..batch {
+            g += read(p, x + j * k + i / n) * read(p, y + stride + j * n + i % n);
+        }
+        let idx = w + i;
+        let c1 = read(p, h);
+        let c2 = read(p, h + 1);
+        let m = (1. - c1) * read(p, idx + total) + c1 * g;
+        let v = (1. - c2) * read(p, idx + 2 * total) + c2 * g * g;
+        let root: f32;
+        asm!("sqrt.rn.f32 {0}, {1};",out(reg32)root,in(reg32)(v/read(p,h+3)));
+        let next = read(p, idx) * read(p, h + 6)
+            - read(p, h + 4) * (m / read(p, h + 2)) / (root + read(p, h + 5));
+        store(p, idx, next);
+        store(p, idx + total, m);
+        store(p, idx + 2 * total, v);
+    }
+}

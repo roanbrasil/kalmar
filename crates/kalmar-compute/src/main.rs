@@ -1,4 +1,5 @@
 //! Verification harness. Never accept unchecked dimensions or device pointers.
+mod dense;
 mod protocol;
 use cudarc::{
     driver::{
@@ -339,6 +340,9 @@ impl Gpu {
 }
 fn main() -> Result<()> {
     let command = std::env::args().nth(1).unwrap_or_else(|| "all".into());
+    if command == "dense" {
+        return dense::serve();
+    }
     if command == "int8" {
         return protocol::serve_int8(int8_gemm);
     }

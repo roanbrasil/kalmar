@@ -92,3 +92,25 @@ fn dense_epochs_learn_and_reject_mismatched_targets_atomically() {
     assert!(state.dense_epoch(Engine::Cpu, &x, &x).is_err());
     assert_eq!(state.checkpoint_hex().unwrap(), saved);
 }
+
+#[test]
+fn dense_block_matches_single_steps_and_rejects_bad_limits() {
+    use kalmar_tensor::execution::Engine;
+    let mut p = Params::new(42);
+    p.add_uniform(vec![2, 8], 0.5);
+    p.add_uniform(vec![8, 1], 0.5);
+    let x = Tensor::ones(vec![4, 2]);
+    let y = Tensor::ones(vec![4, 1]);
+    let mut block = TrainingState::resume(None, p, 0.03).unwrap();
+    let mut steps = block.clone();
+    block.dense_epochs(Engine::Cpu, &x, &y, 5).unwrap();
+    for _ in 0..5 {
+        steps.dense_epoch(Engine::Cpu, &x, &y).unwrap();
+    }
+    let expected = steps.checkpoint_hex().unwrap();
+    for n in [0, 1025] {
+        assert!(block.dense_epochs(Engine::Cuda(0), &x, &y, n).is_err());
+    }
+    assert!(block.dense_epochs(Engine::Cuda(0), &x, &x, 1).is_err());
+    assert_eq!(block.checkpoint_hex().unwrap(), expected);
+}

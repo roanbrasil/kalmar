@@ -14,13 +14,13 @@ with sync_playwright() as pw:
     for mode, label in [("--gpu", "Cuda(0)"), ("--cpu", "Cpu")]:
         session = "dense-" + uuid4().hex
         path = Path(".kalmar") / (session + ".checkpoints") / "dense.adam"
-        for epoch in [1, 2]:
+        for epoch in [10, 20]:
             with server(session, mode) as url:
                 page = browser.new_page()
                 page.on("dialog", lambda dialog: dialog.accept())
                 page.goto(url)
                 page.wait_for_selector("article")
-                if epoch == 1:
+                if epoch == 10:
                     page.evaluate("lab('Dense · AdamW · CPU / CUDA')")
                 assert page.evaluate("run(1)"), page.inner_text("body")[-1400:]
                 out = page.evaluate("doc.cells[1].out")

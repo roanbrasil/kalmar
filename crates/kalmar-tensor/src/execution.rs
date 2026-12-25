@@ -80,7 +80,7 @@ fn operands(x: &Tensor, p: Precision) -> Result<Vec<f32>> {
     }
     Ok(v)
 }
-fn invoke(
+pub(crate) fn invoke(
     mut cmd: Command,
     op: &str,
     id: usize,
@@ -136,7 +136,7 @@ fn worker(
 fn portable() -> Command {
     Command::new(std::env::var_os("KALMAR_WGPU").unwrap_or_else(|| "kalmar-wgpu".into()))
 }
-fn cuda() -> Command {
+pub(crate) fn cuda() -> Command {
     Command::new(
         std::env::var_os("KALMAR_COMPUTE").unwrap_or_else(|| "/opt/bin/kalmar-compute".into()),
     )
