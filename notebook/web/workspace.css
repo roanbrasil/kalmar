@@ -767,3 +767,11 @@ body.night {--canvas:#000;--paper:#000;--side:#0a0d13}
   #expandPanel,#mobileLogo,#titlebox {order:-2}
   #language {max-width:100px}
 }
+#snapshots > div { display:flex; align-items:center; }
+#sidebar #snapshots button:first-child, #sidebar #capture button {
+  overflow-wrap:anywhere; color:var(--accent);
+}
+#sidebar #snapshots button:last-child { width:32px; text-align:center; }
+#snapshotMessage { font-size:12px; overflow-wrap:anywhere; }
+#snapshotHint { font-size:11px; color:var(--muted); line-height:1.4; margin-top:6px; }
+#capture:empty + #snapshotHint:has(+ #snapshots:empty) {display:none}

@@ -28,13 +28,15 @@ function colorRust(t) {
 async function bindings() {
   const r = await api("vars");
   if (!r.ok) throw Error(r.out);
-  return new Map(
+  const vars = new Map(
     r.out
       .split("\n")
       .map((x) => x.match(/^(?:mut )?([A-Za-z_]\w*):\s*(.+)$/))
       .filter(Boolean)
       .map((m) => [m[1], m[2]]),
   );
+  vars.mutable = new Set(Array.from(r.out.matchAll(/^mut ([A-Za-z_]\w*):/gm), m => m[1]));
+  return vars;
 }
 let catalog;
 async function completeRust(t, index) {
@@ -283,6 +285,7 @@ async function switchDevice() {
     preparation = Promise.resolve(true);
     $("variables").textContent = "Nenhuma variável.";
     $("tensors").replaceChildren();
+    $("capture").replaceChildren();
     msg.textContent =
       "Kernel pronto. Execute novamente as células para reconstruir o estado.";
   } catch (e) {
@@ -431,3 +434,104 @@ async function monitorDevice() {
   setTimeout(monitorDevice, 2000);
 }
 window.addEventListener("load", monitorDevice);
+
+// Snapshots stay in the local session document, outside exported notebook metadata.
+function snapshotType(type) {
+  if (/^(?:kalmar_tensor::)?Tensor$/.test(type)) return "Tensor";
+  if (/^(?:kalmar_tensor::)?(?:nn::)?Params$/.test(type)) return "nn::Params";
+  return null;
+}
+function validSnapshot({name, type, hex}) {
+  return typeof name === "string" && /^[a-zA-Z_]\w*$/.test(name) &&
+    (type === "Tensor" || type === "nn::Params") &&
+    typeof hex === "string" && hex.length <= 1048576 &&
+    hex.startsWith(type === "Tensor" ? "0101" : "0102") && /^[0-9a-f]+$/.test(hex);
+}
+function showSnapshots() {
+  const box = $("snapshots");
+  box.replaceChildren();
+  const list = doc?.snapshots || [];
+  if (!list.length) return;
+  box.append(el("small", translateUi("Salvos neste exemplo")));
+  for (const item of list) {
+    if (!item || !validSnapshot(item)) continue;
+    const row = el("div");
+    const restore = el("button", translateUi("Restaurar") + " " + item.name);
+    restore.dataset.restore = item.name;
+    restore.title = item.type + " · " + Math.ceil(item.hex.length / 1024) + " KiB";
+    restore.onclick = () => snapshotAction(item);
+    const remove = el("button", "×");
+    remove.title = translateUi("Excluir cópia") + " " + item.name;
+    remove.setAttribute("aria-label", remove.title);
+    remove.onclick = () => {
+      if (busy || !confirm(remove.title + "?")) return;
+      doc.snapshots = list.filter(s => s !== item);
+      showSnapshots();
+      change();
+    };
+    row.append(restore, remove);
+    box.append(row);
+  }
+}
+function snapshotControls(vars) {
+  const box = $("capture");
+  box.replaceChildren();
+  for (const [name, typ] of vars) {
+    const type = snapshotType(typ);
+    if (!type) continue;
+    const button = el("button", translateUi("Salvar") + " " + name);
+    button.dataset.capture = name;
+    button.onclick = () => snapshotAction({name, type});
+    box.append(button);
+  }
+}
+async function snapshotAction(item) {
+  if (busy || $("applyDevice").disabled) return;
+  const {name, type, hex} = item;
+  if (!/^[a-zA-Z_]\w*$/.test(name) || !snapshotType(type)) return;
+  const list = doc.snapshots || [];
+  const output = $("snapshotMessage");
+  const generation = epoch;
+  const current = doc.cells;
+  setBusy(true);
+  output.textContent = "…";
+  try {
+    await inspection;
+    if (!(await prepare())) throw Error(translateUi("Kernel indisponível"));
+    const vars = await bindings();
+    if (generation !== epoch || current !== doc.cells) return;
+    if (hex !== undefined) {
+      if (!validSnapshot(item)) throw Error(translateUi("Cópia inválida"));
+      if (vars.has(name) && !confirm(translateUi("Substituir variável") + " " + name + "?")) return;
+      const qualifier = item.mutable === true ? "mut " : "";
+      const result = await api("run", 'let ' + qualifier + name + ': ' + type +
+        ' = ' + type + '::from_checkpoint_hex("' + hex + '")?;');
+      if (!result.ok) throw Error(result.out);
+      await refreshVariables();
+      output.textContent = translateUi("Restaurado") + " · " + name;
+    } else {
+      if (snapshotType(vars.get(name)) !== type) throw Error(translateUi("Tipo incompatível"));
+      if (list.some(s => s.name === name) &&
+          !confirm(translateUi("Substituir cópia") + " " + name + "?")) return;
+      const result = await api("run", 'println!("{}", ' + name + '.checkpoint_hex()?);');
+      if (!result.ok) throw Error(result.out);
+      const snapshot = {name, type, mutable: type === "nn::Params" || vars.mutable.has(name), hex: result.out.trim()};
+      if (!validSnapshot(snapshot)) throw Error(translateUi("Cópia inválida"));
+      const updated = [...list.filter(s => s.name !== name), snapshot];
+      if (generation !== epoch || current !== doc.cells) return;
+      if (new Blob([JSON.stringify({...doc, snapshots: updated})]).size > 15 * 1024 * 1024)
+        throw Error(translateUi("Sessão cheia. Exclua uma cópia."));
+      doc.snapshots = updated;
+      showSnapshots();
+      change();
+      clearTimeout(timer);
+      await save();
+      output.textContent = name + " · " + $("saved").textContent;
+    }
+  } catch (error) {
+    output.textContent = error.message;
+  } finally {
+    if (output.textContent === "…") output.textContent = "";
+    setBusy(false);
+  }
+}

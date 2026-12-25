@@ -2,6 +2,17 @@
 const translateUi = (() => {
   const labels = new Map();
   for (const row of `
+Cópias locais · fora do arquivo .irstnb|Local snapshots · excluded from .irstnb|Copies locales · hors du fichier .irstnb|Copias locales · fuera del archivo .irstnb
+Salvos neste exemplo|Saved in this example|Enregistrés dans cet exemple|Guardados en este ejemplo
+Restaurar|Restore|Restaurer|Restaurar
+Restaurado|Restored|Restauré|Restaurado
+Excluir cópia|Delete snapshot|Supprimer la copie|Eliminar copia
+Substituir variável|Replace variable|Remplacer la variable|Reemplazar variable
+Substituir cópia|Replace snapshot|Remplacer la copie|Reemplazar copia
+Cópia inválida|Invalid snapshot|Copie invalide|Copia no válida
+Tipo incompatível|Type mismatch|Type incompatible|Tipo incompatible
+Kernel indisponível|Kernel unavailable|Noyau indisponible|Kernel no disponible
+Sessão cheia. Exclua uma cópia.|Session full. Delete a snapshot.|Session pleine. Supprimez une copie.|Sesión llena. Elimina una copia.
 Cancelar troca|Cancel switch|Annuler le changement|Cancelar cambio
 Troca cancelada|Switch cancelled|Changement annulé|Cambio cancelado
 Trocar CPU ou GPU local|Switch local CPU or GPU|Changer de CPU ou GPU local|Cambiar CPU o GPU local

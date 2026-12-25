@@ -459,6 +459,10 @@
       <summary>Variáveis do Rust</summary>
       <pre id="variables" aria-live="polite"></pre>
       <div id="tensors"></div>
+      <div id="capture"></div>
+      <div id="snapshotHint">Cópias locais · fora do arquivo .irstnb</div>
+      <div id="snapshots"></div>
+      <output id="snapshotMessage" role="status"></output>
     </details>
     <div id="summary" class="sidepane">
       <small>Neste notebook</small>
@@ -877,24 +881,25 @@
         : "● Rust  ·  " + (gpuMode ? "GPU" : "CPU");
     }
     const transformerName = "Transformer · encoder e decoder";
-    function replace(title, cells, metadata, example = null) {
+    function replace(title, cells, metadata, example = null, revision = null) {
       if (busy) return;
       const previous = doc.example;
-      if (example && previous === example) return;
-      if (doc.cells && !previous &&
+      if (!revision && example && previous === example) return;
+      if (doc.cells && (!previous || revision) &&
           !confirm(translateUi("Substituir as células atuais? Exporte uma cópia para preservá-las.")))
         return;
       const history = doc.examples ??= {};
       if (previous && doc.cells) {
         history[previous] = {
-          title: doc.title, cells: doc.cells, metadata: doc.metadata,
+          title: doc.title, cells: doc.cells, metadata: doc.metadata, snapshots: doc.snapshots,
           selected, savedAt: Date.now(),
         };
       }
-      const cached = example && history[example];
+      const cached = revision || (example && history[example]);
       if (cached) delete history[example];
       remember();
       doc.example = example;
+      doc.snapshots = cached?.snapshots || [];
       doc.metadata = cached ? cached.metadata : metadata;
       doc.title = cached ? cached.title : title;
       doc.cells = cached ? cached.cells : cells;
@@ -981,6 +986,7 @@
       if (!doc?.cells) return;
       prior.push({
         example: doc.example,
+        snapshots: doc.snapshots,
         metadata: doc.metadata,
         title: doc.title,
         cells: structuredClone(doc.cells),
@@ -992,7 +998,7 @@
       const from = redo ? future : prior,
         to = redo ? prior : future;
       if (!from.length || busy) return;
-      to.push({ example: doc.example, metadata: doc.metadata, title: doc.title, cells: doc.cells });
+      to.push({ example: doc.example, snapshots: doc.snapshots, metadata: doc.metadata, title: doc.title, cells: doc.cells });
       Object.assign(doc, from.pop());
       selected = 0;
       render();
@@ -1070,7 +1076,7 @@
         let b = el("button", "Restaurar versão " + rev);
         b.onclick = async () => {
           let x = await api("snapshot", JSON.stringify(rev));
-          replace(x.title, x.cells);
+          replace(x.title, x.cells, x.metadata, x.example ?? null, x);
           $("tools").close();
         };
         $("versions").append(b);
@@ -1313,6 +1319,8 @@
       a.querySelector("textarea").hidden = true;
     }
     function render() {
+      showSnapshots();
+      $("snapshotMessage").textContent = "";
       updateTitle();
       outline();
       $("titlebox").value = doc.title;
@@ -1493,6 +1501,7 @@
       const panel = $("variables");
       panel.textContent = "Consultando…";
       $("tensors").replaceChildren();
+      $("capture").replaceChildren();
       inspection = bindings()
         .then((vars) => {
           if (generation !== epoch) return;
@@ -1500,6 +1509,7 @@
             Array.from(vars, ([name, type]) => name + ": " + type).join("\n") ||
             "Nenhuma variável.";
           tensorButtons($("tensors"), vars);
+          snapshotControls(vars);
         })
         .catch((error) => {
           if (generation === epoch) panel.textContent = String(error);
@@ -1569,6 +1579,7 @@
       epoch++;
       $("variables").textContent = "Nenhuma variável.";
       $("tensors").replaceChildren();
+      $("capture").replaceChildren();
       await api("stop");
       preparation = null;
       $("fileList").replaceChildren();

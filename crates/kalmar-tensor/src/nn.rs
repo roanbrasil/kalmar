@@ -26,6 +26,7 @@
 //! # Ok::<(), kalmar_core::KalmarError>(())
 //! ```
 
+mod checkpoint;
 use kalmar_core::{KalmarError, Result};
 
 use crate::autograd::{Gradients, Tape, Var};

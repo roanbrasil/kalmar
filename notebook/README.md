@@ -8,6 +8,14 @@ Para usar o analisador semântico com Ctrl+Espaço, instale `rust-analyzer` e `r
 
 Editor web com células Rust e Markdown. Cada processo do servidor controla um documento e um kernel Evcxr persistente. Os exemplos usam as crates do workspace. Use **Abrir notebook** e **Baixar .irstnb**. O formato nativo é JSON UTF-8 com `format: "kalmar"`, `language: "rust"`, `version: 1`, título e células `rust` ou `md`. A sessão local é salva automaticamente. Para abrir o editor, rode `bash notebook/open.sh --cpu` na raiz e mantenha o terminal aberto. Arquivos .rs são trechos de código para o REPL.
 
+## Continuar em outro kernel
+
+Abra **Variáveis do Rust** depois de executar uma célula com uma variável do tipo `Tensor` ou `nn::Params`. Clique em **Salvar** ao lado do nome. Depois de reiniciar o kernel ou trocar CPU por GPU, escolha **Restaurar** no mesmo exemplo. A restauração pede confirmação antes de substituir uma variável existente. A cópia conserva os valores `f64` bit a bit, as dimensões e, para parâmetros, a ordem dos pesos e o estado do gerador aleatório. A arquitetura e o otimizador precisam ser recriados separadamente.
+
+As cópias são locais à sessão, visíveis a quem tem acesso à sessão e incluídas nas versões marcadas. Elas não acompanham downloads nem exportações para o Drive. Cada cópia admite até 1 MiB codificado em hexadecimal, com até 32 dimensões por tensor e 4.096 tensores por conjunto de parâmetros. O botão × remove a cópia atual. Versões anteriores podem mantê-la.
+
+Uma atualização do executável do servidor não recompila os kernels já abertos. Recompile os ambientes CPU e CUDA usados e abra uma nova sessão se os métodos de cópia não estiverem disponíveis.
+
 ## Área de trabalho
 
 A barra de menus agrupa Arquivo, Editar, Exibir, Inserir, Célula, Executar, Kernel, Ferramentas e Ajuda. Use **Ctrl+K** para pesquisar comandos, **Exibir** para trocar o tema ou a numeração de linhas e **Arquivos** para enviar, reutilizar, baixar ou excluir CSV e Parquet da sessão. A exclusão exige confirmação. Reiniciar limpa os uploads. O histórico de execução da aba registra até 50 células.
