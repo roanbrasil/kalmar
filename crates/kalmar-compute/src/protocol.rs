@@ -15,6 +15,7 @@ pub fn serve(
     };
     let (m, k, n) = (dim()?, dim()?, dim()?);
     let len = match op.as_str() {
+        "adam" if n == 1 => 4 * m * k + 7,
         "flash" if k % n == 0 && k / n <= 32 => 3 * m * k,
         "tensor" | "fp16" | "bf16" => m * k + k * n,
         _ => return Err("invalid shape or operation".into()),

@@ -4,8 +4,8 @@ O formato de notebook é exclusivamente `.irstnb`. As referências abaixo orient
 
 | Onda | Área | Estado atual | Próxima entrega e teste de aceitação |
 |---|---|---|---|
-| 1 | Execução NVIDIA | RTX 3080 validada no Docker, inclusive após reiniciar o servidor, recarregar e alternar exemplos. | Validar o caminho nativo com dispositivos NVIDIA visíveis ao processo. |
-| 1 | Continuidade | Cópias de tensores e parâmetros, retomada de Adam e AdamW com histórico de perda por época e arquivos binários no Rust local. | Integrar a API binária local à sessão web com armazenamento persistente isolado. |
+| 1 | Execução NVIDIA | AdamW multicamadas na RTX 3080 validado no Docker, inclusive após reiniciar o servidor, recarregar e alternar exemplos. | Validar o caminho nativo com dispositivos NVIDIA visíveis ao processo. |
+| 1 | Continuidade | Cópias de tensores e parâmetros, retomada de Adam e AdamW com histórico de perda por época e arquivos binários persistentes por sessão com KALMAR_CHECKPOINTS=1. | Adicionar cotas e gestão de arquivos binários pela interface. |
 | 1 | Execução remota | O destino dos prompts pode ser remoto. O kernel Rust é local. | Conectar um kernel por SSH ou HTTPS autenticado, interromper e reconectar sem duplicar trabalho. |
 | 2 | Editor | Ctrl+Espaço usa análise Rust e sugestões locais. | Manter rust-analyzer ativo por sessão com dependências do notebook. Incluir hover, diagnósticos, definição, referências, renomeação e formatação por célula. |
 | 2 | Depuração | Pausa por instrução e reprodução independente da célula com GDB. | Inspecionar frames do processo ativo, expressões observadas, entrada e saída de funções e breakpoints condicionais. |

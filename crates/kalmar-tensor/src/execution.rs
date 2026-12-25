@@ -358,3 +358,50 @@ fn shards(
         Ok(values)
     })
 }
+
+impl Engine {
+    pub(crate) fn adam_update(
+        &self,
+        w: &Tensor,
+        g: &Tensor,
+        m: &[f64],
+        v: &[f64],
+        h: [f32; 7],
+    ) -> Result<Vec<f32>> {
+        let (cmd, id) = self
+            .accelerator()
+            .ok_or_else(|| error("Adam requires CUDA"))?;
+        let [rows, cols] = *w.shape() else {
+            return Err(error("expected matrix"));
+        };
+        let len = w.numel();
+        if !(1..=4096).contains(&rows)
+            || !(1..=4096).contains(&cols)
+            || g.shape() != w.shape()
+            || m.len() != len
+            || v.len() != len
+            || !h.iter().all(|x| x.is_finite())
+            || h[0] >= 1.
+            || h[1] >= 1.
+            || h[5] <= 0.
+        {
+            return Err(error("invalid FP32 Adam input"));
+        }
+        let data: Vec<_> = w
+            .data()
+            .iter()
+            .chain(g.data())
+            .chain(m)
+            .chain(v)
+            .map(|&x| x as f32)
+            .collect();
+        if data.iter().any(|x| !x.is_finite()) {
+            return Err(error("Adam FP32 overflow"));
+        }
+        let out = worker(cmd, "adam", id, [rows, cols, 1], &[&data, &h], 3 * len)?;
+        if out.iter().any(|x| !x.is_finite()) {
+            return Err(error("nonfinite CUDA Adam result"));
+        }
+        Ok(out)
+    }
+}

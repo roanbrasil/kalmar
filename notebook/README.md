@@ -213,4 +213,18 @@ let restored = nn::TrainingState::load_binary("modelo.adam", 512 * 1024 * 1024)?
 let mut state = nn::TrainingState::resume(Some(restored), params, 0.01)?;
 ```
 
-O segundo argumento de `load_binary` limita o tamanho do arquivo em bytes. Reconstrua as camadas com `params` na ordem original antes de retomar. A gravação usa um arquivo temporário no mesmo diretório e substitui o destino após sincronizar os dados. O formato preserva valores f64 e dispensa conversão hexadecimal. Use arquivos de origem confiável. O kernel isolado do navegador só dispõe de espaço temporário em /tmp. Seu salvamento automático continua em hexadecimal com limite de 1 MiB por estado.
+O segundo argumento de `load_binary` limita o tamanho do arquivo em bytes. Reconstrua as camadas com `params` na ordem original antes de retomar. A gravação usa um arquivo temporário no mesmo diretório e substitui o destino após sincronizar os dados. O formato preserva valores f64 e dispensa conversão hexadecimal. Use arquivos de origem confiável. Por padrão o kernel escreve em /tmp. O salvamento da diretiva @training continua em hexadecimal com limite de 1 MiB por estado.
+
+### Rede densa com AdamW e checkpoints persistentes
+
+Após atualizar o kernel e o servidor, inicie uma sessão dedicada na raiz do projeto.
+
+```bash
+KALMAR_SESSION=meu-treino KALMAR_CHECKPOINTS=1 bash notebook/open.sh --gpu
+```
+
+Abra **Dense · AdamW · CPU / CUDA**. Cada execução da célula treina uma época e grava `/checkpoints/dense.adam`. Reinicie com o mesmo nome e opção para continuar, inclusive com `--cpu`. O arquivo fica em `.kalmar/meu-treino.checkpoints/`. Use outro nome de arquivo ao mudar o modelo ou os dados. Sem a opção, o exemplo usa /tmp e o arquivo desaparece ao encerrar o kernel.
+
+A pasta persistente permite que todas as células da sessão leiam, alterem e apaguem arquivos nela. Habilite apenas para código confiável. Não há cota de disco. A imagem Docker usa UID 1000 e precisa de permissão de escrita nessa pasta. Os arquivos ficam fora do .irstnb e das versões do editor.
+
+`TrainingState::dense_epoch` recebe matrizes de pesos em ordem, sem viés, com tanh entre camadas e saída linear. Em CUDA os produtos matriciais da passagem direta e da retropropagação e a atualização AdamW usam FP32 na GPU. A CPU calcula ativações, suas derivadas, a perda e os fatores de correção de viés. Há cópias entre CPU e GPU por operação. O exemplo linear anterior continua usando Adam em CPU.

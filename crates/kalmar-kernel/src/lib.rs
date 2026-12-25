@@ -156,11 +156,40 @@ impl Kernel {
                 ]);
             }
         }
+        // Only the explicitly enabled session directory persists across kernels.
+        let persistent = std::env::var("KALMAR_CHECKPOINTS").as_deref() == Ok("1");
+        let mut storage = None;
+        if persistent {
+            let session = std::env::var("KALMAR_SESSION").unwrap_or_else(|_| "lab".into());
+            if session.is_empty()
+                || !session
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+            {
+                return Err("Invalid checkpoint session".into());
+            }
+            let dir = std::fs::canonicalize(".kalmar")
+                .map_err(|e| e.to_string())?
+                .join(format!("{session}.checkpoints"));
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            if dir.is_symlink() || !dir.is_dir() || dir.to_string_lossy().contains(',') {
+                return Err("Invalid checkpoint directory".into());
+            }
+            cmd.args([
+                "--mount",
+                &format!("type=bind,src={},dst=/checkpoints", dir.display()),
+            ]);
+            storage = Some(dir);
+        }
         cmd.arg("kalmar-rust:local");
         if name.starts_with("cpu-") || native {
             std::fs::create_dir(format!(".kalmar/{name}")).map_err(|e| e.to_string())?;
             cmd = Command::new("bash");
             cmd.args(["notebook/cpu.sh", &name]);
+            cmd.env_remove("KALMAR_STORAGE_DIR");
+            if let Some(dir) = storage {
+                cmd.env("KALMAR_STORAGE_DIR", dir);
+            }
             if native {
                 cmd.arg("cuda").args(libs);
             }

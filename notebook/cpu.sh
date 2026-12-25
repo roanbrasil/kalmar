@@ -18,6 +18,9 @@ if [[ ${2:-run} == cuda ]]; then
     accel+=(--setenv LD_LIBRARY_PATH "$(IFS=:; echo "${paths[*]}")")
     set -- "$session" run
 fi
+if [[ -n ${KALMAR_STORAGE_DIR:-} && ${2:-run} != prepare ]]; then
+    accel+=(--bind "$KALMAR_STORAGE_DIR" /checkpoints)
+fi
 exec bwrap --new-session --unshare-all --clearenv \
  --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
  --ro-bind /etc/alternatives /etc/alternatives --dev /dev "${accel[@]}" --proc /proc --tmpfs /tmp --chdir /tmp \

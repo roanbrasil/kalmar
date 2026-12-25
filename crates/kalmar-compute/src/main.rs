@@ -342,10 +342,23 @@ fn main() -> Result<()> {
     if command == "int8" {
         return protocol::serve_int8(int8_gemm);
     }
-    if matches!(command.as_str(), "tensor" | "flash" | "fp16" | "bf16") {
+    if matches!(
+        command.as_str(),
+        "adam" | "tensor" | "flash" | "fp16" | "bf16"
+    ) {
         return protocol::serve(|op, id, m, k, n, a, b| {
             let mut gpu = Gpu::open(id)?;
             gpu.benchmark = false;
+            if op == "adam" {
+                let len = m * k;
+                return gpu.run(
+                    "adam",
+                    cfg((len.div_ceil(256), 1, 1), (256, 1, 1), 0),
+                    (a, b),
+                    &vec![0.; 3 * len as usize],
+                    [len, 0, 0, 0],
+                );
+            }
             if op == "fp16" || op == "bf16" {
                 return gpu.mixed(op, [m, k, n], a, b);
             }

@@ -411,3 +411,32 @@ unsafe fn exp2(x: f32) -> f32 {
     asm!("ex2.approx.f32 {0}, {1};",out(reg32)y,in(reg32)x);
     y
 }
+
+// b contains gradients, first and second moments, then seven step constants.
+// Each thread updates a single independent AdamW coordinate.
+#[no_mangle]
+pub unsafe extern "ptx-kernel" fn adam(
+    weights: *const f32,
+    b: *const f32,
+    out: *mut f32,
+    len: u32,
+    _: u32,
+    _: u32,
+    _: u32,
+) {
+    let i = _block_idx_x() * 256 + _thread_idx_x();
+    if i >= len {
+        return;
+    }
+    let h = b.add((3 * len) as usize);
+    let g = read(b, i);
+    let m = read(h, 0) * read(b, len + i) + (1. - read(h, 0)) * g;
+    let v = read(h, 1) * read(b, 2 * len + i) + (1. - read(h, 1)) * g * g;
+    let root: f32;
+    asm!("sqrt.rn.f32 {0}, {1};",out(reg32)root,in(reg32)(v/read(h,3)));
+    let weight =
+        read(weights, i) * read(h, 6) - read(h, 4) * (m / read(h, 2)) / (root + read(h, 5));
+    store(out, i, weight);
+    store(out, len + i, m);
+    store(out, 2 * len + i, v);
+}

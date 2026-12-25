@@ -72,3 +72,23 @@ fn binary_large_linear_resume() {
     assert!(TrainingState::load_binary(&path, len).is_err());
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn dense_epochs_learn_and_reject_mismatched_targets_atomically() {
+    use kalmar_tensor::execution::Engine;
+    let mut params = Params::new(42);
+    params.add_uniform(vec![2, 16], 0.5);
+    params.add_uniform(vec![16, 8], 0.5);
+    params.add_uniform(vec![8, 1], 0.5);
+    let mut state = TrainingState::resume(None, params, 0.03).unwrap();
+    let x = Tensor::from_vec(vec![4, 2], vec![1., 0., 0., 1., 1., 1., 2., 1.]).unwrap();
+    let y = Tensor::from_vec(vec![4, 1], vec![2., 1., 3., 5.]).unwrap();
+    for _ in 0..50 {
+        state.dense_epoch(Engine::Cpu, &x, &y).unwrap();
+    }
+    assert_eq!(state.steps(), 50);
+    assert!(state.losses()[49] < state.losses()[0] * 0.05);
+    let saved = state.checkpoint_hex().unwrap();
+    assert!(state.dense_epoch(Engine::Cpu, &x, &x).is_err());
+    assert_eq!(state.checkpoint_hex().unwrap(), saved);
+}

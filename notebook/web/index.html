@@ -710,6 +710,24 @@
       };
     const key = location.hash.slice(1);
     const examples = {
+      "Dense · AdamW · CPU / CUDA": [
+        "# Dense network · AdamW\nTwo weight matrices with a tanh hidden layer. Run again to continue. Start the server with **KALMAR_CHECKPOINTS=1** to persist dense.adam across restarts. Otherwise the file lives only in the current kernel.",
+        `let persistent: bool = std::path::Path::new("/checkpoints").is_dir();
+let path: &str = if persistent { "/checkpoints/dense.adam" } else { "/tmp/dense.adam" };
+let mut matrices: nn::Params = nn::Params::new(42);
+matrices.add_uniform(vec![2, 16], 0.5);
+matrices.add_uniform(vec![16, 1], 0.5);
+let prior: Option<nn::TrainingState> = if std::path::Path::new(path).try_exists()? { Some(nn::TrainingState::load_binary(path, 512*1024*1024)?) } else { None };
+let mut dense: nn::TrainingState = nn::TrainingState::resume(prior, matrices, 0.03)?;
+if let nn::Optimizer::Adam(a) = &mut dense.optimizer { a.weight_decay = 0.01; }
+let inputs: Tensor = Tensor::from_vec(vec![4,2], vec![1.,0.,0.,1.,1.,1.,2.,1.])?;
+let targets: Tensor = Tensor::from_vec(vec![4,1], vec![2.,1.,3.,5.])?;
+let mse: f64 = dense.dense_epoch(active_device(), &inputs, &targets)?;
+dense.save_binary(path)?;
+println!("{:?} · epoch {} · MSE {:.6} · {}", active_device(), dense.epochs(), mse, path);
+let epochs: Vec<f64> = (1..=dense.epochs()).map(|i| i as f64).collect();
+chart(&scatter("AdamW", &epochs, dense.losses(), "Epoch", "MSE")?);`
+      ],
       "Adam · CPU / CUDA": [
         "# Linear regression · CPU / CUDA\nSelect a device in the Rust menu. Each run adds five epochs. Predictions and gradients use the selected device. Adam runs on CPU. The chart updates after each epoch.",
         `// @training linear x5
