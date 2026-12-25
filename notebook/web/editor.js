@@ -437,15 +437,16 @@ window.addEventListener("load", monitorDevice);
 
 // Snapshots stay in the local session document, outside exported notebook metadata.
 function snapshotType(type) {
+  if (/^(?:kalmar_tensor::)?(?:nn::)?TrainingState$/.test(type)) return "nn::TrainingState";
   if (/^(?:kalmar_tensor::)?Tensor$/.test(type)) return "Tensor";
   if (/^(?:kalmar_tensor::)?(?:nn::)?Params$/.test(type)) return "nn::Params";
   return null;
 }
 function validSnapshot({name, type, hex}) {
   return typeof name === "string" && /^[a-zA-Z_]\w*$/.test(name) &&
-    (type === "Tensor" || type === "nn::Params") &&
+    (type === "Tensor" || type === "nn::Params" || type === "nn::TrainingState") &&
     typeof hex === "string" && hex.length <= 1048576 &&
-    hex.startsWith(type === "Tensor" ? "0101" : "0102") && /^[0-9a-f]+$/.test(hex);
+    hex.startsWith(type === "Tensor" ? "0101" : type === "nn::Params" ? "0102" : "0103") && /^[0-9a-f]+$/.test(hex);
 }
 function showSnapshots() {
   const box = $("snapshots");
@@ -515,7 +516,7 @@ async function snapshotAction(item) {
           !confirm(translateUi("Substituir cópia") + " " + name + "?")) return;
       const result = await api("run", 'println!("{}", ' + name + '.checkpoint_hex()?);');
       if (!result.ok) throw Error(result.out);
-      const snapshot = {name, type, mutable: type === "nn::Params" || vars.mutable.has(name), hex: result.out.trim()};
+      const snapshot = {name, type, mutable: type !== "Tensor" || vars.mutable.has(name), hex: result.out.trim()};
       if (!validSnapshot(snapshot)) throw Error(translateUi("Cópia inválida"));
       const updated = [...list.filter(s => s.name !== name), snapshot];
       if (generation !== epoch || current !== doc.cells) return;
@@ -534,4 +535,34 @@ async function snapshotAction(item) {
     if (output.textContent === "…") output.textContent = "";
     setBusy(false);
   }
+}
+
+async function trainCell(name, cell, generation) {
+  const source = cell.source, cells = doc.cells;
+  const check = () => {
+    if (generation !== epoch || cells !== doc.cells || cell.source !== source)
+      throw Error("Training interrupted");
+  };
+  const list = doc.snapshots || [];
+  const type = "nn::TrainingState";
+  const prior = list.find(item => item.name === name);
+  if (prior && (prior.type !== type || !validSnapshot(prior)))
+    throw Error(translateUi("Cópia inválida"));
+  const value = prior ? 'Some(nn::TrainingState::from_checkpoint_hex("' + prior.hex + '")?)' : 'None';
+  const init = await api("run", 'let resume_' + name + ': Option<nn::TrainingState> = ' + value + ';');
+  check();
+  if (!init.ok) throw Error(translateUi("Cópia inválida"));
+  const result = await api("run", source);
+  check();
+  if (!result.ok) return result;
+  const capture = await api("run", 'println!("{}", ' + name + '.checkpoint_hex()?);');
+  check();
+  const item = {name, type, mutable:true, hex:capture.out.trim()};
+  if (!capture.ok || !validSnapshot(item)) throw Error(translateUi("Cópia inválida"));
+  const snapshots = [...list.filter(s => s.name !== name), item];
+  if (new Blob([JSON.stringify({...doc, snapshots})]).size > 15 * 1024 * 1024)
+    throw Error(translateUi("Sessão cheia. Exclua uma cópia."));
+  doc.snapshots = snapshots;
+  showSnapshots();
+  return result;
 }

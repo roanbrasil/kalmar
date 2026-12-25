@@ -162,3 +162,137 @@ mod tests {
         assert!(Tensor::ones(vec![65536]).checkpoint_hex().is_err());
     }
 }
+
+use super::{Adam, Optimizer};
+
+/// Adam/AdamW training at an epoch boundary. Rebuild the model in ParamId order.
+#[derive(Debug, Clone)]
+pub struct TrainingState {
+    pub params: Params,
+    pub optimizer: Optimizer,
+    losses: Vec<f64>,
+}
+
+impl TrainingState {
+    pub fn resume(saved: Option<Self>, params: Params, lr: f64) -> Result<Self> {
+        if let Some(state) = saved {
+            if !state
+                .params
+                .tensors
+                .iter()
+                .map(Tensor::shape)
+                .eq(params.tensors.iter().map(Tensor::shape))
+            {
+                return Err(invalid());
+            }
+            return Ok(state);
+        }
+        if !lr.is_finite() || lr <= 0.0 {
+            return Err(invalid());
+        }
+        Ok(Self {
+            optimizer: Optimizer::Adam(Adam::new(params.numel(), lr)),
+            params,
+            losses: vec![],
+        })
+    }
+    pub fn finish_epoch(&mut self, loss: f64) -> Result<()> {
+        if !loss.is_finite() || self.losses.len() as u64 >= self.steps() {
+            return Err(invalid());
+        }
+        self.losses.push(loss);
+        Ok(())
+    }
+    pub fn losses(&self) -> &[f64] {
+        &self.losses
+    }
+    pub fn epochs(&self) -> usize {
+        self.losses.len()
+    }
+    pub fn steps(&self) -> u64 {
+        match &self.optimizer {
+            Optimizer::Adam(a) => a.t,
+            _ => 0,
+        }
+    }
+    fn validate(&self) -> Result<&Adam> {
+        let Optimizer::Adam(a) = &self.optimizer else {
+            return Err(invalid());
+        };
+        if a.t > i64::MAX as u64
+            || a.t < self.epochs() as u64
+            || a.m.len() != self.params.numel()
+            || a.v.len() != a.m.len()
+            || !(0.0..1.0).contains(&a.beta1)
+            || !(0.0..1.0).contains(&a.beta2)
+            || a.lr <= 0.
+            || a.eps <= 0.
+            || a.weight_decay < 0.
+            || ![a.lr, a.eps, a.weight_decay].iter().all(|x| x.is_finite())
+            || a.v.iter().any(|x| *x < 0.)
+            || !a
+                .m
+                .iter()
+                .chain(&a.v)
+                .chain(&self.losses)
+                .chain(self.params.tensors.iter().flat_map(|t| t.data()))
+                .all(|x| x.is_finite())
+        {
+            return Err(invalid());
+        }
+        Ok(a)
+    }
+    pub fn checkpoint_hex(&self) -> Result<String> {
+        let a = self.validate()?;
+        let weights = self.params.checkpoint_hex()?;
+        if 4 + weights.len() + 16 * (8 + 2 * a.m.len() + self.epochs()) > LIMIT {
+            return Err(invalid());
+        }
+        let mut out = format!("0103{:016x}{:016x}{:016x}", a.t, self.epochs(), a.m.len());
+        for x in [a.lr, a.beta1, a.beta2, a.eps, a.weight_decay]
+            .iter()
+            .chain(&self.losses)
+            .chain(&a.m)
+            .chain(&a.v)
+        {
+            write!(out, "{:016x}", x.to_bits()).unwrap();
+        }
+        out.push_str(&weights);
+        Ok(out)
+    }
+    pub fn from_checkpoint_hex(s: &str) -> Result<Self> {
+        let mut rest = payload(s, "0103")?;
+        let t = word(&mut rest)?;
+        let epochs = count(&mut rest, LIMIT / 16)?;
+        let n = count(&mut rest, LIMIT / 32)?;
+        let mut number = || word(&mut rest).map(f64::from_bits);
+        let (lr, beta1, beta2, eps, weight_decay) =
+            (number()?, number()?, number()?, number()?, number()?);
+        let losses = (0..epochs).map(|_| number()).collect::<Result<Vec<_>>>()?;
+        let mut moments = Vec::new();
+        for _ in 0..2 * n {
+            moments.push(f64::from_bits(word(&mut rest)?));
+        }
+        let params = Params::from_checkpoint_hex(rest)?;
+        if moments.len() != 2 * params.numel() {
+            return Err(invalid());
+        }
+        let v = moments.split_off(params.numel());
+        let state = Self {
+            params,
+            losses,
+            optimizer: Optimizer::Adam(Adam {
+                lr,
+                beta1,
+                beta2,
+                eps,
+                weight_decay,
+                m: moments,
+                v,
+                t,
+            }),
+        };
+        state.validate()?;
+        Ok(state)
+    }
+}

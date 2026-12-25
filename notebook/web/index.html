@@ -710,6 +710,25 @@
       };
     const key = location.hash.slice(1);
     const examples = {
+      "Adam · XOR": [
+        "# Adam · XOR (CPU)\nRun this cell again to resume from the last saved epoch. Delete **xor** in the inspector to start over.",
+        `// @training xor
+let mut initial: nn::Params = nn::Params::new(42);
+let net: nn::Mlp = nn::Mlp::new(&mut initial, &[2, 16, 2])?;
+let mut xor: nn::TrainingState = nn::TrainingState::resume(resume_xor, initial, 0.05)?;
+let inputs: Tensor = Tensor::from_vec(vec![4, 2], vec![0.,0.,0.,1.,1.,0.,1.,1.])?;
+for _ in 0..10 {
+    let mut tape = autograd::Tape::with_params(&xor.params);
+    let input = tape.constant(inputs.clone());
+    let logits = net.forward(&mut tape, input)?;
+    let error = tape.cross_entropy(logits, &[0,1,1,0])?;
+    let loss = tape.value(error).data()[0];
+    let gradients = tape.backward(error)?;
+    xor.optimizer.apply(&mut xor.params, &gradients)?;
+    xor.finish_epoch(loss)?;
+    println!("epoch {} · loss {:.6}", xor.epochs(), loss);
+}`
+      ],
       "Energia solar": [
         "# Produção de energia solar\nExplore 12 medições, ajuste uma regressão linear e compare previsões. Use **Shift + Enter** para avançar ou **Executar tudo** para rodar em sequência.",
         'let file = "/data/data/energy.csv";\nlet x: Vec<f64> = column(file, "sun_hours")?;\nlet y: Vec<f64> = column(file, "energy_kwh")?;\ntable(file)?;',
@@ -1546,7 +1565,8 @@
         await inspection;
         if (generation !== epoch) return false;
         let source = c.source,
-          r = await api("run", source);
+          training = /^\s*\/\/ @training ([a-zA-Z_]\w*)[ \t]*\r?\n/.exec(source),
+          r = training ? await trainCell(training[1], c, generation) : await api("run", source);
         if (generation !== epoch) return false;
         await refreshVariables();
         if (generation !== epoch) return false;
@@ -1559,6 +1579,14 @@
         recordRun(c, i);
         display(a, c);
         change();
+        if (training && c.ok) {
+          clearTimeout(timer);
+          while (writing) await new Promise(resolve => setTimeout(resolve, 25));
+          if (generation !== epoch) return false;
+          const before = doc.revision;
+          await save();
+          if (before === doc.revision) throw Error(translateUi("Erro ao salvar"));
+        }
         return c.ok;
       } catch (e) {
         preparation = null;

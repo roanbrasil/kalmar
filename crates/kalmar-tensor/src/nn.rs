@@ -27,6 +27,7 @@
 //! ```
 
 mod checkpoint;
+pub use checkpoint::TrainingState;
 use kalmar_core::{KalmarError, Result};
 
 use crate::autograd::{Gradients, Tape, Var};

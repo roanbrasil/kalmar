@@ -188,3 +188,11 @@ O painel mostra a preferência da sessão e o indicador mostra o kernel ativo. O
 Com `--remote`, abra **Computação** e indique o IP ou alias SSH da máquina que possui `~/.local/lib/kalmar/v02/compute`. Clique em **Test CUDA · GEMM**. O teste envia apenas uma operação sintética e salva o último destino válido no navegador. A operação não altera o kernel local. Ative esse recurso apenas em sessões privadas.
 
 Veja o [levantamento de funcionalidades e próximas ondas](ROADMAP.md).
+
+### Retomar um treinamento com Adam
+
+Abra **Adam · XOR** e execute a célula Rust. Cada execução treina dez épocas em CPU. Após reiniciar o servidor, abra a mesma sessão e execute a célula novamente para continuar. Exclua a cópia **xor** no inspetor para recomeçar.
+
+Em uma célula própria, use `// @training treino` na primeira linha. Reconstrua as camadas na mesma ordem e crie `let mut treino = nn::TrainingState::resume(resume_treino, params, 0.05)?;`. Use `treino.optimizer.apply` sobre `treino.params` e chame `treino.finish_epoch(loss)?` ao fechar cada época. Consulte `treino.losses()`, `treino.steps()` e `treino.epochs()`. A taxa inicial só vale para treinos novos. Ao alterar os dados ou a arquitetura, escolha outro nome ou exclua a cópia anterior. A verificação compara as dimensões dos parâmetros em ordem e não detecta mudanças de semântica.
+
+A cópia é local à sessão e ao exemplo, limitada a 1 MiB codificado e excluída da exportação .irstnb. Ela contém os pesos, gerador de inicialização, hiperparâmetros, momentos e passo do Adam/AdamW e perdas. O salvamento ocorre ao concluir a célula com sucesso. Uma interrupção pode perder as épocas dessa execução. O carregador de dados e geradores aleatórios externos ficam a cargo da célula.
