@@ -710,6 +710,19 @@
       };
     const key = location.hash.slice(1);
     const examples = {
+      "Adam · CPU / CUDA": [
+        "# Linear regression · CPU / CUDA\nSelect a device in the Rust menu. Each run adds five epochs. Predictions and gradients use the selected device. Adam runs on CPU. The chart updates after each epoch.",
+        `// @training linear x5
+let mut weights: nn::Params = nn::Params::new(42);
+weights.add(Tensor::zeros(vec![2,1]));
+let mut linear: nn::TrainingState = nn::TrainingState::resume(resume_linear, weights, 0.1)?;
+let features: Tensor = Tensor::from_vec(vec![4,2],vec![1.,0.,0.,1.,1.,1.,2.,1.])?;
+let targets: Tensor = Tensor::from_vec(vec![4,1],vec![2.,1.,3.,5.])?;
+let mse: f64 = linear.linear_epoch(active_device(), &features, &targets)?;
+println!("{:?} · epoch {} · MSE {:.6}", active_device(), linear.epochs(), mse);
+let epochs: Vec<f64> = (1..=linear.epochs()).map(|n| n as f64).collect();
+chart(&scatter("Training loss", &epochs, linear.losses(), "Epoch", "MSE")?);`
+      ],
       "Adam · XOR": [
         "# Adam · XOR (CPU)\nRun this cell again to resume from the last saved epoch. Delete **xor** in the inspector to start over.",
         `// @training xor
@@ -1564,28 +1577,33 @@ for _ in 0..10 {
         }
         await inspection;
         if (generation !== epoch) return false;
-        let source = c.source,
-          training = /^\s*\/\/ @training ([a-zA-Z_]\w*)[ \t]*\r?\n/.exec(source),
-          r = training ? await trainCell(training[1], c, generation) : await api("run", source);
-        if (generation !== epoch) return false;
-        await refreshVariables();
-        if (generation !== epoch) return false;
-        if (source !== c.source)
-          throw Error("Célula alterada durante execução");
-        Object.assign(c, r, {
-          num: ++serial,
-          time: Math.round(performance.now() - start),
-        });
-        recordRun(c, i);
-        display(a, c);
-        change();
-        if (training && c.ok) {
-          clearTimeout(timer);
-          while (writing) await new Promise(resolve => setTimeout(resolve, 25));
+        const source = c.source;
+        const training = /^\s*\/\/ @training ([a-zA-Z_]\w*)(?: x([1-9]\d?))?[ \t]*\r?\n/.exec(source);
+        const repeats = Number(training?.[2] || 1);
+        for (let step = 0; step < repeats; step++) {
+          if (generation !== epoch || c.source !== source || doc.cells[i] !== c) return false;
+          const r = training ? await trainCell(training[1], c, generation) : await api("run", source);
           if (generation !== epoch) return false;
-          const before = doc.revision;
-          await save();
-          if (before === doc.revision) throw Error(translateUi("Erro ao salvar"));
+          await refreshVariables();
+          if (generation !== epoch) return false;
+          if (source !== c.source)
+            throw Error("Célula alterada durante execução");
+          Object.assign(c, r, {
+            num: ++serial,
+            time: Math.round(performance.now() - start),
+          });
+          recordRun(c, i);
+          display(a, c);
+          change();
+          if (training && c.ok) {
+            clearTimeout(timer);
+            while (writing) await new Promise(resolve => setTimeout(resolve, 25));
+            if (generation !== epoch) return false;
+            const before = doc.revision;
+            await save();
+            if (before === doc.revision) throw Error(translateUi("Erro ao salvar"));
+          }
+          if (!c.ok) return false;
         }
         return c.ok;
       } catch (e) {

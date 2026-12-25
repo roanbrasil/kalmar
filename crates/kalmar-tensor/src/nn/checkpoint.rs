@@ -296,3 +296,43 @@ impl TrainingState {
         Ok(state)
     }
 }
+
+mod binary;
+
+impl TrainingState {
+    /// One full-batch MSE update for a single bias-free linear layer.
+    /// Both GEMMs use the chosen engine. Adam and the loss reduction run on CPU.
+    pub fn linear_epoch(
+        &mut self,
+        engine: crate::execution::Engine,
+        x: &Tensor,
+        y: &Tensor,
+    ) -> Result<f64> {
+        use crate::execution::Precision;
+        if self.params.len() != 1
+            || x.shape.len() != 2
+            || y.shape.len() != 2
+            || y.numel() == 0
+            || self.params.tensors[0].shape != [x.shape[1], y.shape[1]]
+            || x.shape[0] != y.shape[0]
+        {
+            return Err(crate::execution::error(
+                "expected X[batch,in], W[in,out], Y[batch,out]",
+            ));
+        }
+        self.validate()?;
+        let pred = engine.matmul(x, &self.params.tensors[0], Precision::F32)?;
+        let diff = pred.sub(y)?;
+        let loss = diff.data.iter().map(|x| x * x).sum::<f64>() / y.numel() as f64;
+        let grad = engine
+            .matmul(&x.transpose()?, &diff, Precision::F32)?
+            .scale(2. / y.numel() as f64);
+        if !loss.is_finite() || !grad.data.iter().all(|v| v.is_finite()) {
+            return Err(crate::execution::error("nonfinite linear update"));
+        }
+        self.optimizer
+            .step(&mut self.params.tensors[0].data, &grad.data)?;
+        self.finish_epoch(loss)?;
+        Ok(loss)
+    }
+}

@@ -196,3 +196,21 @@ Abra **Adam · XOR** e execute a célula Rust. Cada execução treina dez época
 Em uma célula própria, use `// @training treino` na primeira linha. Reconstrua as camadas na mesma ordem e crie `let mut treino = nn::TrainingState::resume(resume_treino, params, 0.05)?;`. Use `treino.optimizer.apply` sobre `treino.params` e chame `treino.finish_epoch(loss)?` ao fechar cada época. Consulte `treino.losses()`, `treino.steps()` e `treino.epochs()`. A taxa inicial só vale para treinos novos. Ao alterar os dados ou a arquitetura, escolha outro nome ou exclua a cópia anterior. A verificação compara as dimensões dos parâmetros em ordem e não detecta mudanças de semântica.
 
 A cópia é local à sessão e ao exemplo, limitada a 1 MiB codificado e excluída da exportação .irstnb. Ela contém os pesos, gerador de inicialização, hiperparâmetros, momentos e passo do Adam/AdamW e perdas. O salvamento ocorre ao concluir a célula com sucesso. Uma interrupção pode perder as épocas dessa execução. O carregador de dados e geradores aleatórios externos ficam a cargo da célula.
+
+### Treino linear e gráfico por época
+
+Em **Adam · CPU / CUDA**, escolha o dispositivo no menu Rust e execute a célula. A diretiva `// @training linear x5` repete a célula cinco vezes, salva cada resultado e atualiza o gráfico. Use de 1 a 99 repetições. Cada repetição executa todo o código da célula, inclusive eventuais efeitos externos. Uma falha interrompe a sequência.
+
+`linear_epoch` usa uma camada linear sem viés, com entradas [lote, entradas], pesos [entradas, saídas] e alvos [lote, saídas]. Os produtos matriciais da previsão e do gradiente usam FP32 no dispositivo escolhido. O cálculo da perda e a atualização do Adam usam CPU. Para problemas tão pequenos, os custos da transferência e da inicialização do CUDA podem superar o tempo de cálculo.
+
+### Arquivos binários no Rust local
+
+Para estados maiores, use a API de arquivos de `kalmar_tensor::nn::TrainingState` em um processo Rust com acesso a armazenamento persistente.
+
+```rust
+state.save_binary("modelo.adam")?;
+let restored = nn::TrainingState::load_binary("modelo.adam", 512 * 1024 * 1024)?;
+let mut state = nn::TrainingState::resume(Some(restored), params, 0.01)?;
+```
+
+O segundo argumento de `load_binary` limita o tamanho do arquivo em bytes. Reconstrua as camadas com `params` na ordem original antes de retomar. A gravação usa um arquivo temporário no mesmo diretório e substitui o destino após sincronizar os dados. O formato preserva valores f64 e dispensa conversão hexadecimal. Use arquivos de origem confiável. O kernel isolado do navegador só dispõe de espaço temporário em /tmp. Seu salvamento automático continua em hexadecimal com limite de 1 MiB por estado.
