@@ -236,3 +236,17 @@ O exemplo **Dense · AdamW · CPU / CUDA** usa `dense.dense_epochs(active_device
 Em CUDA, um processo recebe o lote completo e os pesos uma vez. Ativações tanh, perda quadrática, retropropagação e atualizações AdamW usam FP32 na GPU. O host prepara os coeficientes por passo. Os gradientes são consumidos diretamente pela atualização. No fim do bloco, apenas pesos, momentos e perdas voltam ao host. A VRAM é liberada entre chamadas. O caminho CPU repete as atualizações de uma época.
 
 Limites do bloco CUDA local incluem 1 a 1024 épocas, até 64 matrizes de pesos, largura e tamanho do lote de 1 a 4096 e 256 MiB para o conjunto de buffers. O limite de tempo da célula continua valendo. Para medir quatro épocas com a mesma rede e o mesmo dispositivo, execute `python3 -B notebook/tests/resident.py` após preparar o kernel CUDA. O teste mede as chamadas Rust, incluindo criação de processos e transferências.
+
+### Mini-batches e precisão mista
+
+Abra **Mini-batches · cuBLAS**. Com GPU selecionada, o exemplo parte dos mesmos pesos em FP32, FP16 e BF16. Em CPU roda a referência FP32. As 67 amostras formam lotes de 32, 32 e 3 linhas. Dez épocas produzem 30 passos de Adam e dez perdas médias ponderadas pelo número de amostras.
+
+```rust
+model.dense_batches(active_device(), &x, &y, 10, 32, execution::Precision::BF16)?;
+```
+
+Os lotes são contíguos, sem embaralhamento. O bloco admite até 4096 amostras e 65536 passos. O conjunto completo permanece na GPU. O limite de 256 MiB inclui os buffers de conversão e de gradientes do Kalmar. A biblioteca cuBLAS pode reservar memória adicional. A seleção de kernels depende da GPU e das dimensões.
+
+Em CUDA, os produtos matriciais da passagem direta, dos deltas e dos gradientes usam cuBLAS. Na precisão mista, os operandos são convertidos na GPU e as somas, pesos principais e momentos permanecem em FP32. Não há escalonamento dinâmico da perda. Use FP32 como referência para detectar perda de precisão. O exemplo comparativo reinicia os pesos em cada execução. Para retomar, use `save_binary` e `load_binary` como no exemplo Dense e mantenha os mesmos dados, ordem e tamanho de lote.
+
+Para testar no Chrome com GPU e CPU, execute `python3 -B notebook/tests/mixed.py`. Na RTX 3080, um rastreamento com Nsight Systems para 32 linhas e camadas 32 → 64 → 16 registrou cinco kernels CUTLASS WMMA TensorOp por passo em cada precisão mista.

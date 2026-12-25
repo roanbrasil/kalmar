@@ -710,6 +710,24 @@
       };
     const key = location.hash.slice(1);
     const examples = {
+      "Mini-batches · cuBLAS": [
+        "# Mini-batches · cuBLAS\nTrain the same 32 → 64 → 16 network in FP32, FP16 and BF16 on CUDA. CPU runs the FP32 reference. Each run starts with identical weights. The last mini-batch contains three samples.",
+        `{
+    let mut p = nn::Params::new(42);
+    p.add_uniform(vec![32,64],0.1);
+    p.add_uniform(vec![64,16],0.1);
+    let x = Tensor::from_vec(vec![67,32], (0..67*32).map(|i| (i as f64 * 0.017).sin()).collect())?;
+    let y = Tensor::from_vec(vec![67,16], (0..67*16).map(|i| (i as f64 * 0.034).cos()).collect())?;
+    for precision in [execution::Precision::F32, execution::Precision::F16, execution::Precision::BF16] {
+        let mut model = nn::TrainingState::resume(None,p.clone(),0.003)?;
+        model.dense_batches(active_device(), &x, &y, 10, 32, precision)?;
+        println!("{:?} {:?} · {} steps · MSE {:.6} → {:.6}",active_device(),precision,model.steps(),model.losses()[0],model.losses()[9]);
+        let epochs: Vec<f64> = (1..=10).map(|n|n as f64).collect();
+        chart(&scatter(&format!("{:?}",precision), &epochs, model.losses(), "Epoch", "MSE")?);
+        if matches!(active_device(),execution::Engine::Cpu) {break;}
+    }
+}`
+      ],
       "Dense · AdamW · CPU / CUDA": [
         "# Dense network · AdamW\nTen epochs per run. CUDA keeps weights, activations and AdamW moments in VRAM for the block. Run again to continue. Start the server with **KALMAR_CHECKPOINTS=1** to persist dense.adam across restarts. Otherwise the file lives only in the current kernel.",
         `let persistent: bool = std::path::Path::new("/checkpoints").is_dir();

@@ -444,6 +444,29 @@ pub unsafe extern "ptx-kernel" fn adam(
 // One stream orders the layer passes. The arena holds weights, moments,
 // losses, step constants, targets, activations and deltas for the entire run.
 #[no_mangle]
+pub unsafe extern "ptx-kernel" fn pack_dense(
+    p: *const f32,
+    packed: *mut u16,
+    offset: u32,
+    count: u32,
+    bf: u32,
+) {
+    let i = _block_idx_x() * 256 + _thread_idx_x();
+    if i >= count {
+        return;
+    }
+    let x = read(p, offset + i);
+    let bits: u16;
+    if bf == 1 {
+        let raw = x.to_bits();
+        bits = (raw.wrapping_add(0x7fff + ((raw >> 16) & 1)) >> 16) as u16;
+    } else {
+        asm!("cvt.rn.f16.f32 {0}, {1};",out(reg16)bits,in(reg32)x);
+    }
+    *packed.add(i as usize) = bits;
+}
+
+#[no_mangle]
 pub unsafe extern "ptx-kernel" fn dense_pass(
     p: *mut f32,
     mode: u32,
@@ -457,20 +480,20 @@ pub unsafe extern "ptx-kernel" fn dense_pass(
     target: u32,
     loss: u32,
     h: u32,
+    y: u32,
+    rows: u32,
+    scratch: u32,
 ) {
     if n == 0 || k == 0 {
         return;
     }
     let i = _block_idx_x() * 256 + _thread_idx_x();
-    let y = x + batch * k;
+
     if mode == 0 || mode == 1 {
         if i >= batch * n {
             return;
         }
-        let mut z = 0.;
-        for j in 0..k {
-            z += read(p, x + i / n * k + j) * read(p, w + j * n + i % n);
-        }
+        let z = read(p, y + i);
         if mode == 0 {
             let e = exp2(-2. * z.abs() * core::f32::consts::LOG2_E);
             let t = (1. - e) / (1. + e);
@@ -479,26 +502,20 @@ pub unsafe extern "ptx-kernel" fn dense_pass(
             let d = z - read(p, target + i);
             let size = (batch * n) as f32;
             store(p, y + stride + i, 2. * d / size);
-            add(p.add(loss as usize), d * d / size);
+            add(p.add(loss as usize), d * d / (rows * n) as f32);
         }
     } else if mode == 2 {
         if i >= batch * k {
             return;
         }
-        let mut d = 0.;
-        for j in 0..n {
-            d += read(p, y + stride + i / k * n + j) * read(p, w + i % k * n + j);
-        }
+        let d = read(p, x + stride + i);
         let a = read(p, x + i);
         store(p, x + stride + i, d * (1. - a * a));
     } else {
         if i >= k * n {
             return;
         }
-        let mut g = 0.;
-        for j in 0..batch {
-            g += read(p, x + j * k + i / n) * read(p, y + stride + j * n + i % n);
-        }
+        let g = read(p, scratch + i);
         let idx = w + i;
         let c1 = read(p, h);
         let c2 = read(p, h + 1);

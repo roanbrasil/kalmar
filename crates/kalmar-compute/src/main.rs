@@ -340,7 +340,7 @@ impl Gpu {
 }
 fn main() -> Result<()> {
     let command = std::env::args().nth(1).unwrap_or_else(|| "all".into());
-    if command == "dense" {
+    if command == "dense-v2" {
         return dense::serve();
     }
     if command == "int8" {

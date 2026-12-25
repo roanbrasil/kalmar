@@ -114,3 +114,30 @@ fn dense_block_matches_single_steps_and_rejects_bad_limits() {
     assert!(block.dense_epochs(Engine::Cuda(0), &x, &x, 1).is_err());
     assert_eq!(block.checkpoint_hex().unwrap(), expected);
 }
+
+#[test]
+fn partial_batch_counts_steps_and_weights_loss() {
+    use kalmar_tensor::execution::{Engine, Precision};
+    let mut p = Params::new(42);
+    p.add(Tensor::zeros(vec![1, 1]));
+    let mut state = TrainingState::resume(None, p, 0.01).unwrap();
+    let x = Tensor::zeros(vec![3, 1]);
+    let y = Tensor::from_vec(vec![3, 1], vec![1., 1., 4.]).unwrap();
+    state
+        .dense_batches(Engine::Cpu, &x, &y, 2, 2, Precision::F32)
+        .unwrap();
+    assert_eq!(state.steps(), 4);
+    assert_eq!(state.losses(), &[6., 6.]);
+    let saved = state.checkpoint_hex().unwrap();
+    for (batch, precision) in [
+        (0, Precision::F32),
+        (4, Precision::F32),
+        (2, Precision::F16),
+        (2, Precision::Int8),
+    ] {
+        assert!(state
+            .dense_batches(Engine::Cpu, &x, &y, 1, batch, precision)
+            .is_err());
+    }
+    assert_eq!(state.checkpoint_hex().unwrap(), saved);
+}

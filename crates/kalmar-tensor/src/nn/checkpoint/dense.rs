@@ -92,14 +92,73 @@ impl TrainingState {
         y: &Tensor,
         epochs: usize,
     ) -> Result<()> {
-        use crate::execution::{cuda, invoke};
-        if !(1..=1024).contains(&epochs) {
-            return Err(error("expected 1..1024 epochs"));
+        self.dense_batches(
+            engine,
+            x,
+            y,
+            epochs,
+            x.shape().first().copied().unwrap_or(0),
+            F32,
+        )
+    }
+
+    /// Contiguous mini-batches, including the final partial batch. Each batch
+    /// advances Adam once. Epoch losses are weighted by the number of rows.
+    pub fn dense_batches(
+        &mut self,
+        engine: Engine,
+        x: &Tensor,
+        y: &Tensor,
+        epochs: usize,
+        mini: usize,
+        precision: crate::execution::Precision,
+    ) -> Result<()> {
+        use crate::execution::{cuda, invoke, Precision};
+        let [rows, cols] = *x.shape() else {
+            return Err(error("expected input matrix"));
+        };
+        if !(1..=1024).contains(&epochs)
+            || mini == 0
+            || mini > rows
+            || rows > 4096
+            || y.shape().len() != 2
+            || y.shape()[0] != rows
+            || y.numel() == 0
+            || cols == 0
+        {
+            return Err(error("invalid epochs, batch or data shape"));
         }
+        let steps = epochs * rows.div_ceil(mini);
+        if steps > 65536 {
+            return Err(error("too many optimizer steps"));
+        }
+        let format: u32 = match precision {
+            F32 => 0,
+            Precision::F16 => 1,
+            Precision::BF16 => 2,
+            _ => return Err(error("training requires floating point")),
+        };
         if matches!(engine, Engine::Cpu) {
+            if format != 0 {
+                return Err(error("mixed training requires CUDA"));
+            }
             let mut next = self.clone();
             for _ in 0..epochs {
-                next.dense_epoch(Engine::Cpu, x, y)?;
+                let mut loss = 0.;
+                for start in (0..rows).step_by(mini) {
+                    let end = (start + mini).min(rows);
+                    let slice = |t: &Tensor| {
+                        let width = t.shape()[1];
+                        Tensor::from_vec(
+                            vec![end - start, width],
+                            t.data()[start * width..end * width].to_vec(),
+                        )
+                    };
+                    let value = next.dense_epoch(Engine::Cpu, &slice(x)?, &slice(y)?)?;
+                    next.losses.pop();
+                    loss += value * ((end - start) as f64 / rows as f64);
+                }
+                next.finish_epoch(loss)?;
             }
             *self = next;
             return Ok(());
@@ -129,7 +188,19 @@ impl TrainingState {
             return Err(error("target shape mismatch"));
         }
         let n = a.m.len();
-        if 3 * n + 8 * epochs + y.numel() + 2 * batch * widths.iter().sum::<usize>()
+        let gradient = widths.windows(2).map(|s| s[0] * s[1]).max().unwrap();
+        let capacity = if format == 0 {
+            1
+        } else {
+            gradient.max(mini * widths.iter().max().unwrap())
+        };
+        if 3 * n
+            + epochs
+            + 7 * steps
+            + gradient
+            + capacity
+            + y.numel()
+            + 2 * batch * widths.iter().sum::<usize>()
             > 64 * 1024 * 1024
         {
             return Err(error("dense arena exceeds 256 MiB"));
@@ -169,18 +240,20 @@ impl TrainingState {
         }
         let bytes = invoke(
             cuda(),
-            "dense",
+            "dense-v2",
             id,
             [batch, self.params.len(), epochs],
             3 * n + epochs,
             |out| {
+                out.write_all(&(mini as u32).to_le_bytes())?;
+                out.write_all(&format.to_le_bytes())?;
                 for &width in &widths {
                     out.write_all(&(width as u32).to_le_bytes())?;
                 }
                 for &v in data() {
                     out.write_all(&(v as f32).to_le_bytes())?;
                 }
-                for step in 1..=epochs {
+                for step in 1..=steps {
                     for v in constants(a.t + step as u64) {
                         out.write_all(&v.to_le_bytes())?;
                     }
@@ -210,7 +283,7 @@ impl TrainingState {
         {
             *dst = values.next().unwrap();
         }
-        adam.t += epochs as u64;
+        adam.t += steps as u64;
         next.losses.extend(values);
         next.validate()?;
         *self = next;
