@@ -962,6 +962,7 @@
             gpuMode = r.gpu;
             requestedDevice = r.preferred;
             $("device").value = requestedDevice;
+            if (r.startupError) notice("GPU · " + r.startupError + " · " + translateUi("Kernel ativo") + " · CPU");
           }
           return true;
         })
@@ -1744,7 +1745,18 @@
         recordLab(doc.example || doc.title);
         render();
       } else lab("Energia solar");
-      prepare();
+      const launch = new URL(location.href);
+      const requestGpu = launch.searchParams.get("device") === "gpu";
+      if (requestGpu) {
+        launch.searchParams.delete("device");
+        history.replaceState(null, "", launch);
+      }
+      prepare().then(ready => {
+        if (requestGpu && ready && !gpuMode && !busy && !$("compute").open) {
+          openDevice();
+          $("device").value = "gpu";
+        }
+      });
     });
   </script>
 </html>

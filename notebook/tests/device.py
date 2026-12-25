@@ -12,10 +12,15 @@ with sync_playwright() as p:
     page.on("response", lambda r: print(r.url.split("/")[-1].split("#")[0], r.status))
     page.on("dialog", lambda d: d.accept())
     page.set_default_timeout(180000)
-    page.goto(Path(sys.argv[1]).read_text().strip())
+    url = Path(sys.argv[1]).read_text().strip()
+    page.goto(url.replace("#", "?device=gpu#", 1))
     page.wait_for_selector("article")
     assert page.evaluate("prepare()")
     assert page.evaluate("!gpuMode")
+    expect(page.locator("#compute")).to_be_visible()
+    assert page.input_value("#device")=="gpu"
+    assert "device=gpu" not in page.url
+    page.keyboard.press("Escape")
     page.click("#status")
     assert page.input_value("#device")=="cpu"
     page.select_option("#device","gpu")

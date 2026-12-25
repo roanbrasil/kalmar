@@ -27,7 +27,8 @@ struct App {
     libs: Vec<String>,
     kernel: Mutex<Option<Kernel>>,
     stop: Arc<AtomicBool>,
-    starting: AtomicBool,
+    ready: tokio::sync::watch::Sender<bool>,
+    startup_error: Mutex<Option<String>>,
     pending: Mutex<Option<Arc<AtomicBool>>>,
     doc: Mutex<Value>,
 }
@@ -173,6 +174,15 @@ async fn api(
     if headers.get("x-kalmar-key").and_then(|k| k.to_str().ok()) != Some(&app.key) {
         return Err((StatusCode::FORBIDDEN, "Chave inválida".into()));
     }
+    // Opening the page can race CUDA validation. Never create a second CPU
+    // kernel, or return an interim placement to a client caching /warm.
+    if matches!(
+        op.as_str(),
+        "warm" | "run" | "upload" | "vars" | "device" | "stop"
+    ) {
+        let mut ready = app.ready.subscribe();
+        ready.wait_for(|v| *v).await.map_err(bad)?;
+    }
     tokio::task::spawn_blocking(move || {
         match op.as_str() {
             "files" | "deletefile" => {
@@ -197,6 +207,7 @@ async fn api(
                     _ => return Err(bad("Dispositivo inválido")),
                 };
                 app.switch(gpu).map_err(bad)?;
+                *app.startup_error.lock().unwrap()=None;
                 if let Err(e) = app.remember_device(gpu){eprintln!("Could not persist device preference: {e}");}
                 return Ok(Json(json!({"gpu":gpu})));
             }
@@ -297,7 +308,7 @@ async fn api(
             "run" | "upload" | "warm" | "vars" => {}
             _ => return Err(bad("Operação inválida")),
         }
-        let mut lock = if op == "warm" || app.starting.load(Ordering::Acquire) {
+        let mut lock = if op == "warm" {
             app.kernel.lock().unwrap()
         } else {
             app.kernel.try_lock().map_err(|_| bad("Kernel ocupado"))?
@@ -308,7 +319,7 @@ async fn api(
         }
         app.ensure_kernel(&mut lock).map_err(bad)?;
         if op == "warm" {
-            return Ok(Json(json!({"gpu":app.gpu.load(Ordering::Acquire),"preferred":app.preferred()})));
+            return Ok(Json(json!({"gpu":app.gpu.load(Ordering::Acquire),"preferred":app.preferred(),"startupError":app.startup_error.lock().unwrap().clone()})));
         }
         let k = lock.as_mut().unwrap();
         if op == "upload" {
@@ -384,22 +395,32 @@ async fn main() -> std::io::Result<()> {
         doc: Mutex::new(doc),
         kernel: Mutex::new(None),
         stop: Arc::default(),
-        starting: AtomicBool::new(true),
+        ready: tokio::sync::watch::channel(false).0,
+        startup_error: Mutex::new(None),
         pending: Mutex::new(None),
     };
     let app = Arc::new(app);
     let background = app.clone();
     std::thread::spawn(move || {
         if prefer_gpu {
-            if let Err(e) = background.switch(true) {
-                eprintln!("CUDA: {e}");
+            match background.switch(true) {
+                Ok(()) => {
+                    if let Err(e) = background.remember_device(true) {
+                        eprintln!("Could not persist device preference: {e}");
+                    }
+                }
+                Err(e) => {
+                    eprintln!("CUDA: {e}");
+                    *background.startup_error.lock().unwrap() = Some(e);
+                }
             }
         }
         let mut lock = background.kernel.lock().unwrap();
         if let Err(msg) = background.ensure_kernel(&mut lock) {
             eprintln!("Kernel: {msg}");
         }
-        background.starting.store(false, Ordering::Release);
+        drop(lock);
+        background.ready.send_replace(true);
     });
     let routes = Router::new()
         .route(

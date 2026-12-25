@@ -33,7 +33,12 @@ open_browser() {
 }
 if [[ -f $file ]] && grep -Eq "^http://127\\.0\\.0\\.1:$KALMAR_PORT/#[a-zA-Z0-9-]+$" "$file" &&
    curl -fsS --max-time 2 -X POST -H "x-kalmar-key: $(cut -d '#' -f2 "$file")" "http://127.0.0.1:$KALMAR_PORT/api/load" >/dev/null 2>&1; then
-    open_browser "$(cat "$file")"
+    url=$(cat "$file")
+    # Let the browser confirm a destructive switch on a live session.
+    if [[ ${1:-} == --gpu ]]; then
+        url="${url%%#*}?device=gpu#${url#*#}"
+    fi
+    open_browser "$url"
     exit 0
 fi
 tmp=$(mktemp .kalmar/session.XXXXXX)
