@@ -218,7 +218,7 @@ function commands() {
   return {
     Arquivo: [
       ["Novo notebook", () => lab("Novo notebook")],
-      ["Abrir notebook Rust (.irstnb)…", () => files.click()],
+      ["Abrir notebook Rust (.irsnb)…", () => files.click()],
       ["Abrir exemplo…", () => showPanel("library")],
       [
         "Renomear",
@@ -238,8 +238,8 @@ function commands() {
       ["Histórico de versões", openTools],
       null,
       ["Enviar CSV ou Parquet…", () => uploads.click()],
-      ["Baixar notebook (.irstnb)", () => downloadBook(false)],
-      ["Baixar sem saídas (.irstnb)", () => downloadBook(true)],
+      ["Baixar notebook (.irsnb)", () => downloadBook(false)],
+      ["Baixar sem saídas (.irsnb)", () => downloadBook(true)],
       ["Imprimir ou salvar PDF", () => print()],
       ["Google Drive…", openDrive],
       [tabSync.channel ? "Desativar colaboração entre abas" : "Colaborar entre abas…", toggleTabSync],
@@ -823,20 +823,20 @@ function openDrive() {
   }
   async function loadPage(pageToken = "") {
     const query = new URLSearchParams({
-      q: "trashed = false and name contains '.irstnb'",
+      q: "trashed = false and (name contains '.irsnb' or name contains '.irstnb')",
       fields: "nextPageToken,files(id,name,size)", orderBy: "modifiedTime desc",
       pageSize: "50",
     });
     if (pageToken) query.set("pageToken", pageToken);
     const page = await request("drive/v3/files?" + query);
-    const rows = page.files.filter(f => /\.irstnb$/i.test(f.name)).map(file =>
+    const rows = page.files.filter(f => /\.irst?nb$/i.test(f.name)).map(file =>
       action(file.name, async () => {
         if (Number(file.size) > 16 * 1024 * 1024) throw Error("Arquivo maior que 16 MiB.");
         const book = await request("drive/v3/files/" + encodeURIComponent(file.id) + "?alt=media");
         if (!dialog.open) return;
         if (busy || writing) throw Error("Aguarde a operação atual.");
-        const cells = importIrstnb(book);
-        replace(file.name.replace(/\.irstnb$/i, ""), cells, book.metadata);
+        const cells = importIrsnb(book);
+        replace(file.name.replace(/\.irst?nb$/i, ""), cells, book.metadata);
         if (doc.cells === cells) dialog.close();
         else status.textContent = "Importação cancelada.";
       }));
@@ -846,14 +846,14 @@ function openDrive() {
   }
   const refresh = action("Atualizar", () => loadPage());
   const upload = action("Salvar uma cópia", async () => {
-    const name = (doc.title || "Sem título") + ".irstnb";
+    const name = (doc.title || "Sem título") + ".irsnb";
     if (!confirm("Enviar " + name + " com todas as células e saídas ao Google Drive?")) {
       status.textContent = "Envio cancelado.";
       return;
     }
     const boundary = "kalmar" + crypto.randomUUID().replaceAll("-", "");
     const part = "--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n";
-    const body = part + JSON.stringify({name}) + "\r\n" + part + JSON.stringify(exportIrstnb(doc)) + "\r\n--" + boundary + "--\r\n";
+    const body = part + JSON.stringify({name}) + "\r\n" + part + JSON.stringify(exportIrsnb(doc)) + "\r\n--" + boundary + "--\r\n";
     await request("upload/drive/v3/files?uploadType=multipart", {
       method:"POST", body, headers: {"Content-Type": "multipart/related; boundary=" + boundary}
     });

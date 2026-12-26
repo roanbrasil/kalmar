@@ -28,7 +28,7 @@ def route(r):
             return r.fulfill(json={"id":"saved"})
         if url.path.endswith("/item"):
             return r.fulfill(json=json.loads(uploads[0].split("\r\n\r\n")[-1].split("\r\n--")[0]))
-        return r.fulfill(json={"files":[{"id":"item","name":"Drive.irstnb"}]})
+        return r.fulfill(json={"files":[{"id":"item","name":"Drive.irsnb"}]})
     if url.path.startswith("/api/"):
         if url.path == "/api/load":
             return r.fulfill(json={"doc":state,"gpu":False})
@@ -73,7 +73,7 @@ with sync_playwright() as pw:
     a.wait_for_selector(".driveList button")
     a.locator("#driveDialog button:text('Salvar uma cópia')").dispatch_event("click")
     a.wait_for_selector("#driveDialog p:text('Cópia salva')")
-    assert 'Other.irstnb' in uploads[0] and '42' in uploads[0]
+    assert 'Other.irsnb' in uploads[0] and '42' in uploads[0]
     a.locator(".driveList button").dispatch_event("click")
     expect(a.locator('#titlebox')).to_have_value('Drive')
     assert a.evaluate("doc.cells[0].source") == '42'

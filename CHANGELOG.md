@@ -2,6 +2,23 @@
 
 All crates in this repository share one version number.
 
+## Unreleased
+
+### Added
+
+- Rustbook: every executed cell shows whether CUDA operations finished on the GPU, with the device name and the number of operations.
+- Rustbook: a banner explains why the GPU is unavailable, including a driver update that needs a restart.
+- Rustbook: `KALMAR_IDLE_MINUTES` closes a session nobody is using.
+
+### Changed
+
+- Rustbook files use the `.irsnb` extension. Files saved as `.irstnb` still open.
+- Rustbook: choosing CPU or GPU switches the kernel after confirmation. There is no separate **Apply** step.
+
+### Fixed
+
+- Rustbook: stopping the server no longer leaves its kernel, container and upload directory behind.
+
 ## 0.2.0 (2026-12-23)
 
 ### Breaking changes

@@ -1,9 +1,9 @@
 // Kalmar Rust Notebook v1. Session keys, checkpoints and runtime settings stay local.
-function importIrstnb(book) {
+function importIrsnb(book) {
   if (book?.format !== "kalmar" || book.version !== 1 ||
       book.language !== "rust" || !Array.isArray(book.cells) ||
       (book.title != null && typeof book.title !== "string"))
-    throw Error("Selecione um notebook Rust .irstnb versão 1.");
+    throw Error("Selecione um notebook Rust .irsnb versão 1.");
   return book.cells.map((c) => {
     if (!c || !["rust", "md"].includes(c.kind) || typeof c.source !== "string" ||
         (c.out != null && typeof c.out !== "string" &&
@@ -13,7 +13,7 @@ function importIrstnb(book) {
     return {id, kind, source, metadata, attachments, raw, out, ok, num, time};
   });
 }
-function exportIrstnb(document, clean = false) {
+function exportIrsnb(document, clean = false) {
   const metadata = { ...document.metadata };
   if (clean) delete metadata.widgets;
   const ids = new Set();

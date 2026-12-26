@@ -44,7 +44,8 @@ pub fn sample(container: Option<String>) -> Value {
         let total = c.saturating_sub(a);
         (total > 0).then(|| 100 * total.saturating_sub(d.saturating_sub(b)) / total)
     });
-    json!({"cpu":percent,"gpus":gpus})
+    let problem = gpus.is_empty().then(crate::gpu::driver_problem).flatten();
+    json!({"cpu":percent,"gpus":gpus,"gpuError":problem})
 }
 
 fn parse_gpu(line: &str) -> Option<Value> {

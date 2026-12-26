@@ -36,7 +36,7 @@ with sync_playwright() as p:
     print("outputs restored after reload with zero reruns",flush=True)
     with page.expect_download() as dl:
         page.click(".saveButton")
-    assert dl.value.suggested_filename.endswith(".irstnb")
+    assert dl.value.suggested_filename.endswith(".irsnb")
     book=json.loads(dl.value.path().read_text())
     assert book["language"]=="rust" and "examples" not in book
     page.evaluate("tutorial()")

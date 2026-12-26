@@ -53,14 +53,12 @@ pub fn chart(spec: &str) {
 pub use kalmar_tensor::{autograd, backend, execution, nn, npy, seq2seq, transformer, Tensor};
 
 pub fn gpu(op: &str, n: usize) -> io::Result<()> {
-    print!(
-        "{}",
-        output(
-            Command::new("/opt/bin/kalmar-compute")
-                .args([op, &n.to_string()])
-                .output()?
-        )?
-    );
+    let out = Command::new("/opt/bin/kalmar-compute")
+        .args([op, &n.to_string()])
+        .output()?;
+    let diagnostic = out.stderr.clone();
+    print!("{}", output(out)?);
+    execution::device_event("local", op, &diagnostic);
     Ok(())
 }
 

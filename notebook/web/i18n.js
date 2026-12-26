@@ -12,7 +12,7 @@ Use 2 a 4 nós e 1 a 128 passos.|Use 2 to 4 nodes and 1 to 128 steps.|Utilisez 2
 Treinando nas GPUs…|Training on GPUs…|Entraînement sur GPU…|Entrenando en GPU…
 Erro máximo vs. CPU|Max error vs. CPU|Écart maximal avec le CPU|Error máximo frente a CPU
 Entropia cruzada|Cross-entropy|Entropie croisée|Entropía cruzada
-Cópias locais · fora do arquivo .irstnb|Local snapshots · excluded from .irstnb|Copies locales · hors du fichier .irstnb|Copias locales · fuera del archivo .irstnb
+Cópias locais · fora do arquivo .irsnb|Local snapshots · excluded from .irsnb|Copies locales · hors du fichier .irsnb|Copias locales · fuera del archivo .irsnb
 Salvos neste exemplo|Saved in this example|Enregistrés dans cet exemple|Guardados en este ejemplo
 Restaurar|Restore|Restaurer|Restaurar
 Restaurado|Restored|Restauré|Restaurado
@@ -26,6 +26,13 @@ Sessão cheia. Exclua uma cópia.|Session full. Delete a snapshot.|Session plein
 Cancelar troca|Cancel switch|Annuler le changement|Cancelar cambio
 Troca cancelada|Switch cancelled|Changement annulé|Cambio cancelado
 Trocar CPU ou GPU local|Switch local CPU or GPU|Changer de CPU ou GPU local|Cambiar CPU o GPU local
+GPU indisponível até reiniciar o computador: o driver NVIDIA foi atualizado.|GPU unavailable until you restart the computer: the NVIDIA driver was updated.|GPU indisponible jusqu’au redémarrage : le pilote NVIDIA a été mis à jour.|GPU no disponible hasta reiniciar el equipo: se actualizó el controlador NVIDIA.
+GPU indisponível.|GPU unavailable.|GPU indisponible.|GPU no disponible.
+As células rodam na CPU.|Cells run on the CPU.|Les cellules s’exécutent sur le CPU.|Las celdas se ejecutan en la CPU.
+Operações CUDA concluídas na GPU nesta execução|CUDA operations completed on the GPU in this run|Opérations CUDA terminées sur le GPU|Operaciones CUDA completadas en la GPU
+Executada na CPU|Ran on the CPU|Exécutée sur le CPU|Ejecutada en la CPU
+Esta imagem do kernel não informa onde cada operação rodou|This kernel image does not report where each operation ran|Cette image du noyau n’indique pas où chaque opération a été exécutée|Esta imagen del kernel no informa dónde se ejecutó cada operación
+O kernel tem GPU, mas esta célula não usou CUDA. Use active_device() ou device_matmul().|The kernel has a GPU, but this cell did not use CUDA. Use active_device() or device_matmul().|Le noyau dispose d’un GPU, mais cette cellule n’a pas utilisé CUDA. Utilisez active_device() ou device_matmul().|El kernel tiene GPU, pero esta celda no usó CUDA. Usa active_device() o device_matmul().
 Kernel ativo|Active kernel|Noyau actif|Kernel activo
 Resultados salvos. As variáveis dependem do kernel atual.|Saved outputs. Variables depend on the current kernel.|Résultats enregistrés. Les variables dépendent du noyau actif.|Resultados guardados. Las variables dependen del kernel actual.
 Usar|Use|Utiliser|Usar
@@ -64,15 +71,15 @@ Kernel|Kernel|Noyau|Kernel
 Ferramentas|Tools|Outils|Herramientas
 Ajuda|Help|Aide|Ayuda
 Novo notebook|New notebook|Nouveau notebook|Nuevo notebook
-Abrir notebook Rust (.irstnb)…|Open Rust notebook (.irstnb)…|Ouvrir un notebook Rust (.irstnb)…|Abrir notebook Rust (.irstnb)…
+Abrir notebook Rust (.irsnb)…|Open Rust notebook (.irsnb)…|Ouvrir un notebook Rust (.irsnb)…|Abrir notebook Rust (.irsnb)…
 Abrir exemplo…|Open example…|Ouvrir un exemple…|Abrir ejemplo…
 Renomear|Rename|Renommer|Renombrar
 Salvar|Save|Enregistrer|Guardar
 Marcar versão|Create checkpoint|Créer un point de contrôle|Crear punto de control
 Histórico de versões|Version history|Historique des versions|Historial de versiones
 Enviar CSV ou Parquet…|Upload CSV or Parquet…|Importer un CSV ou Parquet…|Subir CSV o Parquet…
-Baixar notebook (.irstnb)|Download notebook (.irstnb)|Télécharger le notebook (.irstnb)|Descargar notebook (.irstnb)
-Baixar sem saídas (.irstnb)|Download without outputs (.irstnb)|Télécharger sans résultats (.irstnb)|Descargar sin salidas (.irstnb)
+Baixar notebook (.irsnb)|Download notebook (.irsnb)|Télécharger le notebook (.irsnb)|Descargar notebook (.irsnb)
+Baixar sem saídas (.irsnb)|Download without outputs (.irsnb)|Télécharger sans résultats (.irsnb)|Descargar sin salidas (.irsnb)
 Baixar código Rust (.rs)|Download Rust code (.rs)|Télécharger le code Rust (.rs)|Descargar código Rust (.rs)
 Imprimir ou salvar PDF|Print or save as PDF|Imprimer ou enregistrer en PDF|Imprimir o guardar PDF
 Compartilhar sessão|Share session|Partager la session|Compartir sesión
@@ -148,7 +155,7 @@ Arquivos da sessão|Session files|Fichiers de session|Archivos de la sesión
 ↻ Atualizar lista|↻ Refresh list|↻ Actualiser la liste|↻ Actualizar lista
 Os arquivos enviados ficam no kernel atual. Baixe uma cópia antes de reiniciar.|Files stay in this kernel. Download a copy before restarting.|Les fichiers restent dans ce noyau. Téléchargez une copie avant de redémarrer.|Los archivos quedan en este kernel. Descarga una copia antes de reiniciar.
 Abrir notebook|Open notebook|Ouvrir le notebook|Abrir notebook
-Baixar .irstnb|Download .irstnb|Télécharger .irstnb|Descargar .irstnb
+Baixar .irsnb|Download .irsnb|Télécharger .irsnb|Descargar .irsnb
 Computação|Compute|Calcul|Cómputo
 Compartilhar|Share|Partager|Compartir
 ▶ Executar tudo|▶ Run all|▶ Tout exécuter|▶ Ejecutar todo
@@ -200,7 +207,7 @@ Nome exato do modelo|Exact model name|Nom exact du modèle|Nombre exacto del mod
 Abrir painel|Open sidebar|Ouvrir le volet|Abrir panel
 Recolher painel|Collapse sidebar|Réduire le volet|Ocultar panel
 Menu principal|Main menu|Menu principal|Menú principal
-Carregar notebook .irstnb do computador|Open a local .irstnb file|Ouvrir un fichier .irstnb local|Abrir un archivo .irstnb local
+Carregar notebook .irsnb do computador|Open a local .irsnb file|Ouvrir un fichier .irsnb local|Abrir un archivo .irsnb local
 Tipo de célula|Cell type|Type de cellule|Tipo de celda
 Duplicar|Duplicate|Dupliquer|Duplicar
 Excluir|Delete|Supprimer|Eliminar
