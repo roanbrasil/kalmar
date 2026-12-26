@@ -299,6 +299,7 @@ impl TrainingState {
 
 mod binary;
 mod dense;
+pub mod fit;
 
 impl TrainingState {
     /// One full-batch MSE update for a single bias-free linear layer.

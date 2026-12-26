@@ -250,3 +250,34 @@ Os lotes são contíguos, sem embaralhamento. O bloco admite até 4096 amostras 
 Em CUDA, os produtos matriciais da passagem direta, dos deltas e dos gradientes usam cuBLAS. Na precisão mista, os operandos são convertidos na GPU e as somas, pesos principais e momentos permanecem em FP32. Não há escalonamento dinâmico da perda. Use FP32 como referência para detectar perda de precisão. O exemplo comparativo reinicia os pesos em cada execução. Para retomar, use `save_binary` e `load_binary` como no exemplo Dense e mantenha os mesmos dados, ordem e tamanho de lote.
 
 Para testar no Chrome com GPU e CPU, execute `python3 -B notebook/tests/mixed.py`. Na RTX 3080, um rastreamento com Nsight Systems para 32 linhas e camadas 32 → 64 → 16 registrou cinco kernels CUTLASS WMMA TensorOp por passo em cada precisão mista.
+
+### Controles de treinamento
+
+Abra **AdamW · Training controls**. A célula usa `nn::TrainingState::fit_dense` e plota perda e taxa de aprendizado. A API recebe `nn::fit::Options` e um destino `Target::Local` ou `Target::Nccl`.
+
+- `batch` define linhas por mini-batch. `accumulate` controla quantos mini-batches contribuem para um passo. O último grupo usa as linhas restantes. Cada gradiente é ponderado pelo número de exemplos.
+- `initial_scale` multiplica o gradiente inicial. Overflow na retropropagação reduz a escala pela metade e repete o grupo sem avançar AdamW. O treino falha se isso ocorrer na escala 1. `growth_interval` dobra a escala após passos consecutivos válidos. Zero desativa o crescimento.
+- `clip_norm` limita a norma L2 global depois da acumulação e da redução. `Schedule` oferece taxa constante, queda por degraus e cosseno, com índice baseado nas épocas já concluídas.
+- `early_stop` recebe paciência e melhoria mínima absoluta do MSE de treino. Mantém o último estado. Não usa validação separada. O relatório inclui taxas, escala final, repetições e cortes. Paciência e escala dinâmica reiniciam a cada chamada.
+- A API faz os produtos matriciais no dispositivo escolhido. A CPU coordenadora executa ativações, controle e AdamW. Há transferências por operação. Para blocos residentes sem esses controles, use `dense_batches`.
+
+### NCCL em dois ou mais hosts CUDA
+
+No host coordenador, com SSH configurado para cada máquina e uma rede confiável entre as GPUs, rode o exemplo com os aliases SSH e as interfaces de rede locais de cada nó.
+
+```bash
+cargo run --locked -p kalmar-tensor --example train_nccl -- \
+  "$KALMAR_SPARK1:$KALMAR_NIC1" "$KALMAR_SPARK2:$KALMAR_NIC2"
+```
+
+Cada host usa GPU 0, o worker CUDA em `~/.local/lib/kalmar/v02/compute` e o auxiliar `~/.local/lib/kalmar/nccl-v1/rank`. O auxiliar precisa de CUDA Runtime e NCCL 2. Para compilá-lo em uma máquina com a arquitetura dos nós e essas bibliotecas disponíveis ao linker, use o comando abaixo na raiz do repositório.
+
+```bash
+rustc --edition 2021 -O crates/kalmar-compute/device/nccl.rs \
+  -L /usr/local/cuda/lib64 -L "$HOME/.local/lib/kalmar/nccl-v1" \
+  -C 'link-arg=-Wl,-rpath,$ORIGIN:/usr/local/cuda/lib64' -o rank
+```
+
+Instale o binário na pasta indicada em cada host. O protocolo envia o identificador do comunicador via SSH. O NCCL usa sockets diretamente entre nós, sem InfiniBand. Use uma interface confiável. Os workers calculam produtos em paralelo e devolvem os resultados ao coordenador. Ele envia as contribuições de cada nó ao respectivo rank para uma soma NCCL em FP32 por passo e exige resultados iguais antes de atualizar os pesos. A criação de processos por operação tem custo alto. O exemplo mede correção em dados sintéticos. O kernel web isolado não recebe as chaves SSH.
+
+Para reproduzir o teste de equivalência com CPU, exporte as quatro variáveis usadas no exemplo e rode `cargo test --locked -p kalmar-tensor --test controls nccl_sparks -- --ignored --nocapture`.

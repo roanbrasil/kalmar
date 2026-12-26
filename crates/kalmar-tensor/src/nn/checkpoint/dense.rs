@@ -17,33 +17,9 @@ impl TrainingState {
             ));
         }
         self.validate()?;
-        let weights = &self.params.tensors;
-        let mut activations = vec![x.clone()];
-        for (i, w) in weights.iter().enumerate() {
-            let z = engine.matmul(&activations[i], w, F32)?;
-            activations.push(if i + 1 == weights.len() {
-                z
-            } else {
-                z.map(f64::tanh)
-            });
-        }
-        let pred = activations.pop().unwrap();
-        if pred.shape() != y.shape() {
-            return Err(error("target shape mismatch"));
-        }
-        let diff = pred.sub(y)?;
-        let loss = diff.data.iter().map(|x| x * x).sum::<f64>() / y.numel() as f64;
-        let mut delta = diff.scale(2. / y.numel() as f64);
-        let mut grads = Vec::new();
-        for i in (0..weights.len()).rev() {
-            let input = &activations[i];
-            grads.push(engine.matmul(&input.transpose()?, &delta, F32)?);
-            if i > 0 {
-                delta = engine
-                    .matmul(&delta, &weights[i].transpose()?, F32)?
-                    .mul(&input.map(|a| 1. - a * a))?;
-            }
-        }
+        let (loss, grads) = self
+            .dense_gradients(&engine, x, y, F32, 1.)?
+            .ok_or_else(|| error("gradient overflow"))?;
         // Stage updates so a failed layer cannot advance only part of the model.
         let mut next = self.clone();
         let Optimizer::Adam(a) = &mut next.optimizer else {
@@ -288,5 +264,57 @@ impl TrainingState {
         next.validate()?;
         *self = next;
         Ok(())
+    }
+}
+
+impl TrainingState {
+    pub(super) fn dense_gradients(
+        &self,
+        engine: &Engine,
+        x: &Tensor,
+        y: &Tensor,
+        precision: crate::execution::Precision,
+        scale: f64,
+    ) -> Result<Option<(f64, Vec<Tensor>)>> {
+        let weights = &self.params.tensors;
+        let mut activations = vec![x.clone()];
+        for (i, w) in weights.iter().enumerate() {
+            let z = engine.matmul(&activations[i], w, precision)?;
+            activations.push(if i + 1 == weights.len() {
+                z
+            } else {
+                z.map(f64::tanh)
+            });
+        }
+        let pred = activations.pop().unwrap();
+        if pred.shape() != y.shape() {
+            return Err(error("target shape mismatch"));
+        }
+        let diff = pred.sub(y)?;
+        let loss = diff.data.iter().map(|x| x * x).sum::<f64>() / y.numel() as f64;
+        let mut delta = diff.scale(scale * 2. / y.numel() as f64);
+        let mut grads = Vec::new();
+        for i in (0..weights.len()).rev() {
+            if delta.data.iter().any(|v| {
+                !(*v as f32).is_finite()
+                    || (matches!(precision, crate::execution::Precision::F16) && v.abs() > 65504.)
+            }) {
+                return Ok(None);
+            }
+            let input = &activations[i];
+            grads.push(engine.matmul(&input.transpose()?, &delta, precision)?);
+            if i > 0 {
+                delta = engine
+                    .matmul(&delta, &weights[i].transpose()?, precision)?
+                    .mul(&input.map(|a| 1. - a * a))?;
+            }
+        }
+        if !loss.is_finite() {
+            return Err(error("nonfinite forward pass"));
+        }
+        if grads.iter().flat_map(|t| t.data()).any(|v| !v.is_finite()) {
+            return Ok(None);
+        }
+        Ok(Some((loss, grads)))
     }
 }

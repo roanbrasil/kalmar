@@ -27,6 +27,7 @@
 //! ```
 
 mod checkpoint;
+pub use checkpoint::fit;
 pub use checkpoint::TrainingState;
 use kalmar_core::{KalmarError, Result};
 
