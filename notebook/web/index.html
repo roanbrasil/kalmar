@@ -611,6 +611,19 @@
       <h3>DGX Spark · CUDA</h3>
       <label>SSH · IP / Host <input id="workerHost" autocomplete="off" maxlength="253" /></label>
       <button id="checkWorker" onclick="verifySpark(this)">Test CUDA · GEMM</button>
+      <details id="clusterPanel">
+        <summary>Transformer distribuído · NCCL</summary>
+        <p>Treino sintético em 2 a 4 GPUs. Cada execução começa do zero.</p>
+        <label>Nós SSH e interfaces de rede
+          <textarea id="clusterNodes" rows="4" spellcheck="false" autocomplete="off"
+            placeholder="host interface" style="display:block;width:100%;box-sizing:border-box"></textarea>
+        </label>
+        <small>Um nó por linha. Separe o host e a interface com um espaço.</small>
+        <p><label>Passos <input id="clusterSteps" type="number" min="1" max="128" value="12" style="width:6em"></label></p>
+        <button id="clusterTrain" onclick="trainCluster(this)">Treinar Transformer</button>
+        <p id="clusterResult" role="status"></p>
+        <div id="clusterChart"></div>
+      </details>
       <pre id="sparkReport" style="white-space:pre-wrap" aria-live="polite"></pre>
     </div>
     <h3>Destino dos prompts</h3>

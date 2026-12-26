@@ -2,6 +2,16 @@
 const translateUi = (() => {
   const labels = new Map();
   for (const row of `
+Transformer distribuído · NCCL|Distributed Transformer · NCCL|Transformer distribué · NCCL|Transformer distribuido · NCCL
+Treino sintético em 2 a 4 GPUs. Cada execução começa do zero.|Synthetic training on 2 to 4 GPUs. Each run starts from scratch.|Entraînement synthétique sur 2 à 4 GPU. Chaque exécution repart de zéro.|Entrenamiento sintético en 2 a 4 GPU. Cada ejecución empieza desde cero.
+Nós SSH e interfaces de rede|SSH nodes and network interfaces|Nœuds SSH et interfaces réseau|Nodos SSH e interfaces de red
+Um nó por linha. Separe o host e a interface com um espaço.|One node per line. Separate host and interface with a space.|Un nœud par ligne. Séparez l’hôte et l’interface par une espace.|Un nodo por línea. Separa el host y la interfaz con un espacio.
+Passos|Steps|Étapes|Pasos
+Treinar Transformer|Train Transformer|Entraîner le Transformer|Entrenar Transformer
+Use 2 a 4 nós e 1 a 128 passos.|Use 2 to 4 nodes and 1 to 128 steps.|Utilisez 2 à 4 nœuds et 1 à 128 étapes.|Usa de 2 a 4 nodos y de 1 a 128 pasos.
+Treinando nas GPUs…|Training on GPUs…|Entraînement sur GPU…|Entrenando en GPU…
+Erro máximo vs. CPU|Max error vs. CPU|Écart maximal avec le CPU|Error máximo frente a CPU
+Entropia cruzada|Cross-entropy|Entropie croisée|Entropía cruzada
 Cópias locais · fora do arquivo .irstnb|Local snapshots · excluded from .irstnb|Copies locales · hors du fichier .irstnb|Copias locales · fuera del archivo .irstnb
 Salvos neste exemplo|Saved in this example|Enregistrés dans cet exemple|Guardados en este ejemplo
 Restaurar|Restore|Restaurer|Restaurar

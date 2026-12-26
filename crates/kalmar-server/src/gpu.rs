@@ -2,7 +2,7 @@
 use serde_json::{json, Value};
 use std::process::Command;
 
-fn target(body: &[u8]) -> Result<&str, String> {
+pub(super) fn target(body: &[u8]) -> Result<&str, String> {
     let host = std::str::from_utf8(body)
         .map_err(|_| "Invalid SSH host")?
         .trim();

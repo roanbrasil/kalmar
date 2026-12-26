@@ -1,4 +1,5 @@
-//! Single-shot NCCL sum rank. Compile on the target architecture with rustc.
+//! Single-shot sum or resident decoder rank. Compile on the target architecture with rustc.
+mod decoder;
 use std::{
     ffi::c_void,
     io::{Read, Write},
@@ -28,8 +29,9 @@ extern "C" {
     fn cudaFree(p: *mut c_void) -> i32;
 }
 fn main() -> std::io::Result<()> {
+    let training = std::env::args().nth(1).as_deref() == Some("decoder");
     let mut args = std::env::args()
-        .skip(1)
+        .skip(if training { 2 } else { 1 })
         .map(|s| s.parse::<i32>().expect("integer"));
     let (rank, size, count) = (
         args.next().unwrap(),
@@ -52,9 +54,20 @@ fn main() -> std::io::Result<()> {
         } else {
             input.read_exact(&mut id.0)?;
         }
-        input.read_exact(&mut values)?;
+        if !training {
+            input.read_exact(&mut values)?;
+        }
         let mut comm = null_mut();
         assert_eq!(ncclCommInitRank(&mut comm, size, id, rank), 0);
+        if training {
+            assert!(count <= 128 && size <= 4);
+            let report = run_decoder(comm, rank, size, count)?;
+            assert_eq!(ncclCommDestroy(comm), 0);
+            for v in report {
+                output.write_all(&v.to_le_bytes())?;
+            }
+            return Ok(());
+        }
         let mut device = null_mut();
         assert_eq!(cudaMalloc(&mut device, values.len()), 0);
         assert_eq!(
@@ -74,4 +87,86 @@ fn main() -> std::io::Result<()> {
         assert_eq!(ncclCommDestroy(comm), 0);
     }
     output.write_all(&values)
+}
+
+type Handle = *mut c_void;
+#[link(name = "cuda")]
+extern "C" {
+    fn cuModuleLoad(module: *mut Handle, path: *const i8) -> i32;
+    fn cuModuleGetFunction(f: *mut Handle, module: Handle, name: *const i8) -> i32;
+    fn cuLaunchKernel(
+        f: Handle,
+        gx: u32,
+        gy: u32,
+        gz: u32,
+        bx: u32,
+        by: u32,
+        bz: u32,
+        shared: u32,
+        stream: Handle,
+        args: *mut Handle,
+        extra: *mut Handle,
+    ) -> i32;
+    fn cuModuleUnload(module: Handle) -> i32;
+}
+
+// One allocation per rank. Default-stream ordering guarantees that all-reduce
+// completes before the update, and that updates precede the next gradient.
+unsafe fn run_decoder(
+    comm: Handle,
+    mut rank: i32,
+    mut size: i32,
+    steps: i32,
+) -> std::io::Result<Vec<f32>> {
+    let mut state = vec![0f32; 193 + steps as usize];
+    state[..96].copy_from_slice(&decoder::initial());
+    let mut p = null_mut();
+    let bytes = state.len() * 4;
+    assert_eq!(cudaMalloc(&mut p, bytes), 0);
+    assert_eq!(cudaMemcpy(p, state.as_ptr().cast(), bytes, 1), 0);
+    let mut module = null_mut();
+    let mut f = null_mut();
+    let path = std::env::current_exe()?.with_file_name("decoder.ptx");
+    let path = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+    assert_eq!(cuModuleLoad(&mut module, path.as_ptr().cast()), 0);
+    assert_eq!(
+        cuModuleGetFunction(&mut f, module, c"train".as_ptr().cast()),
+        0
+    );
+    for mut step in 0..steps {
+        for mut update in 0..=1i32 {
+            let mut args = [
+                (&mut p as *mut Handle).cast(),
+                (&mut rank as *mut i32).cast(),
+                (&mut size as *mut i32).cast(),
+                (&mut step as *mut i32).cast(),
+                (&mut update as *mut i32).cast(),
+            ];
+            assert_eq!(
+                cuLaunchKernel(
+                    f,
+                    1,
+                    1,
+                    1,
+                    96,
+                    1,
+                    1,
+                    0,
+                    null_mut(),
+                    args.as_mut_ptr(),
+                    null_mut()
+                ),
+                0
+            );
+            if update == 0 {
+                let grad = p.cast::<f32>().add(96).cast();
+                assert_eq!(ncclAllReduce(grad, grad, 97, 7, 0, comm, null_mut()), 0);
+            }
+        }
+    }
+    assert_eq!(cudaMemcpy(state.as_mut_ptr().cast(), p, bytes, 2), 0);
+    assert_eq!(cudaFree(p), 0);
+    assert_eq!(cuModuleUnload(module), 0);
+    state.drain(96..193);
+    Ok(state)
 }

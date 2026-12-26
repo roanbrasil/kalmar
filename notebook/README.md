@@ -281,3 +281,29 @@ rustc --edition 2021 -O crates/kalmar-compute/device/nccl.rs \
 Instale o binário na pasta indicada em cada host. O protocolo envia o identificador do comunicador via SSH. O NCCL usa sockets diretamente entre nós, sem InfiniBand. Use uma interface confiável. Os workers calculam produtos em paralelo e devolvem os resultados ao coordenador. Ele envia as contribuições de cada nó ao respectivo rank para uma soma NCCL em FP32 por passo e exige resultados iguais antes de atualizar os pesos. A criação de processos por operação tem custo alto. O exemplo mede correção em dados sintéticos. O kernel web isolado não recebe as chaves SSH.
 
 Para reproduzir o teste de equivalência com CPU, exporte as quatro variáveis usadas no exemplo e rode `cargo test --locked -p kalmar-tensor --test controls nccl_sparks -- --ignored --nocapture`.
+
+### Transformer distribuído pelo Rustbook
+
+Inicie uma sessão com SSH habilitado e abra o seletor de dispositivo na barra superior.
+
+```bash
+KALMAR_SPARK_CHECKS=1 KALMAR_SESSION=transformer bash notebook/open.sh --cpu
+```
+
+Em **Distributed Transformer · NCCL**, digite uma linha por nó, com alias SSH ou IPv4, espaço e nome da interface que conecta as GPUs. Use entre dois e quatro hosts distintos e escolha de 1 a 128 passos. Clique em **Train Transformer**. O kernel de células continua local. O servidor executa um trabalho fixo de demonstração e não envia o conteúdo das células. Os nós informados nesse painel ficam somente na página.
+
+Cada nó usa GPU 0 para uma sequência cíclica de quatro tokens com deslocamento próprio. O decoder causal de 96 parâmetros tem uma cabeça, projeções Q/K/V, softmax com máscara causal, conexões residuais, MLP com ReLU e projeção de saída. A entrada usa vetores one-hot e posições fixas. Cada thread calcula uma derivada por diferenciação automática em modo direto. Essa técnica é adequada a este modelo pequeno. Não há importação de modelos nem de datasets nesse painel.
+
+A execução mantém um processo, um comunicador NCCL e uma alocação CUDA por nó. Cada passo soma os 96 gradientes e a entropia cruzada em uma única operação NCCL em FP32. A atualização SGD usa a média entre nós e taxa 0,2. Apenas o resultado final volta ao servidor, que compara as réplicas byte a byte e verifica os pesos e a curva de perda contra a CPU com tolerância absoluta de 0,0001. Cada execução começa com os mesmos pesos iniciais e libera os recursos ao terminar. O tempo exibido inclui SSH, inicialização e validação.
+
+Para instalar o exemplo em outros hosts com CUDA e NCCL, compile o PTX em uma máquina com o alvo Rust nightly NVPTX e o executável na arquitetura dos nós. Estes comandos partem da raiz do projeto e usam a pasta NCCL da seção anterior.
+
+```bash
+rustc +nightly --target nvptx64-nvidia-cuda --emit asm --crate-type lib \
+  -C opt-level=3 -C panic=abort crates/kalmar-compute/device/decoder.rs -o decoder.ptx
+rustc --edition 2021 -O crates/kalmar-compute/device/nccl.rs \
+  -L /usr/local/cuda/lib64 -L "$HOME/.local/lib/kalmar/nccl-v1" \
+  -C 'link-arg=-Wl,-rpath,$ORIGIN/../nccl-v1:/usr/local/cuda/lib64' -o rank
+```
+
+Instale `rank` e `decoder.ptx` lado a lado em `~/.local/lib/kalmar/decoder-v1/` em cada host. Mantenha o binário anterior de redução em `nccl-v1`. A conexão NCCL usa sockets em uma rede confiável. Para testar pelo Chrome, exporte os dois aliases e interfaces da seção anterior e rode `python3 -B notebook/tests/cluster.py`.

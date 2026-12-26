@@ -566,3 +566,30 @@ async function trainCell(name, cell, generation) {
   showSnapshots();
   return result;
 }
+
+async function trainCluster(button) {
+  const output = $("clusterResult"), plot = $("clusterChart");
+  const nodes = $("clusterNodes").value.trim().split(/\n/).map(line => line.trim().split(/\s+/));
+  const steps = Number($("clusterSteps").value);
+  plot.replaceChildren();
+  if (nodes.length < 2 || nodes.length > 4 || nodes.some(row => row.length !== 2) ||
+      !Number.isInteger(steps) || steps < 1 || steps > 128) {
+    output.textContent = translateUi("Use 2 a 4 nós e 1 a 128 passos.");
+    return;
+  }
+  button.disabled = $("clusterNodes").disabled = $("clusterSteps").disabled = true;
+  output.textContent = translateUi("Treinando nas GPUs…");
+  try {
+    const result = await api("cluster", JSON.stringify({nodes,steps}));
+    const losses = result.losses;
+    output.textContent = result.ranks + " GPUs · " + result.ms + " ms · " +
+      losses[0].toFixed(5) + " → " + losses.at(-1).toFixed(5) + " · " +
+      translateUi("Erro máximo vs. CPU") + " " + result.maxError.toExponential(2);
+    chart(plot, {title:"Transformer", encoding:{x:{title:translateUi("Passos")},y:{title:translateUi("Entropia cruzada")}},
+      data:{values:losses.map((y,i)=>({x:i+1,y}))}});
+  } catch (error) {
+    output.textContent = error.message;
+  } finally {
+    button.disabled = $("clusterNodes").disabled = $("clusterSteps").disabled = false;
+  }
+}

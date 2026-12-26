@@ -1,3 +1,4 @@
+mod cluster;
 mod editor;
 mod gpu;
 mod metrics;
@@ -196,6 +197,7 @@ async fn api(
             }
             "lsp" | "debug" => return tooling::run(&op,&body).map(Json).map_err(bad),
             "gpucheck" => return gpu::verify(&body).map(Json).map_err(bad),
+            "cluster" => return cluster::train(&body).map(Json).map_err(bad),
             "metrics" => {
                 let name=app.kernel.try_lock().ok().and_then(|k|k.as_ref().and_then(Kernel::gpu_container));
                 return Ok(Json(metrics::sample(name)));
