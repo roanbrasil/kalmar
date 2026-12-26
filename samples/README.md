@@ -1,6 +1,18 @@
 # Kalmar Samples
 
-Short copy-pasteable recipes demonstrating each Kalmar module.
+## Run the 0.3.0 examples
+
+Run commands from the workspace root. Both CPU examples use the local umbrella crate.
+
+| Example | Command or file | What to check |
+|---|---|---|
+| [Regression](end_to_end.rs) | `cargo run --locked -p kalmar --example end_to_end` | Near-zero RMSE, a JSON Lines record and a Vega-Lite chart |
+| [Training controls](../crates/kalmar/examples/training_controls.rs) | `cargo run --locked -p kalmar --example training_controls` | 20 updates, global gradient clipping and a lower final loss |
+| [Training notebook](../notebook/samples/training-controls.irstnb) | Open in Rustbook and run all cells | Learning rate and loss plots |
+| [Translation notebook](../notebook/samples/transformer.irstnb) | Open in a fresh CPU kernel | Inspect attention and translate two short Portuguese sentences into English |
+| [Text decoder](../crates/kalmar-tensor/examples/train_text.rs) | `cargo run --locked -p kalmar-tensor --example train_text -- README.md 100` | Training and evaluation loss on a UTF-8 file |
+
+For remote training, follow the [Rustbook guide](../notebook/README.md). Use the repository README as a small public text dataset. Never select confidential data for a shared session.
 
 ## Classical ML (`kalmar-ml`)
 

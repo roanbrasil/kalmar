@@ -2,6 +2,27 @@
 
 All crates in this repository share one version number.
 
+## 0.3.0 (2026-12-26)
+
+### Training and inference
+
+- Run dense AdamW training in GPU memory with cuBLAS mini-batches, FP32 accumulation and optional FP16 or BF16 operands.
+- Control loss scaling, gradient accumulation, clipping, learning rates and early stopping. Save Adam state and resume on another device.
+- Train a small causal decoder on one CUDA node or use NCCL across nodes. Select one, two or four attention heads, use byte-pair encoding for UTF-8 files and preview the next token with cached keys and values.
+- Read Parquet and NPZ data and run ONNX models through optional features.
+
+### Rustbook
+
+- Edit Rust and Markdown cells, inspect tensors, save snapshots and switch between local CPU and CUDA kernels.
+- Monitor remote GPU utilization and temperature. Select hosts explicitly before sending training windows.
+- Try the [updated samples](samples/README.md) and the [Rustbook guide](notebook/README.md).
+
+### Upgrade
+
+- All 22 workspace packages use 0.3.0. Rebuild the server, kernel caches and CUDA workers together. The dense worker uses the `dense-v2` wire protocol.
+- Install the distributed decoder under `decoder-v2`. Keep the previous helper for existing sessions. The new decoder checkpoint stores tokenized data and optimizer state on the coordinator.
+- The native `.irstnb` document schema stays at version 1. Exported notebooks exclude session checkpoints.
+
 ## 0.2.0 (2026-12-23)
 
 ### Breaking changes

@@ -7,4 +7,4 @@ repository.workspace = true
 description = "Time series smoothing, forecasting, and anomaly detection for Kalmar"
 
 [dependencies]
-kalmar-core = { version = "0.2.0", path = "../kalmar-core" }
+kalmar-core = { version = "0.3.0", path = "../kalmar-core" }

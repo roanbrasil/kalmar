@@ -17,7 +17,7 @@ with sync_playwright() as pw, server("cluster-" + uuid4().hex,"--cpu") as url:
     page.click("#clusterPanel summary")
     expect(page.locator("#clusterNodes")).to_have_value("")
     page.click("#clusterTrain")
-    expect(page.locator("#clusterResult")).to_contain_text("2 to 4")
+    expect(page.locator("#clusterResult")).to_contain_text("1 to 4")
     page.fill("#clusterNodes",nodes)
     with page.expect_response("**/api/cluster", timeout=90000) as event:
         page.click("#clusterTrain")

@@ -62,57 +62,96 @@ fn plus(mut a: Row, b: Row) -> Row {
     }
     a
 }
-fn softmax(mut x: Row, len: usize) -> Row {
-    let mut peak = x[0].0;
-    for v in x.iter().take(len) {
-        if v.0 > peak {
-            peak = v.0;
-        }
-    }
-    let mut sum = ZERO;
-    for v in x.iter_mut().take(len) {
-        *v = exp(*v + Dual(-peak, 0.));
-        sum = sum + *v;
-    }
-    let inv = Dual(1. / sum.0, -sum.1 / (sum.0 * sum.0));
-    for z in &mut x {
-        *z = *z * inv;
-    }
-    x
-}
-pub const PARAMS: usize = 96;
+pub const PARAMS: usize = 96 + 288 * 4;
+pub const STATE: usize = 3 * PARAMS;
+#[allow(dead_code)]
+pub const DATA: usize = STATE + PARAMS + 1;
+#[allow(dead_code)]
+pub const CONFIG: usize = DATA + 5 * 128;
 pub fn initial() -> [f32; PARAMS] {
-    core::array::from_fn(|i| (((i * 37 + 13) % 101) as f32 - 50.) * 0.006)
+    core::array::from_fn(|i| (((i * 37 + i * i * 13 + 13) % 1009) as f32 - 504.) * 0.0006)
 }
-// Fixed one-hot token inputs, positional offsets, Q/K/V, residual MLP and LM head.
-fn loss(weights: &[f32; PARAMS], lane: usize, rank: usize) -> Dual {
-    let mut w = [ZERO; 96];
-    for i in 0..96 {
-        w[i] = Dual(weights[i], if lane == i { 1. } else { 0. });
+
+fn round(x: Dual, bf: bool) -> Dual {
+    if !bf {
+        return x;
     }
-    let mut keys = [[ZERO; 4]; 4];
-    let mut values = keys;
-    let mut total = ZERO;
-    for t in 0..4 {
-        let mut x = [ZERO; 4];
-        x[(rank + t) & 3] = Dual(1., 0.);
-        x[t].0 += 0.05;
-        let q = project(x, &w, 0);
-        keys[t] = project(x, &w, 1);
-        values[t] = project(x, &w, 2);
-        let mut scores = [ZERO; 4];
-        for j in 0..4 {
-            for d in 0..4 {
-                scores[j] = scores[j] + q[d] * keys[j][d] * Dual(0.5, 0.);
-            }
+    let bits = x.0.to_bits();
+    Dual(
+        f32::from_bits(bits.wrapping_add(0x7fff + ((bits >> 16) & 1)) & 0xffff0000),
+        x.1,
+    )
+}
+struct Model<'a> {
+    weights: &'a [f32; PARAMS],
+    lane: usize,
+    heads: usize,
+    bf: bool,
+    vocab: usize,
+}
+impl Model<'_> {
+    fn param(&self, i: usize) -> Dual {
+        // Only indices 0..96 and 96+4*token+dimension, token < 288.
+        round(
+            Dual(
+                self.weights.get(i).copied().unwrap_or_default(),
+                if self.lane == i { 1. } else { 0. },
+            ),
+            self.bf,
+        )
+    }
+    fn embedding(&self, token: usize) -> Row {
+        core::array::from_fn(|d| self.param(96 + 4 * token + d))
+    }
+    fn logits(&self, z: Row, token: usize) -> Dual {
+        let e = self.embedding(token);
+        let mut score = ZERO;
+        for d in 0..4 {
+            score = score + round(z[d], self.bf) * e[d];
         }
-        let att = softmax(scores, t + 1);
+        score
+    }
+    // Cache each projected key and value once. Online softmax over blocks
+    // of two keys avoids materializing a sequence-by-sequence score matrix.
+    fn step(&self, token: usize, t: usize, keys: &mut [Row; 4], values: &mut [Row; 4]) -> Row {
+        let w: [Dual; 96] = core::array::from_fn(|i| self.param(i));
+        let mut x = self.embedding(token);
+        x[t & 3].0 += 0.05;
+        let q = project(x, &w, 0);
+        keys[t & 3] = project(x, &w, 1);
+        values[t & 3] = project(x, &w, 2);
         let mut z = x;
-        for j in 0..4 {
-            if j <= t {
-                for d in 0..4 {
-                    z[d] = z[d] + att[j] * values[j][d];
+        let (width, scale) = match self.heads {
+            1 => (4, 0.5),
+            2 => (2, core::f32::consts::FRAC_1_SQRT_2),
+            _ => (1, 1.),
+        };
+        for h in 0..self.heads {
+            let mut peak = f32::NEG_INFINITY;
+            let mut sum = ZERO;
+            let mut out = [ZERO; 4];
+            for tile in 0..2 {
+                for j in tile * 2..tile * 2 + 2 {
+                    if j > t {
+                        break;
+                    }
+                    let mut score = ZERO;
+                    for d in h * width..(h + 1) * width {
+                        score = score + q[d & 3] * keys[j & 3][d & 3] * Dual(scale, 0.);
+                    }
+                    let next = if peak > score.0 { peak } else { score.0 };
+                    let correction = exp(Dual(peak - next, 0.));
+                    let p = exp(score + Dual(-next, 0.));
+                    sum = sum * correction + p;
+                    for d in h * width..(h + 1) * width {
+                        out[d & 3] = out[d & 3] * correction + values[j & 3][d & 3] * p;
+                    }
+                    peak = next;
                 }
+            }
+            let inv = Dual(1. / sum.0, -sum.1 / (sum.0 * sum.0));
+            for d in h * width..(h + 1) * width {
+                z[d & 3] = z[d & 3] + out[d & 3] * inv;
             }
         }
         let mut hidden = project(z, &w, 3);
@@ -121,72 +160,129 @@ fn loss(weights: &[f32; PARAMS], lane: usize, rank: usize) -> Dual {
                 *v = ZERO;
             }
         }
-        let residual = plus(z, project(hidden, &w, 4));
-        let probs = softmax(project(residual, &w, 5), 4);
-        total = total + log(probs[(rank + t + 1) & 3]) * Dual(-0.25, 0.);
+        project(plus(z, project(hidden, &w, 4)), &w, 5)
     }
-    total
+    fn loss(&self, tokens: &[f32]) -> Dual {
+        let mut keys = [[ZERO; 4]; 4];
+        let mut values = keys;
+        let mut total = ZERO;
+        for t in 0..4 {
+            let z = self.step(tokens[t] as usize, t, &mut keys, &mut values);
+            let mut sum = ZERO;
+            for v in 0..self.vocab {
+                sum = sum + exp(self.logits(z, v));
+            }
+            total = total
+                + (log(sum) + self.logits(z, tokens[t + 1] as usize) * Dual(-1., 0.))
+                    * Dual(0.25, 0.);
+        }
+        total
+    }
 }
 #[cfg(not(target_arch = "nvptx64"))]
-pub fn reference(nodes: usize, steps: usize) -> (Vec<f32>, [f32; 96]) {
-    let mut weights = initial();
-    let mut losses = Vec::new();
-    for _ in 0..steps {
-        let mut grad = [0.; 96];
-        let mut value = 0.;
-        for rank in 0..nodes {
-            for (i, g) in grad.iter_mut().enumerate() {
-                let l = loss(&weights, i, rank);
-                *g += l.1;
-                if i == 0 {
-                    value += l.0;
-                }
-            }
-        }
-        losses.push(value / nodes as f32);
-        for i in 0..96 {
-            weights[i] -= 0.2 * grad[i] / nodes as f32;
-        }
+pub fn predict(
+    weights: &[f32; PARAMS],
+    heads: usize,
+    bf: bool,
+    vocab: usize,
+    prompt: &[usize],
+) -> usize {
+    let model = Model {
+        weights,
+        heads,
+        bf,
+        vocab,
+        lane: PARAMS,
+    };
+    let mut keys = [[ZERO; 4]; 4];
+    let mut values = keys;
+    let mut z = [ZERO; 4];
+    for (t, &token) in prompt.iter().enumerate() {
+        z = model.step(token, t, &mut keys, &mut values);
     }
-    (losses, weights)
+    (0..vocab)
+        .max_by(|&i, &j| model.logits(z, i).0.total_cmp(&model.logits(z, j).0))
+        .unwrap()
+}
+#[cfg(not(target_arch = "nvptx64"))]
+pub fn evaluate(
+    weights: &[f32; PARAMS],
+    heads: usize,
+    bf: bool,
+    vocab: usize,
+    tokens: &[f32],
+    lane: usize,
+) -> (f32, f32) {
+    let l = Model {
+        weights,
+        lane,
+        heads,
+        bf,
+        vocab,
+    }
+    .loss(tokens);
+    (l.0, l.1)
 }
 #[cfg(target_arch = "nvptx64")]
 #[no_mangle]
 pub unsafe extern "ptx-kernel" fn train(
     state: *mut f32,
-    rank: u32,
+    _rank: u32,
     nodes: u32,
     step: u32,
     update: u32,
 ) {
-    let lane = _thread_idx_x() as usize;
-    if lane >= 96 {
+    let lane = (_block_idx_x() * 128 + _thread_idx_x()) as usize;
+    let cfg = state.add(CONFIG);
+    let vocab = *cfg as usize;
+    if lane >= 96 + 4 * vocab {
         return;
     }
-    let grad = state.add(96);
+    let grad = state.add(STATE);
     if update == 0 {
-        let l = loss(&*(state as *const [f32; 96]), lane, rank as usize);
+        let model = Model {
+            weights: &*(state as *const [f32; PARAMS]),
+            lane,
+            heads: *cfg.add(1) as usize,
+            bf: *cfg.add(2) != 0.,
+            vocab,
+        };
+        let l = model.loss(core::slice::from_raw_parts(
+            state.add(DATA + 5 * step as usize),
+            5,
+        ));
         *grad.add(lane) = l.1;
         if lane == 0 {
-            *grad.add(96) = l.0;
+            *grad.add(PARAMS) = l.0;
         }
     } else {
-        *state.add(lane) -= 0.2 * *grad.add(lane) / nodes as f32;
+        let g = *grad.add(lane) / nodes as f32;
+        let m = state.add(PARAMS + lane);
+        let v = state.add(2 * PARAMS + lane);
+        *m = 0.9 * *m + 0.1 * g;
+        *v = 0.999 * *v + 0.001 * g * g;
+        let factors = cfg.add(3 + step as usize * 2);
+        let root: f32;
+        asm!("sqrt.rn.f32 {0}, {1};",out(reg32)root,in(reg32)(*v/ *factors.add(1)));
+        *state.add(lane) = *state.add(lane) * 0.9997 - 0.03 * (*m / *factors) / (root + 1e-8);
         if lane == 0 {
-            *grad.add(97 + step as usize) = *grad.add(96) / nodes as f32;
+            *cfg.add(259 + step as usize) = *grad.add(PARAMS) / nodes as f32;
         }
     }
 }
 #[test]
 fn derivative() {
     let mut w = initial();
-    for i in [1, 17, 33, 49, 65, 81] {
-        let d = loss(&w, i, 1).1;
-        w[i] += 0.001;
-        let a = loss(&w, 96, 1).0;
-        w[i] -= 0.002;
-        let b = loss(&w, 96, 1).0;
-        w[i] += 0.001;
-        assert!((d - (a - b) / 0.002).abs() < 0.0003);
+    let tokens = [0., 1., 2., 3., 0.];
+    for heads in [1, 2, 4] {
+        for i in [1, 17, 33, 49, 65, 81, 99] {
+            let d = evaluate(&w, heads, false, 4, &tokens, i).1;
+            w[i] += 0.001;
+            let a = evaluate(&w, heads, false, 4, &tokens, PARAMS).0;
+            w[i] -= 0.002;
+            let b = evaluate(&w, heads, false, 4, &tokens, PARAMS).0;
+            w[i] += 0.001;
+            assert!((d - (a - b) / 0.002).abs() < 0.0003);
+        }
     }
 }

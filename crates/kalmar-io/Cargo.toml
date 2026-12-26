@@ -7,7 +7,7 @@ repository.workspace = true
 description = "CSV, NumPy archives and optional Polars and Parquet integration for Kalmar"
 
 [dependencies]
-kalmar-core = { version = "0.2.0", path = "../kalmar-core" }
+kalmar-core = { version = "0.3.0", path = "../kalmar-core" }
 polars-core = { version = "0.51", default-features = false, optional = true }
 polars-io = { version = "0.51", default-features = false, features = ["parquet"], optional = true }
 ndarray = { version = "0.16", optional = true }

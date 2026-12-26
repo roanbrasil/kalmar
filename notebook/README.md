@@ -1,177 +1,81 @@
-# Kalmar Saturn Rustbook
+# Kalmar Saturn Rustbook 0.3.0
 
 ![Kalmar Saturn Rustbook](../assets/kalmar-saturn-rustbook.png)
 
-O editor inicia em inglês com fundo branco. O cabeçalho permite alternar entre inglês, francês, português e espanhol e escolher fundo preto. Ao trocar de exemplo, a sessão preserva células, resultados e contagens de execução. O arquivo `.irstnb` contém apenas o notebook ativo. Voltar a um exemplo recupera os resultados exibidos. As variáveis continuam vinculadas ao kernel em uso.
+Rustbook runs Rust and Markdown cells in the browser. Each server process owns one active document and a persistent Evcxr kernel. The default interface uses English and a white background. The header also offers French, Portuguese, Spanish and a dark theme.
 
-Para usar o analisador semântico com Ctrl+Espaço, instale `rust-analyzer` e `rust-src` no toolchain usado por `.kalmar/rust`. A inspeção GDB recompila uma célula Rust independente em ambiente isolado. Use uma linha executável e consulte a pilha e as variáveis locais. Veja também [Google Drive e colaboração entre abas](DRIVE-TABS.md).
+## Start a session
 
-Editor web com células Rust e Markdown. Cada processo do servidor controla um documento e um kernel Evcxr persistente. Os exemplos usam as crates do workspace. Use **Abrir notebook** e **Baixar .irstnb**. O formato nativo é JSON UTF-8 com `format: "kalmar"`, `language: "rust"`, `version: 1`, título e células `rust` ou `md`. A sessão local é salva automaticamente. Para abrir o editor, rode `bash notebook/open.sh --cpu` na raiz e mantenha o terminal aberto. Arquivos .rs são trechos de código para o REPL.
+From the workspace root, run `bash notebook/open.sh --cpu` and keep the terminal open. For a printed private URL, use one of the following commands.
 
-## Continuar em outro kernel
+```bash
+bash notebook/start.sh --cpu
+bash notebook/start.sh --gpu
+KALMAR_PORT=8845 KALMAR_SESSION=tensors bash notebook/start.sh --cpu
+```
 
-Abra **Variáveis do Rust** depois de executar uma célula com uma variável do tipo `Tensor` ou `nn::Params`. Clique em **Salvar** ao lado do nome. Depois de reiniciar o kernel ou trocar CPU por GPU, escolha **Restaurar** no mesmo exemplo. A restauração pede confirmação antes de substituir uma variável existente. A cópia conserva os valores `f64` bit a bit, as dimensões e, para parâmetros, a ordem dos pesos e o estado do gerador aleatório. A arquitetura e o otimizador precisam ser recriados separadamente.
+Use a different session name and port for each independent document. The server warms Evcxr in the background from a private copy of the precompiled cache. New server binaries leave existing kernels unchanged. After upgrading, rebuild the CPU and CUDA environments you use and start a fresh session.
 
-As cópias são locais à sessão, visíveis a quem tem acesso à sessão e incluídas nas versões marcadas. Elas não acompanham downloads nem exportações para o Drive. Cada cópia admite até 1 MiB codificado em hexadecimal, com até 32 dimensões por tensor e 4.096 tensores por conjunto de parâmetros. O botão × remove a cópia atual. Versões anteriores podem mantê-la.
+Open [Training controls](samples/training-controls.irstnb) or [Transformer encoder and decoder](samples/transformer.irstnb) with **File → Open notebook**. Use **Shift+Enter** to run and advance, **Ctrl+Enter** to run in place and **Run all** to stop at the first error. Double-click Markdown to edit it. Restarting interrupts execution and clears variables and uploads. Documents and saved outputs stay in `.kalmar`.
 
-Uma atualização do executável do servidor não recompila os kernels já abertos. Recompile os ambientes CPU e CUDA usados e abra uma nova sessão se os métodos de cópia não estiverem disponíveis.
+### Build on Linux x86-64
 
-## Área de trabalho
+Use current stable Cargo, GCC, curl, Bubblewrap and enabled user namespaces. The REPL uses Rust 1.88 with rust-src. The installer downloads Evcxr 0.21.1 and can build the same version if the host glibc is too old.
 
-A barra de menus agrupa Arquivo, Editar, Exibir, Inserir, Célula, Executar, Kernel, Ferramentas e Ajuda. Use **Ctrl+K** para pesquisar comandos, **Exibir** para trocar o tema ou a numeração de linhas e **Arquivos** para enviar, reutilizar, baixar ou excluir CSV e Parquet da sessão. A exclusão exige confirmação. Reiniciar limpa os uploads. O histórico de execução da aba registra até 50 células.
+```bash
+source ~/.cargo/env
+rustup toolchain install 1.88 --profile minimal --component rust-src
+bash notebook/build.sh --cpu
+bash notebook/test.sh --cpu
+```
 
-Ao importar .irstnb, a interface preserva metadados, IDs válidos, anexos e as saídas originais até limpar ou reexecutar a célula. HTML importado aparece como texto. A opção de exportar sem saídas remove resultados, contagens e o estado de widgets, mas o código e os demais metadados ainda podem conter informações pessoais. Revise-os antes de compartilhar.
+For CUDA, install a compatible NVIDIA driver, cuBLAS 13, cuDNN 9, Docker with the NVIDIA runtime and nightly Rust with the PTX target. The launcher discovers local libraries or reads up to three colon-separated directories from `KALMAR_LIBS`. Mount only trusted library directories.
 
-## Nesta máquina
+```bash
+rustup target add nvptx64-nvidia-cuda --toolchain nightly
+bash notebook/build.sh --gpu
+bash notebook/test.sh --gpu
+```
 
-Na raiz do Kalmar, escolha um modo e abra a URL impressa no terminal.
+Use `bash notebook/build.sh --native-gpu` for Bubblewrap with NVIDIA device nodes visible on the host. Set `KALMAR_CUDA_BACKEND=docker` to select Docker explicitly. The device selector opens from **Rust · CPU** or **Rust · GPU**. Select the local device and click **Apply**. The server validates CUDA with cuBLAS GEMM before replacing the previous kernel. Cancel to keep the current kernel. The status shows the active device. Launch without `--cpu` to honor a saved preference. Re-upload files and rerun definitions after switching.
 
-    bash notebook/start.sh --cpu
-    bash notebook/start.sh --gpu
+## Documents and editing
 
-Use Shift+Enter para avançar e Ctrl+Enter para executar a célula atual. Clique duas vezes no Markdown para editar. Executar tudo para no primeiro erro. Reiniciar interrompe a execução e descarta variáveis e uploads. Os documentos em .kalmar permanecem em disco, incluindo as saídas salvas. Ao mudar de laboratório, exporte antes de substituir as células. Reinicie o kernel para limpar definições anteriores.
+The native format is UTF-8 JSON with `format: "kalmar"`, `language: "rust"`, `version: 1`, a title and cells of kind `rust` or `md`. Rust source files are REPL snippets. **Download .irstnb** exports the active document. The session saves changes automatically and keeps cells, execution counts and displayed results per example. Restoring a document or example does not recreate kernel variables.
 
-Para abrir outro notebook independente, use outra porta e outro nome.
+Import preserves metadata, valid IDs, attachments and original outputs until cleared or rerun. Imported HTML appears as text. Export without outputs removes results, counts and widget state. Review code and metadata before sharing. Keep up to ten marked revisions locally. The tab's execution history covers the last 50 cells.
 
-    KALMAR_PORT=8845 KALMAR_SESSION=tensores bash notebook/start.sh --cpu
+Use **Ctrl+K** to search commands and **View** for the theme and line numbers. **Files** manages CSV and Parquet uploads, downloads and confirmed deletion. Uploads are temporary, limited to 16 MiB with up to 500 preview rows. Examples read from `/data`. Each cell has a 120-second execution limit and 1.5 MB output limit.
 
-## Preparação em outro Linux x86-64
+Press **Esc**, then **H** for help. In command mode, **A** and **B** insert cells, **M** and **Y** switch cell type, and **D** twice deletes a cell. **Ctrl+Shift+-** splits a cell at the cursor. Use the outline, search and replace, merge, undo and range execution from the menus.
 
-Use Cargo estável recente, GCC, curl e Rust 1.88 com rust-src para o REPL. O modo CPU requer Bubblewrap e namespaces de usuário. O instalador usa Evcxr 0.21.1 e tenta compilar a mesma versão se a glibc for antiga.
+### Completion, debugging and tensor inspection
 
-    source ~/.cargo/env
-    rustup toolchain install 1.88 --profile minimal --component rust-src
-    bash notebook/build.sh --cpu
-    bash notebook/test.sh --cpu
+Install rust-analyzer and rust-src for the toolchain referenced by `.kalmar/rust`. **Ctrl+Space** combines semantic analysis with names and types from Evcxr. Try `Tensor::` or `prod.mat` after running the tensor debugging example. The local index covers public Tensor methods and selected Vec, String and str methods. Chained expressions, third-party types and unexecuted code may require project analysis.
 
-Para CUDA, instale Docker com runtime NVIDIA, driver compatível, cuBLAS 13, cuDNN 9 e o alvo PTX do Rust nightly. O script de inicialização detecta as bibliotecas nativas locais ou aceita KALMAR_LIBS com até três diretórios separados por dois pontos. Monte somente diretórios de bibliotecas confiáveis. A compilação de kernels usa o alvo nvptx64-nvidia-cuda.
+In **Debug**, click a statement to pause before it. **Step** executes one top-level statement. **Continue** stops at the next breakpoint or error. A loop, block or call counts as one step. Add type annotations when inference relies on a later statement. Debug cells allow 64 KiB and 512 non-whitespace tokens. Closing the debugger preserves kernel state, so rerunning may repeat side effects. GDB inspection recompiles an independent cell in isolation. Choose an executable line to inspect stack frames and locals.
 
-    rustup target add nvptx64-nvidia-cuda --toolchain nightly
-    bash notebook/build.sh --gpu
-    bash notebook/test.sh --gpu
+**Rust variables** lists kernel names and types. **Inspect** reads the entire local tensor and returns its shape, element count, finite minimum, mean and maximum, nonfinite count and up to 32 sample values.
 
-O binário de computação valida as saídas com referências pequenas em CPU. Os tempos de GPU variam conforme carga e aquecimento. O GEMM usa grades 3D para lotes, blocos 16×16 e tratamento de bordas. O laboratório compara uma implementação direta, outra com tiles e a primeira matriz do lote com cuBLAS. O scan aceita 1 a 256 elementos por bloco. O exemplo multi-GPU distribui dois produtos independentes por dispositivo e exige duas GPUs visíveis.
+### Session snapshots
 
-## Acesso remoto e colaboração
+Save a `Tensor` or `nn::Params` from the variable inspector. Restore it in the same example after a restart or device change. The editor prompts before overwriting an existing name. Snapshots preserve f64 bits, dimensions, parameter order and the initialization generator. Rebuild the architecture and optimizer separately for a parameter-only copy.
 
-O servidor escuta em loopback. No cliente, encaminhe a mesma porta pelo SSH e abra localmente a URL do servidor.
+Each snapshot allows 1 MiB of hexadecimal data, 32 axes per tensor and 4,096 tensors per parameter set. Snapshots belong to the session, appear in marked revisions and stay outside downloads and Drive exports. Anyone with session access can read them. Removing the current copy leaves earlier revisions intact.
 
-    ssh -N -L 8844:127.0.0.1:8844 usuario@maquina
+## Remote access and sharing
 
-O link inclui uma chave aleatória com permissão para executar código. Compartilhe apenas com pessoas de confiança. A sessão e o kernel serão comuns. Recarregue para receber alterações salvas por outra pessoa. Uma revisão divergente impede sobrescrever a versão em disco. A colaboração é por revisão, sem edição simultânea de texto. Uma nova inicialização gera outra chave.
+The server listens on loopback. Forward the same port from a client with `ssh -N -L 8844:127.0.0.1:8844 user@host` and open the private URL locally. Its random key permits code execution and changes on restart. Share it only with trusted collaborators. Everyone uses the same document and kernel. Reload to receive saved changes. Revision checks prevent conflicting writes. See [Google Drive and tab collaboration](DRIVE-TABS.md).
 
-Os kernels ficam sem rede. O modo CPU usa Bubblewrap com /usr e as crates acessíveis para leitura, sem cota de memória. Docker limita memória, CPUs e processos e pode expor todas as GPUs. Use dados de teste e código confiável. Uploads CSV ou Parquet de até 16 MiB são temporários, a prévia mostra até 500 registros. Os exemplos usam caminhos em /data. A saída de uma célula tem limite de 1,5 MB e a execução tem limite de 120 segundos.
+Kernels run without network access. CPU isolation exposes read-only system files and crates without a memory quota. Docker limits memory, CPUs and processes and can expose all GPUs. Use trusted code. Uploads and outputs may include sensitive data.
 
-## Escopo
+Start a private session with `bash notebook/open.sh --remote` for network options. No remote host is predefined. For an OpenAI-compatible server, select a custom destination and specify the exact model name and base URL, such as `https://example.org/v1`. A bare origin uses `/v1/chat/completions`. For authenticated external HTTPS requests, set `KALMAR_API_URL` to the complete chat endpoint and `KALMAR_API_KEY` on the server. The custom key goes only to the matching HTTPS endpoint. NVIDIA requests use `NVIDIA_API_KEY`. Review each destination before sending. HTTP on a LAN sends prompts in clear text. Enabling arbitrary URLs lets holders of the session key issue requests from the server's network.
 
-- Editor, execução sequencial, estado compartilhado entre células, salvamento, tabelas filtráveis, gráfico de dispersão, métricas e comparação de regressão com uma referência pela média.
-- Tensor denso f64 em CPU com eixos arbitrários, broadcasting explícito, produtos em lote de dimensões compatíveis, derivadas do produto e fita de diferenciação automática tensorial e leitura e escrita de NPY.
-- Atenção incremental com cache KV em CPU para Q, K e V projetados. A atenção causal em blocos e o decoder abaixo são APIs separadas.
+**Test CUDA · GEMM** runs a fixed synthetic check on an SSH alias or IP with `~/.local/lib/kalmar/v02/compute`. The browser remembers the last successful check. The local kernel stays active. The separate training panel starts with empty node fields.
 
-## Waves 7 a 10
+## Tensor and accelerator examples
 
-Execute os laboratórios **CPU e SIMD**, **Precisão mista**, **Transformer**, **FlashAttention CUDA** e **Distribuição**. Para atualizar instalações existentes, repita a preparação do kernel no modo escolhido. O servidor e o código das células continuam em Rust.
-
-### Wave 7 — execução de matrizes
-
-Em uma célula, use `execution::Engine::Simd.matmul(&a, &b, execution::Precision::F32)?`. Há uma referência escalar Cpu, seleção SIMD pela crate matrixmultiply, Cuda(id) e Ssh(host). Cada dimensão das matrizes deve estar entre 1 e 4096. Os dados de entrada e saída do Tensor permanecem em CPU e cada operação CUDA inicia um processo e copia os dados. Não use o tempo total como medida isolada do kernel.
-
-### Wave 8 — precisão
-
-`Tensor::pack` armazena F32, F16, BF16 ou Int8. Para F16 e BF16 a CPU reproduz o arredondamento e acumula em FP32. A GPU usa cuBLAS com operandos de 16 bits, acumulação e saída FP32. INT8 usa quantização simétrica por tensor e arredondamento para o par mais próximo. A multiplicação acumula em i32 e aplica as escalas uma vez por saída. Cada operando viaja em um byte. O backend CUDA usa cuBLAS com preenchimento para dimensões não alinhadas. WGPU expande os bytes em i32 para o shader. CPU e Simd compartilham o caminho inteiro. Atualize os workers de todos os nós antes de usar INT8. Dados não finitos ou incompatíveis com a precisão do produto geram erro.
-
-### Wave 9 — texto e atenção
-
-O kernel CUDA escrito em Rust aplica a estratégia de FlashAttention com softmax online causal, uma warp por consulta e blocos de 32 chaves. A entrada tem forma [tokens, largura], com até 4096 tokens, largura total até 4096 e até 32 canais por cabeça. É uma implementação própria de referência. O backward da fita roda em CPU e recalcula probabilidades por linha.
-
-Para treinar o decoder de um bloco em um arquivo UTF-8 com 2 a 512 caracteres distintos, use o comando abaixo. O exemplo escolhe 80% do texto para treino, reserva o final para avaliação e imprime 64 caracteres de continuação gulosa. O modelo fica em memória. A avaliação requer ao menos uma janela completa no trecho reservado.
-
-    cargo run --locked -p kalmar-tensor --example train_text -- notebook/README.md 100
-
-O decoder usa embeddings de tokens e posições, pesos de saída compartilhados, RMSNorm, atenção multicabeça, SiLU e Adam. O treinamento é didático em CPU. O kernel CUDA atende inferência da atenção e não treina o decoder inteiro.
-
-### Wave 10 — particionamento
-
-`execution::distributed` divide as linhas da primeira matriz, replica a segunda e reúne os resultados na ordem original. Requer entre 1 e 64 trabalhadores e pelo menos uma linha por trabalhador. Não há recuperação de falha parcial ou treinamento distribuído. O teste multi exige duas placas distintas. O exemplo híbrido combina CPU, GPU e SSH. Execute os testes SSH fora do notebook, pois os kernels não têm rede.
-
-Para preparar o trabalhador em um Raspberry Pi ARM64, compile na máquina de desenvolvimento e coloque o executável em ~/kalmar-worker no Pi. Ele lê uma tarefa da entrada padrão e termina, sem serviço ou porta adicional.
-
-    rustup target add aarch64-unknown-linux-musl
-    rustc --edition 2021 --target aarch64-unknown-linux-musl -C linker=rust-lld -O crates/kalmar-compute/src/bin/kalmar-worker.rs -o target/kalmar-worker
-    export KALMAR_HOST=usuario@raspberry
-    scp target/kalmar-worker "$KALMAR_HOST:kalmar-worker"
-    cargo test --locked -p kalmar-tensor --test waves -- --ignored remote
-
-Com a imagem GPU pronta, ajuste KALMAR_CUDA_LIB se necessário para apontar ao diretório de cuBLAS 13. Execute cada teste conforme o equipamento disponível.
-
-    export KALMAR_COMPUTE="$PWD/notebook/cuda-worker.sh"
-    cargo test --locked -p kalmar-tensor --test waves -- --ignored gpu
-    cargo test --locked -p kalmar-tensor --test waves -- --ignored hybrid
-    cargo test --locked -p kalmar-tensor --test waves -- --ignored multi
-
-## Estudar um Transformer em Rust
-
-Na barra lateral, escolha **Transformer · encoder e decoder** e execute tudo em uma sessão nova. O [notebook](samples/transformer.irstnb) mostra tokens, embeddings, posições, projeções Q/K/V, atenção bidirecional, máscara causal, atenção cruzada, blocos residuais e treino com Adam. Compare os mapas das duas cabeças e acompanhe a geração até o token de fim. Varie a temperatura, top-k e top-p. As duas frases medem memorização. O treino desse exemplo usa CPU mesmo em sessões com CUDA.
-
-O servidor inicia o Evcxr em segundo plano. O cache preparado na construção contém dependências compiladas. Cada sessão extrai uma cópia privada e executa as células ao vivo. Aguarde o preparo inicial antes de medir o tempo das células. Para renovar apenas o cache CPU após atualizar as crates, rode `bash notebook/cache-cpu.sh`.
-
-## Fluxos de trabalho
-
-Usei como referências o [editor do Jupyter](https://jupyter-notebook.readthedocs.io/en/stable/notebook.html), os [recursos do Notebook 7](https://jupyter-notebook.readthedocs.io/en/stable/notebook_7_features.html) e as [opções de compartilhamento do Colab](https://research.google.com/colaboratory/faq.html).
-
-| Área | Disponível no Kalmar | Pendente |
-|---|---|---|
-| Navegação e edição | Sumário, busca e substituição, divisão e união, desfazer alterações estruturais, sugestões locais com Tab | Análise semântica de projetos Rust inteiros |
-| Execução | Rodar intervalos, reiniciar e executar tudo, tempos por célula, ocultar saídas | Entrada em funções e pilha de chamadas |
-| Documentos | Dez versões locais marcadas, restauração e exportação sem resultados | Edição simultânea, permissões do Drive e sincronização |
-| Intercâmbio | Código, Markdown, metadados, saídas de texto, imagens raster, erros e JSON | Execução de widgets de terceiros e edição de todos os tipos MIME |
-
-Pressione Esc e depois H para ajuda. Em modo de comando, A e B inserem células, M e Y mudam o tipo e D duas vezes exclui a célula. Use Ctrl+Shift+- no editor para dividir no cursor.
-
-## Produtos de matrizes em máquinas diferentes
-
-Execute no host. O kernel isolado não recebe chaves SSH. Para cada nó CUDA, instale o binário kalmar-compute compilado para a arquitetura do nó em `~/.local/lib/kalmar/v02/compute` e coloque kalmar.ptx ao lado. Com dois nós GB10 acessíveis por SSH e a imagem CUDA local, rode
-
-    export KALMAR_SPARK1='alias-do-primeiro-worker' KALMAR_SPARK2='alias-do-segundo-worker'
-    export KALMAR_COMPUTE="$PWD/notebook/cuda-worker.sh"
-    cargo test --locked -p kalmar-tensor --test waves -- --ignored sparks
-
-O teste usa primeiro os dois nós e depois inclui a GPU local quando KALMAR_COMPUTE está definido. Para testar somente os dois nós, remova essa variável do ambiente.
-
-Para o backend portátil WGPU, consulte os adaptadores disponíveis no host. O teste usa o índice zero. Verifique se o adaptador é físico ou de software antes de interpretar tempos.
-
-    cargo build --locked -p kalmar-wgpu
-    target/debug/kalmar-wgpu list
-    export KALMAR_WGPU="$PWD/target/debug/kalmar-wgpu"
-    cargo test --locked -p kalmar-tensor --test waves -- --ignored portable
-
-### Variáveis da sessão
-
-Abra **Variáveis do Rust** na barra lateral para ver os nomes e tipos definidos no kernel. A lista acompanha as execuções enquanto o painel estiver aberto. A lista inicial mostra apenas nomes e tipos e não integra o documento exportado. Reiniciar limpa a lista. Restaurar uma versão do documento não recria as variáveis, então execute novamente as células necessárias.
-
-### Editor e depuração
-
-Abra **Depurar tensores** na barra lateral. Células Rust destacam palavras-chave, comentários, tipos e literais. **Ctrl + Espaço** consulta os tipos já definidos no Evcxr. Tente `Tensor::` para construtores ou `prod.mat` para métodos após executar o laboratório. O índice usa as assinaturas públicas do impl de Tensor em lib.rs e uma seleção de métodos de Vec, String e str. Expressões encadeadas, tipos de terceiros e inferência de código ainda não executado ficam fora desse índice.
-
-Em **Depurar**, clique numa instrução para marcar uma pausa antes dela. **Passo** executa a instrução atual. **Continuar** executa até a próxima pausa ou erro. Cada instrução de nível superior é enviada separadamente ao Evcxr. Um bloco, laço ou chamada inteira constitui um passo. Use anotações de tipo quando a inferência depender de uma instrução posterior. O limite por célula em depuração é 64 KiB e 512 tokens sem espaços. O registro fica na janela de depuração. Fechar preserva o estado do kernel e uma nova execução pode repetir efeitos.
-
-Em **Variáveis do Rust** ou durante uma pausa, clique em **Inspecionar** para calcular forma, quantidade de elementos, mínimo, média e máximo dos valores finitos, quantidade de não finitos e amostra de até 32 valores. A inspeção lê todos os elementos do Tensor local e envia apenas o resumo à interface.
-
-### Computação local e servidores de inferência
-
-No cabeçalho, abra **Computação**. Escolha CPU ou GPU NVIDIA e clique em **Aplicar**. A troca afeta o kernel da sessão inteira. As células e saídas permanecem no documento. Depois de uma troca bem-sucedida, reenvie os datasets e execute as células necessárias. O servidor inicia o novo kernel antes de encerrar o anterior. Os ambientes CPU e GPU devem estar preparados para permitir a troca nos dois sentidos. A opção GPU disponibiliza CUDA às funções que a utilizam explicitamente.
-
-Nenhuma máquina remota vem configurada. Para habilitar as opções de rede, execute `bash notebook/open.sh --remote` ao iniciar uma sessão. Em **Destino dos prompts**, selecione **IP ou URL personalizada**. Informe o endereço e o nome exato do modelo. O provedor NVIDIA usa `NVIDIA_API_KEY` no servidor.
-
-Em **Meu servidor de IA**, configure a URL base de uma API compatível com OpenAI, por exemplo `http://192.168.1.10:8000/v1` ou `https://example.org/v1`, e o nome exato do modelo. A raiz sem caminho usa `/v1/chat/completions`. Para autenticar um provedor HTTPS externo, configure KALMAR_API_URL com a URL completa de chat, incluindo `/chat/completions`, e KALMAR_API_KEY no ambiente do servidor. A chave personalizada só acompanha a URL HTTPS correspondente. Os prompts HTTP na rede local trafegam sem criptografia. Prefira os perfis SSH dos Spark.
-
-Habilitar URLs personalizadas permite ao portador da chave da sessão enviar pedidos a partir da rede do servidor Kalmar. Não compartilhe o link com pessoas sem essa autorização. O destino remoto recebe o prompt após confirmação. As células Rust, arquivos e variáveis continuam no kernel local.
-
-## Rustbook · CPU e CUDA
-
-Clique em **Rust · CPU** para escolher GPU NVIDIA local e confirme em **Aplicar**. A troca inicia outro kernel e valida um GEMM com cuBLAS antes de substituir o kernel anterior. Se a inicialização falhar, o seletor mantém o destino solicitado e o indicador continua exibindo o dispositivo ativo. A troca bem-sucedida descarta variáveis e uploads. As saídas antigas ficam no notebook.
-
-Em **CPU / NVIDIA · Tensor**, as funções abaixo usam o dispositivo do kernel. As operações Rust comuns e `Tensor::matmul` continuam em CPU. Use explicitamente os helpers para acelerar matrizes e atenção.
+Use explicit helpers for the selected device. Ordinary Rust code and `Tensor::matmul` run on CPU.
 
 ```rust
 let a: Tensor = Tensor::ones(vec![3, 2]);
@@ -181,129 +85,142 @@ let context: Tensor = device_attention(&a, &a, &a, 1)?;
 println!("{:?} {:?} {:?}", active_device(), c.shape(), context.shape());
 ```
 
-O servidor local usa Bubblewrap com dispositivos NVIDIA quando o host expõe os dispositivos e os binários CUDA estão instalados. Para preparar esse ambiente execute `bash notebook/build.sh --native-gpu`. O modo Docker continua disponível com `KALMAR_CUDA_BACKEND=docker`. O teste GEMM confirma o uso de CUDA antes de ativar a GPU.
+- **Wave 7.** Dense f64 tensors support arbitrary axes, explicit broadcasting, batched multiplication, reverse-mode differentiation and NPY round trips. Use `execution::Engine::Simd.matmul(&a,&b,execution::Precision::F32)?` for matrixmultiply dispatch. Other engines include Cpu, Cuda and SSH. Each matrix dimension ranges from 1 to 4096. Individual CUDA calls include process launch and data transfers.
+- **Wave 8.** `Tensor::pack` supports F32, F16, BF16 and Int8. CPU emulates 16-bit rounding and accumulates in FP32. CUDA uses cuBLAS with FP32 accumulation and output. INT8 uses symmetric per-tensor scales, ties-to-even rounding, i32 sums and one output rescaling. CUDA pads unaligned shapes. WGPU expands bytes into i32. Update workers before using INT8. Nonfinite values and precision overflow can cause errors.
+- **Wave 9.** The Rust CUDA FlashAttention reference uses causal online softmax with one warp per query and tiles of 32 keys. Inputs have shape [tokens, width], up to 4096 on each axis and 32 channels per head. CPU backward recomputes probabilities per row. Incremental CPU attention caches projected keys and values. The translation notebook covers tokenization, positional embeddings, two attention heads, causal masking, cross-attention, Adam, temperature, top-k and top-p. Two sentences demonstrate memorization.
+- **Wave 10.** `execution::distributed` shards left-hand rows, replicates the right-hand operand and gathers in row order. Use 1–64 workers with at least one row each. The multi-GPU lab requires two visible devices.
 
-O painel mostra a preferência da sessão e o indicador mostra o kernel ativo. O botão **Cancelar troca** mantém o kernel atual. Se a GPU falhar, a preferência continua disponível para uma nova tentativa. Ao iniciar, omita `--cpu` para respeitar a preferência salva.
+The compute tests compare results against CPU references. GEMM uses 3D batch grids, 16×16 blocks and boundary checks. Compare direct, tiled and cuBLAS products. Scan accepts 1–256 elements per block. Warm-up and concurrent workloads affect timing.
 
-Com `--remote`, abra **Computação** e indique o IP ou alias SSH da máquina que possui `~/.local/lib/kalmar/v02/compute`. Clique em **Test CUDA · GEMM**. O teste envia apenas uma operação sintética e salva o último destino válido no navegador. A operação não altera o kernel local. Ative esse recurso apenas em sessões privadas.
+For CPU training, run `cargo run --locked -p kalmar-tensor --example train_text -- README.md 100`. The one-block decoder uses learned positions, tied embeddings, RMSNorm, multi-head attention, SiLU and Adam. Supply UTF-8 with 2–512 distinct characters. The example trains on the first 80%, evaluates on the remainder and generates 64 characters greedily. Leave a complete window for evaluation. Weights stay in memory.
 
-Veja o [levantamento de funcionalidades e próximas ondas](ROADMAP.md).
+### Worker setup and tests
 
-### Retomar um treinamento com Adam
+Run SSH tests on the host. Isolated kernels have no SSH credentials. Build an ARM64 CPU worker for a Raspberry Pi with the following commands.
 
-Abra **Adam · XOR** e execute a célula Rust. Cada execução treina dez épocas em CPU. Após reiniciar o servidor, abra a mesma sessão e execute a célula novamente para continuar. Exclua a cópia **xor** no inspetor para recomeçar.
+```bash
+rustup target add aarch64-unknown-linux-musl
+rustc --edition 2021 --target aarch64-unknown-linux-musl -C linker=rust-lld -O crates/kalmar-compute/src/bin/kalmar-worker.rs -o target/kalmar-worker
+export KALMAR_HOST=user@raspberry
+scp target/kalmar-worker "$KALMAR_HOST:kalmar-worker"
+cargo test --locked -p kalmar-tensor --test waves -- --ignored remote
+```
 
-Em uma célula própria, use `// @training treino` na primeira linha. Reconstrua as camadas na mesma ordem e crie `let mut treino = nn::TrainingState::resume(resume_treino, params, 0.05)?;`. Use `treino.optimizer.apply` sobre `treino.params` e chame `treino.finish_epoch(loss)?` ao fechar cada época. Consulte `treino.losses()`, `treino.steps()` e `treino.epochs()`. A taxa inicial só vale para treinos novos. Ao alterar os dados ou a arquitetura, escolha outro nome ou exclua a cópia anterior. A verificação compara as dimensões dos parâmetros em ordem e não detecta mudanças de semântica.
+Install a matching `kalmar-compute` binary as `~/.local/lib/kalmar/v02/compute` with `kalmar.ptx` beside it on each CUDA worker. The v02 directory is the existing matrix-worker installation path. Set `KALMAR_SPARK1` and `KALMAR_SPARK2` to SSH aliases. The sparks test includes the local GPU only when `KALMAR_COMPUTE` is set. Adjust `KALMAR_CUDA_LIB` for cuBLAS 13 as needed. Run only tests matching your hardware.
 
-A cópia é local à sessão e ao exemplo, limitada a 1 MiB codificado e excluída da exportação .irstnb. Ela contém os pesos, gerador de inicialização, hiperparâmetros, momentos e passo do Adam/AdamW e perdas. O salvamento ocorre ao concluir a célula com sucesso. Uma interrupção pode perder as épocas dessa execução. O carregador de dados e geradores aleatórios externos ficam a cargo da célula.
+```bash
+cargo test --locked -p kalmar-tensor --test waves -- --ignored sparks
+export KALMAR_COMPUTE="$PWD/notebook/cuda-worker.sh"
+cargo test --locked -p kalmar-tensor --test waves -- --ignored gpu
+cargo test --locked -p kalmar-tensor --test waves -- --ignored hybrid
+cargo test --locked -p kalmar-tensor --test waves -- --ignored multi
+cargo build --locked -p kalmar-wgpu
+target/debug/kalmar-wgpu list
+export KALMAR_WGPU="$PWD/target/debug/kalmar-wgpu"
+cargo test --locked -p kalmar-tensor --test waves -- --ignored portable
+```
 
-### Treino linear e gráfico por época
+The portable test selects adapter zero. Check whether it is a physical or software adapter before comparing timings.
 
-Em **Adam · CPU / CUDA**, escolha o dispositivo no menu Rust e execute a célula. A diretiva `// @training linear x5` repete a célula cinco vezes, salva cada resultado e atualiza o gráfico. Use de 1 a 99 repetições. Cada repetição executa todo o código da célula, inclusive eventuais efeitos externos. Uma falha interrompe a sequência.
+## Training and checkpoints
 
-`linear_epoch` usa uma camada linear sem viés, com entradas [lote, entradas], pesos [entradas, saídas] e alvos [lote, saídas]. Os produtos matriciais da previsão e do gradiente usam FP32 no dispositivo escolhido. O cálculo da perda e a atualização do Adam usam CPU. Para problemas tão pequenos, os custos da transferência e da inicialização do CUDA podem superar o tempo de cálculo.
+### Resume Adam or AdamW
 
-### Arquivos binários no Rust local
+Open **Adam · XOR** and run the Rust cell. Each run adds ten CPU epochs. Restart the server with the same session name and execute the cell again to continue. Delete the `xor` snapshot in the inspector to restart from scratch.
 
-Para estados maiores, use a API de arquivos de `kalmar_tensor::nn::TrainingState` em um processo Rust com acesso a armazenamento persistente.
+For a custom cell, put `// @training train` on the first line. Rebuild layers in the original order and call `let mut train = nn::TrainingState::resume(resume_train, params, 0.05)?;`. Apply gradients with `train.optimizer.apply` and record each epoch with `train.finish_epoch(loss)?;`. Inspect `train.losses()`, `train.steps()` and `train.epochs()`. The initial rate applies only to new runs. Change the snapshot name or delete the copy if data or model semantics change. Shape validation checks only ordered parameter dimensions.
+
+The session saves weights, initialization generator, optimizer hyperparameters, moments, step count and loss history after a successful cell. An interruption can lose that cell's work. Manage external random generators and data-loader state in your code. The hexadecimal limit remains 1 MiB per snapshot.
+
+**Adam · CPU / CUDA** uses `// @training linear x5` to run the entire cell five times, saving and updating its chart after each epoch. Use 1–99 repetitions. Each repetition repeats all side effects. The sequence stops on failure. The bias-free linear layer uses X[batch,in], W[in,out] and Y[batch,out]. Prediction and gradient products run in FP32 on the chosen device. Loss and Adam run on CPU.
+
+### Binary storage
+
+Use binary files for larger states. Rebuild the model with `params` before resuming.
 
 ```rust
-state.save_binary("modelo.adam")?;
-let restored = nn::TrainingState::load_binary("modelo.adam", 512 * 1024 * 1024)?;
+state.save_binary("model.adam")?;
+let restored = nn::TrainingState::load_binary("model.adam", 512 * 1024 * 1024)?;
 let mut state = nn::TrainingState::resume(Some(restored), params, 0.01)?;
 ```
 
-O segundo argumento de `load_binary` limita o tamanho do arquivo em bytes. Reconstrua as camadas com `params` na ordem original antes de retomar. A gravação usa um arquivo temporário no mesmo diretório e substitui o destino após sincronizar os dados. O formato preserva valores f64 e dispensa conversão hexadecimal. Use arquivos de origem confiável. Por padrão o kernel escreve em /tmp. O salvamento da diretiva @training continua em hexadecimal com limite de 1 MiB por estado.
-
-### Rede densa com AdamW e checkpoints persistentes
-
-Após atualizar o kernel e o servidor, inicie uma sessão dedicada na raiz do projeto.
+The second argument limits file size in bytes. The writer synchronizes a temporary file in the destination directory and then replaces the previous file. The format preserves f64 values. Load only trusted files.
 
 ```bash
-KALMAR_SESSION=meu-treino KALMAR_CHECKPOINTS=1 bash notebook/open.sh --gpu
+KALMAR_SESSION=my-training KALMAR_CHECKPOINTS=1 bash notebook/open.sh --gpu
 ```
 
-Abra **Dense · AdamW · CPU / CUDA**. Cada execução da célula treina dez épocas e grava `/checkpoints/dense.adam`. Reinicie com o mesmo nome e opção para continuar, inclusive com `--cpu`. O arquivo fica em `.kalmar/meu-treino.checkpoints/`. Use outro nome de arquivo ao mudar o modelo ou os dados. Sem a opção, o exemplo usa /tmp e o arquivo desaparece ao encerrar o kernel.
+Open **Dense · AdamW · CPU / CUDA**. Each run trains ten epochs and saves `/checkpoints/dense.adam`. The host file is `.kalmar/my-training.checkpoints/dense.adam`. Restart with the same session and option to continue, including on CPU. Without the option the example uses temporary storage in /tmp. Use separate filenames for different datasets or architectures.
 
-A pasta persistente permite que todas as células da sessão leiam, alterem e apaguem arquivos nela. Habilite apenas para código confiável. Não há cota de disco. A imagem Docker usa UID 1000 e precisa de permissão de escrita nessa pasta. Os arquivos ficam fora do .irstnb e das versões do editor.
+All cells in this session can read, modify and delete files in the mounted folder. Enable this only for trusted code. There is no disk quota. Docker runs as UID 1000 and needs write access. These files stay outside notebook downloads and marked revisions.
 
-`TrainingState::dense_epoch` recebe matrizes de pesos em ordem, sem viés, com tanh entre camadas e saída linear. Em CUDA os produtos matriciais da passagem direta e da retropropagação e a atualização AdamW usam FP32 na GPU. A CPU calcula ativações, suas derivadas, a perda e os fatores de correção de viés. Há cópias entre CPU e GPU por operação. O exemplo linear anterior continua usando Adam em CPU.
+### Dense training in GPU memory
 
-### Blocos de treino na VRAM
+`dense_epoch` takes ordered weight matrices, tanh hidden activations and a linear output without biases. The single-epoch CUDA path runs matrix products and AdamW on GPU, with host activation functions, derivatives, loss and bias corrections. Individual operations move data between devices.
 
-O exemplo **Dense · AdamW · CPU / CUDA** usa `dense.dense_epochs(active_device(), &inputs, &targets, 10)?;`. O último argumento controla quantas épocas serão executadas antes de devolver o estado ao Rustbook. O gráfico inclui as perdas individuais. O notebook atualiza o gráfico e o arquivo ao concluir o bloco. Interromper uma execução descarta o progresso desde o último bloco salvo.
+`dense.dense_epochs(active_device(), &inputs, &targets, 10)?;` runs a block of ten full-batch epochs. In CUDA mode, one process receives the data and weights once. Activations, loss, backpropagation and updates run in GPU memory. Only weights, optimizer moments and losses return to the host. The chart and checkpoint update at the block boundary. Interrupting discards unsaved steps. Each call releases its allocation. The CPU path repeats single-epoch updates. Run `python3 -B notebook/tests/resident.py` to compare four epochs including launch and transfer time.
 
-Em CUDA, um processo recebe o lote completo e os pesos uma vez. Ativações tanh, perda quadrática, retropropagação e atualizações AdamW usam FP32 na GPU. O host prepara os coeficientes por passo. Os gradientes são consumidos diretamente pela atualização. No fim do bloco, apenas pesos, momentos e perdas voltam ao host. A VRAM é liberada entre chamadas. O caminho CPU repete as atualizações de uma época.
-
-Limites do bloco CUDA local incluem 1 a 1024 épocas, até 64 matrizes de pesos, largura e tamanho do lote de 1 a 4096 e 256 MiB para o conjunto de buffers. O limite de tempo da célula continua valendo. Para medir quatro épocas com a mesma rede e o mesmo dispositivo, execute `python3 -B notebook/tests/resident.py` após preparar o kernel CUDA. O teste mede as chamadas Rust, incluindo criação de processos e transferências.
-
-### Mini-batches e precisão mista
-
-Abra **Mini-batches · cuBLAS**. Com GPU selecionada, o exemplo parte dos mesmos pesos em FP32, FP16 e BF16. Em CPU roda a referência FP32. As 67 amostras formam lotes de 32, 32 e 3 linhas. Dez épocas produzem 30 passos de Adam e dez perdas médias ponderadas pelo número de amostras.
+**Mini-batches · cuBLAS** compares FP32, FP16 and BF16 from the same initial weights on CUDA. CPU runs the FP32 reference. The 67 samples form batches of 32, 32 and 3. Ten epochs produce 30 optimizer steps and ten row-weighted losses.
 
 ```rust
 model.dense_batches(active_device(), &x, &y, 10, 32, execution::Precision::BF16)?;
 ```
 
-Os lotes são contíguos, sem embaralhamento. O bloco admite até 4096 amostras e 65536 passos. O conjunto completo permanece na GPU. O limite de 256 MiB inclui os buffers de conversão e de gradientes do Kalmar. A biblioteca cuBLAS pode reservar memória adicional. A seleção de kernels depende da GPU e das dimensões.
+Batches are contiguous without shuffling. The CUDA block accepts up to 4096 rows, 4096 channels, 64 matrices, 1024 epochs and 65536 updates. The full dataset remains resident. Kalmar limits its buffers to 256 MiB, including conversion and gradient storage. cuBLAS may reserve additional memory. The cell timeout still applies.
 
-Em CUDA, os produtos matriciais da passagem direta, dos deltas e dos gradientes usam cuBLAS. Na precisão mista, os operandos são convertidos na GPU e as somas, pesos principais e momentos permanecem em FP32. Não há escalonamento dinâmico da perda. Use FP32 como referência para detectar perda de precisão. O exemplo comparativo reinicia os pesos em cada execução. Para retomar, use `save_binary` e `load_binary` como no exemplo Dense e mantenha os mesmos dados, ordem e tamanho de lote.
+cuBLAS performs forward and backward matrix products. Mixed precision converts operands on GPU while keeping sums, master weights and moments in FP32. This path uses no dynamic scaling. Compare with FP32 to detect precision loss. For repeatable resumption keep the same order, data and batch size. Run `python3 -B notebook/tests/mixed.py` on a CPU/CUDA system. Nsight Systems on an RTX 3080 recorded five CUTLASS WMMA TensorOp kernels per step for each mixed format with 32 rows and layer widths 32, 64 and 16. Kernel selection varies by hardware and shape.
 
-Para testar no Chrome com GPU e CPU, execute `python3 -B notebook/tests/mixed.py`. Na RTX 3080, um rastreamento com Nsight Systems para 32 linhas e camadas 32 → 64 → 16 registrou cinco kernels CUTLASS WMMA TensorOp por passo em cada precisão mista.
+### Training controls
 
-### Controles de treinamento
+[Training controls](samples/training-controls.irstnb) plots loss and learning rate. Use `nn::TrainingState::fit_dense` with `nn::fit::Options` and either `Target::Local` or `Target::Nccl`.
 
-Abra **AdamW · Training controls**. A célula usa `nn::TrainingState::fit_dense` e plota perda e taxa de aprendizado. A API recebe `nn::fit::Options` e um destino `Target::Local` ou `Target::Nccl`.
+- `batch` sets the row count. `accumulate` sets mini-batches per update. The final group uses the remaining rows. Gradients are weighted by sample count.
+- `initial_scale` scales the initial gradient. Backward overflow halves the scale and retries without advancing Adam. Overflow at unit scale fails the job. `growth_interval` doubles the scale after consecutive successful steps. Zero disables growth.
+- `clip_norm` bounds global L2 norm after accumulation and reduction. Choose constant, step decay or cosine scheduling based on the completed epoch count.
+- `early_stop` takes patience and minimum absolute improvement in training MSE. It keeps the last state and uses no separate validation split. Patience and scaling reset per call. Reports include rates, final scale, retries and clipping count.
+- Selected devices run matrix products. The coordinator handles activations, controls and AdamW. For resident blocks without these controls, use `dense_batches`.
 
-- `batch` define linhas por mini-batch. `accumulate` controla quantos mini-batches contribuem para um passo. O último grupo usa as linhas restantes. Cada gradiente é ponderado pelo número de exemplos.
-- `initial_scale` multiplica o gradiente inicial. Overflow na retropropagação reduz a escala pela metade e repete o grupo sem avançar AdamW. O treino falha se isso ocorrer na escala 1. `growth_interval` dobra a escala após passos consecutivos válidos. Zero desativa o crescimento.
-- `clip_norm` limita a norma L2 global depois da acumulação e da redução. `Schedule` oferece taxa constante, queda por degraus e cosseno, com índice baseado nas épocas já concluídas.
-- `early_stop` recebe paciência e melhoria mínima absoluta do MSE de treino. Mantém o último estado. Não usa validação separada. O relatório inclui taxas, escala final, repetições e cortes. Paciência e escala dinâmica reiniciam a cada chamada.
-- A API faz os produtos matriciais no dispositivo escolhido. A CPU coordenadora executa ativações, controle e AdamW. Há transferências por operação. Para blocos residentes sem esses controles, use `dense_batches`.
+### Distributed dense training
 
-### NCCL em dois ou mais hosts CUDA
-
-No host coordenador, com SSH configurado para cada máquina e uma rede confiável entre as GPUs, rode o exemplo com os aliases SSH e as interfaces de rede locais de cada nó.
+Run the following on a trusted SSH coordinator. Set the two host aliases and each node's network interface in the environment.
 
 ```bash
 cargo run --locked -p kalmar-tensor --example train_nccl -- \
   "$KALMAR_SPARK1:$KALMAR_NIC1" "$KALMAR_SPARK2:$KALMAR_NIC2"
+cargo test --locked -p kalmar-tensor --test controls nccl_sparks -- --ignored --nocapture
 ```
 
-Cada host usa GPU 0, o worker CUDA em `~/.local/lib/kalmar/v02/compute` e o auxiliar `~/.local/lib/kalmar/nccl-v1/rank`. O auxiliar precisa de CUDA Runtime e NCCL 2. Para compilá-lo em uma máquina com a arquitetura dos nós e essas bibliotecas disponíveis ao linker, use o comando abaixo na raiz do repositório.
+Each host uses GPU 0, the matrix worker in `~/.local/lib/kalmar/v02/compute` and a reduction helper in `~/.local/lib/kalmar/nccl-v1/rank`. Build the helper for the target architecture with CUDA driver, runtime and NCCL 2 libraries available to the linker.
 
 ```bash
-rustc --edition 2021 -O crates/kalmar-compute/device/nccl.rs \
-  -L /usr/local/cuda/lib64 -L "$HOME/.local/lib/kalmar/nccl-v1" \
-  -C 'link-arg=-Wl,-rpath,$ORIGIN:/usr/local/cuda/lib64' -o rank
-```
-
-Instale o binário na pasta indicada em cada host. O protocolo envia o identificador do comunicador via SSH. O NCCL usa sockets diretamente entre nós, sem InfiniBand. Use uma interface confiável. Os workers calculam produtos em paralelo e devolvem os resultados ao coordenador. Ele envia as contribuições de cada nó ao respectivo rank para uma soma NCCL em FP32 por passo e exige resultados iguais antes de atualizar os pesos. A criação de processos por operação tem custo alto. O exemplo mede correção em dados sintéticos. O kernel web isolado não recebe as chaves SSH.
-
-Para reproduzir o teste de equivalência com CPU, exporte as quatro variáveis usadas no exemplo e rode `cargo test --locked -p kalmar-tensor --test controls nccl_sparks -- --ignored --nocapture`.
-
-### Transformer distribuído pelo Rustbook
-
-Inicie uma sessão com SSH habilitado e abra o seletor de dispositivo na barra superior.
-
-```bash
-KALMAR_SPARK_CHECKS=1 KALMAR_SESSION=transformer bash notebook/open.sh --cpu
-```
-
-Em **Distributed Transformer · NCCL**, digite uma linha por nó, com alias SSH ou IPv4, espaço e nome da interface que conecta as GPUs. Use entre dois e quatro hosts distintos e escolha de 1 a 128 passos. Clique em **Train Transformer**. O kernel de células continua local. O servidor executa um trabalho fixo de demonstração e não envia o conteúdo das células. Os nós informados nesse painel ficam somente na página.
-
-Cada nó usa GPU 0 para uma sequência cíclica de quatro tokens com deslocamento próprio. O decoder causal de 96 parâmetros tem uma cabeça, projeções Q/K/V, softmax com máscara causal, conexões residuais, MLP com ReLU e projeção de saída. A entrada usa vetores one-hot e posições fixas. Cada thread calcula uma derivada por diferenciação automática em modo direto. Essa técnica é adequada a este modelo pequeno. Não há importação de modelos nem de datasets nesse painel.
-
-A execução mantém um processo, um comunicador NCCL e uma alocação CUDA por nó. Cada passo soma os 96 gradientes e a entropia cruzada em uma única operação NCCL em FP32. A atualização SGD usa a média entre nós e taxa 0,2. Apenas o resultado final volta ao servidor, que compara as réplicas byte a byte e verifica os pesos e a curva de perda contra a CPU com tolerância absoluta de 0,0001. Cada execução começa com os mesmos pesos iniciais e libera os recursos ao terminar. O tempo exibido inclui SSH, inicialização e validação.
-
-Para instalar o exemplo em outros hosts com CUDA e NCCL, compile o PTX em uma máquina com o alvo Rust nightly NVPTX e o executável na arquitetura dos nós. Estes comandos partem da raiz do projeto e usam a pasta NCCL da seção anterior.
-
-```bash
-rustc +nightly --target nvptx64-nvidia-cuda --emit asm --crate-type lib \
-  -C opt-level=3 -C panic=abort crates/kalmar-compute/device/decoder.rs -o decoder.ptx
 rustc --edition 2021 -O crates/kalmar-compute/device/nccl.rs \
   -L /usr/local/cuda/lib64 -L "$HOME/.local/lib/kalmar/nccl-v1" \
   -C 'link-arg=-Wl,-rpath,$ORIGIN/../nccl-v1:/usr/local/cuda/lib64' -o rank
 ```
 
-Instale `rank` e `decoder.ptx` lado a lado em `~/.local/lib/kalmar/decoder-v1/` em cada host. Mantenha o binário anterior de redução em `nccl-v1`. A conexão NCCL usa sockets em uma rede confiável. Para testar pelo Chrome, exporte os dois aliases e interfaces da seção anterior e rode `python3 -B notebook/tests/cluster.py`.
+Install the executable on each host. SSH carries the communicator ID. NCCL uses direct sockets without InfiniBand, so use a trusted network. For dense training the coordinator sends each contribution to its rank for an FP32 sum and checks replica agreement before updating weights. Per-operation processes add overhead. This example tests correctness on synthetic data.
+
+## Remote Transformer in Rustbook 0.3.0
+
+Build the Rust PTX kernel from the workspace root on a machine with the nightly NVPTX target.
+
+```bash
+rustc +nightly --target nvptx64-nvidia-cuda --emit asm --crate-type lib \
+  -C opt-level=3 -C panic=abort crates/kalmar-compute/device/decoder.rs -o decoder.ptx
+```
+
+Install the newly built `rank` executable and `decoder.ptx` together in `~/.local/lib/kalmar/decoder-v2/` on each node. Leave older helpers in their own directories. Start the server with SSH enabled.
+
+```bash
+KALMAR_SPARK_CHECKS=1 KALMAR_SESSION=transformer bash notebook/open.sh --cpu
+```
+
+1. Click the device indicator and open **Distributed Transformer · NCCL**. Enter one SSH alias or IPv4 address and interface name per row, separated by a space. Use one to four distinct hosts. A single host skips NCCL. With multiple hosts, the interfaces must share a trusted network. Check **GPU · Monitor** for utilization, temperature and available memory readings. A dash means the driver did not report that measurement.
+2. Select one, two or four heads and 1–128 steps. BF16 rounds model operands before floating-point products. Accumulation, master weights and AdamW moments use FP32. This small decoder uses software BF16 rounding. The cuBLAS mini-batch example exercises Tensor Cores separately.
+3. Leave the file field empty for synthetic tokens or select 16–65,536 bytes of UTF-8 text. Try the root README. The coordinator tokenizes raw text with up to 32 deterministic byte-pair merges. CSV files are treated as text. The vocabulary contains observed bytes and merged pieces. Each rank receives five-token windows for four next-token predictions. Token IDs can reveal source information, so choose trusted nodes.
+4. Choose **No checkpoint**, **Create or replace checkpoint**, or **Resume and save**. The coordinator stores a single synchronized replica with weights, both moments, step, tokenizer and recoverable tokenized text in `.kalmar/<session>.json.decoder-v2`. Resumption requires the same file, precision, head count and node count. The coordinator redistributes the state over SSH. This file is separate from the kernel's optional checkpoint directory and the .irstnb export.
+5. Click **Train Transformer**. Each node keeps one CUDA process and allocation during the job. NCCL sums gradients and loss before each AdamW update. The server requires identical final replica bytes and compares the first loss of each block with a CPU reference. For synthetic FP32 runs it also checks every loss, weight and optimizer moment. The panel reports elapsed time including startup, a loss chart and the predicted next piece after the first four tokens.
+
+The educational decoder uses tied embeddings, four channels, positional offsets, causal multi-head attention, residuals and a feed-forward layer. It differentiates one parameter per GPU lane. CPU inference reuses projected keys and values and applies the online softmax algorithm used by FlashAttention in two-key tiles. This demonstration predicts a single token. It does not load pretrained LLMs. Closing the panel leaves a submitted job running until completion or timeout.
+
+Use `python3 -B notebook/tests/cluster.py` with the four SSH environment variables above for a two-node browser test. For the checkpoint test set `KALMAR_TEST_NODES` to the same multiline text as the panel and run `python3 -B notebook/tests/cluster_resume.py`. See the [roadmap](ROADMAP.md) for remaining work.

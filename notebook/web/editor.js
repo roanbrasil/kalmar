@@ -572,24 +572,57 @@ async function trainCluster(button) {
   const nodes = $("clusterNodes").value.trim().split(/\n/).map(line => line.trim().split(/\s+/));
   const steps = Number($("clusterSteps").value);
   plot.replaceChildren();
-  if (nodes.length < 2 || nodes.length > 4 || nodes.some(row => row.length !== 2) ||
+  if (nodes.length < 1 || nodes.length > 4 || nodes.some(row => row.length !== 2) ||
       !Number.isInteger(steps) || steps < 1 || steps > 128) {
-    output.textContent = translateUi("Use 2 a 4 nós e 1 a 128 passos.");
+    output.textContent = translateUi("Use 1 a 4 nós e 1 a 128 passos.");
     return;
   }
   button.disabled = $("clusterNodes").disabled = $("clusterSteps").disabled = true;
   output.textContent = translateUi("Treinando nas GPUs…");
   try {
-    const result = await api("cluster", JSON.stringify({nodes,steps}));
+    const file = $("clusterData").files[0];
+    if (file && (file.size < 16 || file.size > 65536)) throw Error("UTF-8 · 16–65536 bytes");
+    const text = file ? new TextDecoder("utf-8", {fatal:true}).decode(await file.arrayBuffer()) : "";
+    const heads = Number($("clusterHeads").value), bf16 = $("clusterBF").checked;
+    const checkpoint = $("clusterCheckpoint").value;
+    if (checkpoint === "save" && !confirm(translateUi("Criar ou substituir checkpoint") + "?")) {
+      output.textContent = "";
+      return;
+    }
+    clusterMetrics();
+    const result = await api("cluster", JSON.stringify({nodes,steps,text,heads,bf16,checkpoint}));
+    if (checkpoint === "save") $("clusterCheckpoint").value = "resume";
     const losses = result.losses;
     output.textContent = result.ranks + " GPUs · " + result.ms + " ms · " +
       losses[0].toFixed(5) + " → " + losses.at(-1).toFixed(5) + " · " +
-      translateUi("Erro máximo vs. CPU") + " " + result.maxError.toExponential(2);
+      translateUi(!text && !bf16 ? "Erro máximo vs. CPU" : "Erro inicial vs. CPU") + " " + result.maxError.toExponential(2) +
+      " · " + result.total + " " + translateUi("Passos") + " · BPE " + result.merges +
+      " · " + result.tokens + " tokens · KV → #" + result.prediction + " " + JSON.stringify(result.piece);
     chart(plot, {title:"Transformer", encoding:{x:{title:translateUi("Passos")},y:{title:translateUi("Entropia cruzada")}},
-      data:{values:losses.map((y,i)=>({x:i+1,y}))}});
+      data:{values:losses.map((y,i)=>({x:result.total-steps+i+1,y}))}});
   } catch (error) {
     output.textContent = error.message;
   } finally {
     button.disabled = $("clusterNodes").disabled = $("clusterSteps").disabled = false;
+  }
+}
+
+async function clusterMetrics() {
+  const button = $("clusterMonitor");
+  if (button.disabled) return;
+  const hosts = $("clusterNodes").value.trim().split(/\n/).map(row => row.trim().split(/\s+/)[0]);
+  if (!hosts[0] || hosts.length > 4) return;
+  button.disabled = true;
+  try {
+    $("clusterStats").textContent = (await Promise.all(hosts.map(async host => {
+      try {
+        const r = await api("node-metrics",host);
+        return host + " · " + r.device + " · " + (r.gpu ?? "—") + "% · " +
+          (r.temperature ?? "—") + " °C · " + (r.memory === null ? "VRAM —" : r.memory + " MiB");
+      } catch (error) { return host + " · " + error.message; }
+    }))).join("\n");
+  } finally {
+    button.disabled = false;
+    if ($("clusterTrain").disabled && $("compute").open) setTimeout(clusterMetrics, 4000);
   }
 }

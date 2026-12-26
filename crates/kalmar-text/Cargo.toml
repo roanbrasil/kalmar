@@ -7,4 +7,4 @@ repository.workspace = true
 description = "Lightweight text processing, TF-IDF, BM25, and RAG chunking for Kalmar"
 
 [dependencies]
-kalmar-core = { version = "0.2.0", path = "../kalmar-core" }
+kalmar-core = { version = "0.3.0", path = "../kalmar-core" }

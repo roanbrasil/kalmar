@@ -3,12 +3,16 @@ const translateUi = (() => {
   const labels = new Map();
   for (const row of `
 Transformer distribuído · NCCL|Distributed Transformer · NCCL|Transformer distribué · NCCL|Transformer distribuido · NCCL
-Treino sintético em 2 a 4 GPUs. Cada execução começa do zero.|Synthetic training on 2 to 4 GPUs. Each run starts from scratch.|Entraînement synthétique sur 2 à 4 GPU. Chaque exécution repart de zéro.|Entrenamiento sintético en 2 a 4 GPU. Cada ejecución empieza desde cero.
+Sem arquivo, use dados sintéticos. O treino envia janelas de tokens aos nós. O checkpoint local inclui o texto tokenizado.|Without a file, training uses synthetic data. Nodes receive token windows. Local checkpoints include the tokenized text.|Sans fichier, les données sont synthétiques. Les nœuds reçoivent des séquences de jetons. La sauvegarde locale inclut le texte tokenisé.|Sin archivo se usan datos sintéticos. Los nodos reciben secuencias de tokens. La copia local incluye el texto tokenizado.
+Sem checkpoint|No checkpoint|Sans sauvegarde|Sin guardar
+Criar ou substituir checkpoint|Create or replace checkpoint|Créer ou remplacer la sauvegarde|Crear o reemplazar la copia
+Retomar e salvar|Resume and save|Reprendre et enregistrer|Reanudar y guardar
+Erro inicial vs. CPU|Initial error vs. CPU|Écart initial avec le CPU|Error inicial frente a CPU
 Nós SSH e interfaces de rede|SSH nodes and network interfaces|Nœuds SSH et interfaces réseau|Nodos SSH e interfaces de red
 Um nó por linha. Separe o host e a interface com um espaço.|One node per line. Separate host and interface with a space.|Un nœud par ligne. Séparez l’hôte et l’interface par une espace.|Un nodo por línea. Separa el host y la interfaz con un espacio.
 Passos|Steps|Étapes|Pasos
 Treinar Transformer|Train Transformer|Entraîner le Transformer|Entrenar Transformer
-Use 2 a 4 nós e 1 a 128 passos.|Use 2 to 4 nodes and 1 to 128 steps.|Utilisez 2 à 4 nœuds et 1 à 128 étapes.|Usa de 2 a 4 nodos y de 1 a 128 pasos.
+Use 1 a 4 nós e 1 a 128 passos.|Use 1 to 4 nodes and 1 to 128 steps.|Utilisez 1 à 4 nœuds et 1 à 128 étapes.|Usa de 1 a 4 nodos y de 1 a 128 pasos.
 Treinando nas GPUs…|Training on GPUs…|Entraînement sur GPU…|Entrenando en GPU…
 Erro máximo vs. CPU|Max error vs. CPU|Écart maximal avec le CPU|Error máximo frente a CPU
 Entropia cruzada|Cross-entropy|Entropie croisée|Entropía cruzada

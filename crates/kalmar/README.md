@@ -3,8 +3,10 @@
 Umbrella crate for **Kalmar** — the missing middle of the Rust AI/ML stack.
 
 ```bash
-cargo add kalmar
+cargo add kalmar --path ../kalmar/crates/kalmar
 ```
+
+In the 0.3.0 checkout, run `cargo run --locked -p kalmar --example training_controls` for a CPU training example or `cargo run --locked -p kalmar --example end_to_end` for a regression pipeline.
 
 ## Example
 

@@ -41,22 +41,30 @@ ts = ["dep:kalmar-ts"]
 notebook = ["dep:kalmar-notebook"]
 
 [dependencies]
-kalmar-core = { version = "0.2.0", path = "../kalmar-core" }
-kalmar-metrics = { version = "0.2.0", path = "../kalmar-metrics", optional = true }
-kalmar-stats = { version = "0.2.0", path = "../kalmar-stats", optional = true }
-kalmar-pipeline = { version = "0.2.0", path = "../kalmar-pipeline", optional = true }
-kalmar-viz = { version = "0.2.0", path = "../kalmar-viz", optional = true }
-kalmar-ml = { version = "0.2.0", path = "../kalmar-ml", optional = true }
-kalmar-tensor = { version = "0.2.0", path = "../kalmar-tensor", optional = true }
-kalmar-opt = { version = "0.2.0", path = "../kalmar-opt", optional = true }
-kalmar-xai = { version = "0.2.0", path = "../kalmar-xai", optional = true }
-kalmar-track = { version = "0.2.0", path = "../kalmar-track", optional = true }
-kalmar-io = { version = "0.2.0", path = "../kalmar-io", optional = true }
-kalmar-text = { version = "0.2.0", path = "../kalmar-text", optional = true }
-kalmar-ts = { version = "0.2.0", path = "../kalmar-ts", optional = true }
-kalmar-notebook = { version = "0.2.0", path = "../kalmar-notebook", optional = true }
-kalmar-onnx = { version = "0.2.0", path = "../kalmar-onnx", optional = true }
+kalmar-core = { version = "0.3.0", path = "../kalmar-core" }
+kalmar-metrics = { version = "0.3.0", path = "../kalmar-metrics", optional = true }
+kalmar-stats = { version = "0.3.0", path = "../kalmar-stats", optional = true }
+kalmar-pipeline = { version = "0.3.0", path = "../kalmar-pipeline", optional = true }
+kalmar-viz = { version = "0.3.0", path = "../kalmar-viz", optional = true }
+kalmar-ml = { version = "0.3.0", path = "../kalmar-ml", optional = true }
+kalmar-tensor = { version = "0.3.0", path = "../kalmar-tensor", optional = true }
+kalmar-opt = { version = "0.3.0", path = "../kalmar-opt", optional = true }
+kalmar-xai = { version = "0.3.0", path = "../kalmar-xai", optional = true }
+kalmar-track = { version = "0.3.0", path = "../kalmar-track", optional = true }
+kalmar-io = { version = "0.3.0", path = "../kalmar-io", optional = true }
+kalmar-text = { version = "0.3.0", path = "../kalmar-text", optional = true }
+kalmar-ts = { version = "0.3.0", path = "../kalmar-ts", optional = true }
+kalmar-notebook = { version = "0.3.0", path = "../kalmar-notebook", optional = true }
+kalmar-onnx = { version = "0.3.0", path = "../kalmar-onnx", optional = true }
 
 [[example]]
 name = "python_interop"
 required-features = ["polars", "tract"]
+
+[[example]]
+name = "end_to_end"
+required-features = ["io", "metrics", "ml", "pipeline", "track", "viz"]
+
+[[example]]
+name = "training_controls"
+required-features = ["tensor"]

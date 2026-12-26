@@ -27,11 +27,11 @@ function updateTitle() {
   document.title = (doc.title || "Sem título") + " · Kalmar Saturn Rustbook";
   $("tutorial").classList.toggle(
     "active",
-    doc.title === "Transformer · encoder e decoder",
+    doc.title === "Transformer · encoder and decoder",
   );
 }
 function recordLab(title) {
-  const tutorialName = "Transformer · encoder e decoder";
+  const tutorialName = "Transformer · encoder and decoder";
   let known = [tutorialName, ...Object.keys(examples)];
   let recents = JSON.parse(sessionStorage.getItem("kalmar-examples") || "[]");
   if (known.includes(title)) recents = [title, ...recents];

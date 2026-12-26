@@ -1,9 +1,13 @@
-# Google Drive e colaboração local
+# Google Drive and tab collaboration
 
-Em **Arquivo → Google Drive**, use um ID público do tipo aplicativo Web com Drive API ativada e a origem JavaScript exata mostrada no painel. Use localhost ou HTTPS. Clique em Conectar e, após carregar o Google Identity Services, em Autorizar. Habilite pop-ups nessa origem. Apenas o ID fica no armazenamento local. O token permanece em memória durante o diálogo. Fechar descarta o token e mantém a autorização na conta Google.
+Choose **File → Google Drive** and enter the public client ID of a web application with the Drive API enabled. Register the exact JavaScript origin shown in the panel. Use localhost or HTTPS. Click **Connect** to load Google Identity Services, allow pop-ups and select **Authorize**. Never enter a client secret.
 
-O escopo [drive.file](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) lista arquivos autorizados para esse aplicativo. **Salvar uma cópia** cria um novo arquivo .irstnb com as saídas. Clique em Atualizar e no nome para importar .irstnb. O limite de importação é 16 MiB. Para um arquivo preexistente fora do escopo, baixe-o pelo Drive e abra no Kalmar pelo menu Arquivo. A autenticação usa o [fluxo de token no navegador](https://developers.google.com/identity/oauth2/web/guides/use-token-model). Carregar o login permite que o script do Google rode na página do notebook. Não informe segredo de cliente.
+Only the client ID stays in local storage. The dialog keeps the token in memory and discards it on close. Closing the dialog leaves your Google account authorization in place. Loading the [browser token flow](https://developers.google.com/identity/oauth2/web/guides/use-token-model) lets Google's script run on the notebook page.
 
-Em duas abas da mesma sessão, ative **Arquivo → Colaborar entre abas** em ambas. Cada salvamento anuncia apenas o número da revisão. A aba receptora consulta o servidor com a própria chave. Em caso de conflito, baixe a cópia local antes de recarregar. A sincronização é por notebook salvo, sem mesclagem automática por caractere. A opção termina ao recarregar a página.
+The [drive.file scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) lists files authorized for this application. **Save a copy** creates a new .irstnb file with outputs. Refresh the list and choose a filename to import it. The import limit is 16 MiB. For an existing file outside this scope, download it from Drive and open it from the File menu.
 
-Execute `python3 notebook/tests/drive-tabs.py` com Playwright e Chrome ou Chromium. O teste usa duas abas reais com servidor e Google simulados.
+## Work in two browser tabs
+
+Enable **File → Collaborate across tabs** in both tabs of the same session. Each save announces only a revision number. The receiving tab fetches the document from the server with its own key. Download a copy of local changes before reloading after a conflict. Synchronization operates on saved notebooks without character-level merging. Reloading the page disables it.
+
+Run `python3 notebook/tests/drive-tabs.py` with Playwright and Chrome or Chromium. The test uses two real tabs with simulated server and Google responses.

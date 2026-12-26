@@ -6,10 +6,10 @@ license.workspace = true
 repository.workspace = true
 description = "Git-friendly Markdown executable notebook parser for Kalmar and AIDE Studio"
 [dependencies]
-kalmar-core = { version = "0.2.0", path = "../kalmar-core" }
-kalmar-metrics = { version = "0.2.0", path = "../kalmar-metrics" }
-kalmar-ml = { version = "0.2.0", path = "../kalmar-ml" }
-kalmar-stats = { version = "0.2.0", path = "../kalmar-stats" }
-kalmar-track = { version = "0.2.0", path = "../kalmar-track" }
-kalmar-viz = { version = "0.2.0", path = "../kalmar-viz" }
-kalmar-tensor = { version = "0.2.0", path = "../kalmar-tensor" }
+kalmar-core = { version = "0.3.0", path = "../kalmar-core" }
+kalmar-metrics = { version = "0.3.0", path = "../kalmar-metrics" }
+kalmar-ml = { version = "0.3.0", path = "../kalmar-ml" }
+kalmar-stats = { version = "0.3.0", path = "../kalmar-stats" }
+kalmar-track = { version = "0.3.0", path = "../kalmar-track" }
+kalmar-viz = { version = "0.3.0", path = "../kalmar-viz" }
+kalmar-tensor = { version = "0.3.0", path = "../kalmar-tensor" }

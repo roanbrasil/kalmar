@@ -613,13 +613,23 @@
       <button id="checkWorker" onclick="verifySpark(this)">Test CUDA · GEMM</button>
       <details id="clusterPanel">
         <summary>Transformer distribuído · NCCL</summary>
-        <p>Treino sintético em 2 a 4 GPUs. Cada execução começa do zero.</p>
+        <p>CUDA · AdamW · KV cache</p>
+        <p><label>Heads <select id="clusterHeads"><option>1</option><option>2</option><option>4</option></select></label>
+        <label><input type="checkbox" id="clusterBF"> BF16</label></p>
+        <label>UTF-8 · BPE <input type="file" id="clusterData" accept=".txt,.md,.csv,text/plain"></label>
+        <p><small>Sem arquivo, use dados sintéticos. O treino envia janelas de tokens aos nós. O checkpoint local inclui o texto tokenizado.</small></p>
+        <select id="clusterCheckpoint" aria-label="Checkpoint">
+          <option value="">Sem checkpoint</option><option value="save">Criar ou substituir checkpoint</option>
+          <option value="resume">Retomar e salvar</option>
+        </select>
         <label>Nós SSH e interfaces de rede
           <textarea id="clusterNodes" rows="4" spellcheck="false" autocomplete="off"
             placeholder="host interface" style="display:block;width:100%;box-sizing:border-box"></textarea>
         </label>
         <small>Um nó por linha. Separe o host e a interface com um espaço.</small>
         <p><label>Passos <input id="clusterSteps" type="number" min="1" max="128" value="12" style="width:6em"></label></p>
+        <button id="clusterMonitor" onclick="clusterMetrics()">GPU · Monitor</button>
+        <pre id="clusterStats" style="white-space:pre-wrap"></pre>
         <button id="clusterTrain" onclick="trainCluster(this)">Treinar Transformer</button>
         <p id="clusterResult" role="status"></p>
         <div id="clusterChart"></div>
@@ -819,111 +829,111 @@ for _ in 0..10 {
 }`
       ],
       "Energia solar": [
-        "# Produção de energia solar\nExplore 12 medições, ajuste uma regressão linear e compare previsões. Use **Shift + Enter** para avançar ou **Executar tudo** para rodar em sequência.",
+        "# Solar energy\nExplore twelve readings. Fit a regression line and compare predictions. Press **Shift+Enter** to advance or **Run all** to execute the notebook.",
         'let file = "/data/data/energy.csv";\nlet x: Vec<f64> = column(file, "sun_hours")?;\nlet y: Vec<f64> = column(file, "energy_kwh")?;\ntable(file)?;',
-        "## Horas de sol e geração\nCada ponto mostra a energia produzida em um dia.",
-        'chart(&scatter("Produção diária", &x, &y, "Horas de sol", "Energia (kWh)")?);',
-        "## Experimentos\nCompare o ajuste no conjunto de treino com a previsão pela média.",
+        "## Sunlight and energy\nEach point represents one day of energy production.",
+        'chart(&scatter("Daily production", &x, &y, "Sun hours", "Energy (kWh)")?);',
+        "## Experiments\nCompare the fit on the training data with a constant prediction equal to the mean.",
         "let features: Matrix = Matrix::new(x.len(),1,x.clone())?;\nlet model: FittedLinearRegression = LinearRegression.fit(&features,&y)?;\nlet pred: Vec<f64> = model.predict(&features)?;\nlet mut tracker: Tracker = Tracker::new();",
-        'for (name, p) in [("Média",vec![mean(&y)?;y.len()]),("Linear",pred.clone())] {\n    let run = tracker.start_run("solar");\n    tracker.log_param(&run,"modelo",name);\n    tracker.log_metric(&run,"r2",r2_score(&y,&p)?);\n    println!("{} · MAE {:.4} · R² {:.4}",name,mae(&y,&p)?,r2_score(&y,&p)?);\n}',
+        'for (name, p) in [("Mean",vec![mean(&y)?;y.len()]),("Linear",pred.clone())] {\n    let run = tracker.start_run("solar");\n    tracker.log_param(&run,"model",name);\n    tracker.log_metric(&run,"r2",r2_score(&y,&p)?);\n    println!("{} · MAE {:.4} · R² {:.4}",name,mae(&y,&p)?,r2_score(&y,&p)?);\n}',
       ],
       "Meu servidor de IA": [
-        "# Meu servidor de IA\nEm **Computação**, selecione o destino dos prompts e salve. Execute a célula e confira o endereço antes de enviar.",
-        'println!("@chat custom Explique em uma frase o que faz um produto matricial.");',
+        "# My AI server\nChoose a prompt destination in **Compute**. Run the cell and check the address before sending.",
+        'println!("@chat custom Explain matrix multiplication in one sentence.");',
       ],
       "NVIDIA API · Nemotron": [
-        "# NVIDIA Nemotron 3 Nano\nAPI externa da NVIDIA. O envio usa a chave do servidor e pode consumir créditos. Use dados sintéticos. Executar a célula apenas prepara o pedido.",
-        'println!("@chat nvidia Explique em três frases a diferença entre atenção causal, atenção cruzada e atenção bidirecional.");',
-        'let dados_demo = [2.4,5.0,6.2,8.4];\nprintln!("@chat nvidia Calcule a média destes quatro valores sintéticos em kWh e mostre a soma usada: {:?}", dados_demo);',
-        "dados_demo.iter().sum::<f64>() / dados_demo.len() as f64",
+        "# NVIDIA Nemotron 3 Nano\nThis external API uses the server key and may incur charges. Use synthetic data. Running the cell prepares the request for review.",
+        'println!("@chat nvidia Compare causal, cross and bidirectional attention in three sentences.");',
+        'let demo_data = [2.4,5.0,6.2,8.4];\nprintln!("@chat nvidia Calculate the mean energy in kWh and show the sum for these readings: {:?}", demo_data);',
+        "demo_data.iter().sum::<f64>() / demo_data.len() as f64",
       ],
       "Depurar tensores": [
-        "# Depurar tensores\nEscolha **Depurar**, marque a segunda instrução e use **Continuar**. Inspecione a matriz de entrada. Use **Passo** para multiplicar as matrizes e compare o resultado com a entrada.",
+        "# Debug tensors\nChoose **Debug**, pause before the second statement and continue. Inspect the input matrix and step through the multiplication.",
         "let feats: Tensor = Tensor::ones(vec![2, 2]);\nlet prod: Tensor = feats.matmul(&feats)?;\nprod.sum()",
-        "## Confira o resultado\nCada entrada do produto vale 2 e a soma vale 8. Para explorar os métodos, digite `prod.` em uma célula Rust e pressione **Ctrl + Espaço**.",
+        "## Check the result\nEach element is 2 and the sum is 8. Type `prod.` in a Rust cell and press **Ctrl+Space** to explore methods.",
       ],
       "CSV e Parquet": [
-        "# Dados colunares",
+        "# Columnar data",
         'let pq = "/data/data/energy.parquet";\ntable(pq)?;',
         'println!("{}",describe(pq)?);',
         'assert_eq!(column(pq,"energy_kwh")?,column("/data/data/energy.csv","energy_kwh")?);',
       ],
       "Tensores N-D": [
-        "# Tensores em lote\nDois lotes com uma linha e duas colunas. Permute os últimos eixos para obter um produto por lote.",
+        "# Batched tensors\nEach batch has one row and two columns. Permute the last axes for a per-batch matrix product.",
         "let a: Tensor = Tensor::from_vec(vec![2,1,2],vec![1.,2.,3.,4.])?;",
         "let b: Tensor = a.permute(&[0,2,1])?;\na.batch_matmul(&b)?",
         "a.broadcast_to(&[2,3,2])?.sum_axis(1)?",
         "a.slice_axis(2, 0..1)?",
         "a.softmax_axis(2)?",
         "a.batch_matmul_backward(&b,&Tensor::ones(vec![2,1,1]))?",
-        "## Autograd e arquivos NPY\nCalcule o gradiente da soma dos produtos com relação ao primeiro operando. Confira a conversão para bytes e a leitura do tensor.",
+        "## Autograd and NPY\nDifferentiate the sum of products with respect to the first operand. Serialize the tensor and read it back.",
         '{ let mut tape = autograd::Tape::new();\n  let va = tape.var(a.clone());\n  let vb = tape.constant(b.clone());\n  let p = tape.batch_matmul(va, vb)?;\n  let loss = tape.sum(p);\n  println!("{:?}", tape.backward(loss)?.get(va)); }',
         "npy::from_npy_bytes(&npy::to_npy_bytes(&a))?",
       ],
       "Atenção e KV": [
-        "# Atenção causal em blocos\nCada chamada inclui um token no cache. As duas cabeças normalizam os escores separadamente. O softmax online evita materializar a matriz quadrada de atenção. Referência em CPU inspirada em FlashAttention.",
+        "# Blocked causal attention\nEach call caches a token. Two heads normalize their scores independently. Online softmax avoids storing a full attention matrix.",
         "let mut cache: KvCache = KvCache::default();\nlet q: [f64;4] = [1.,0.,0.,1.];",
         "cache.step(&q,&q,&[1.,2.,3.,4.],2,1)?",
         "cache.step(&q,&[0.;4],&[5.,6.,7.,8.],2,1)?",
       ],
       "IEEE 754 e SIMD": [
-        "# Precisão e arredondamento\nSinal, expoente, fração e arredondamento para o par mais próximo em caso de empate.",
+        "# Precision and rounding\nInspect the sign, exponent and fraction. Round ties to the nearest even value.",
         'for v in [-0.,f32::from_bits(1),2.5,3.5,f32::INFINITY,f32::NAN] { println!("{}",ieee(v)); }',
         'let z = [1e16,1.,-1e16];\nprintln!("Direta {} · compensada {} · SIMD ou escalar {}", z.iter().sum::<f64>(),compensated(&z),simd_sum(&[1.;19]));',
       ],
       "CPU / NVIDIA · Tensor": [
-        "# CPU / NVIDIA · Tensor\nUse Rust · CPU or Rust · GPU to change the local kernel. Run all cells to compare the active device with the CPU reference.",
+        "# CPU / NVIDIA · Tensor\nUse Rust · CPU or Rust · GPU to change the local kernel. Compare each result with the CPU reference.",
         'let x: Tensor = Tensor::from_vec(vec![3,2],vec![1.,2.,3.,4.,5.,6.])?;\nlet y: Tensor = Tensor::ones(vec![2,4]);\nprintln!("{:?}", active_device());',
         'let product: Tensor = device_matmul(&x,&y,execution::Precision::F32)?;\nassert_eq!(product,x.matmul(&y)?);\nprintln!("{:?}", product);',
         'let context: Tensor = device_attention(&x,&x,&x,1)?;\nlet reference: Tensor = transformer::flash(&x,&x,&x,1)?;\nlet error: f64 = context.sub(&reference)?.data().iter().map(|x|x.abs()).fold(0f64,f64::max);\nassert!(error < 0.0001);\nprintln!("FlashAttention · max error {error}");',
       ],
       "CUDA · GEMM": [
-        "# GEMM e memória\nEscolha 37 para exercitar bordas fora do bloco de 16. Compare o acesso à memória global com blocos em memória compartilhada, duas colunas por thread e laço desenrolado. Observe banda útil e tempo de kernel separados da transferência.",
+        "# GEMM and memory\nUse 37 to test edges beyond a 16-wide block. Compare global loads, shared tiles and cuBLAS.",
         'gpu("gemm",37)?;',
         'gpu("batch",64)?;',
       ],
       "CUDA · Padrões": [
-        "# Paralelismo\nCompare scan de Kogge–Stone com dois buffers e troca entre lanes do warp. Para dados esparsos, compare a acumulação atômica COO com uma linha por thread em CSR.",
+        "# Parallel patterns\nCompare a double-buffered Kogge–Stone scan with warp shuffles. Compare COO atomic accumulation with CSR row processing.",
         'gpu("scan",127)?;',
         'gpu("sparse",32)?;',
-        "## Grafos e programação dinâmica\nA busca avança por fronteiras. Na subsequência comum, cada diagonal depende das anteriores.",
+        "## Graph traversal and dynamic programming\nGraph search advances by frontiers. Each diagonal in the longest common subsequence depends on previous diagonals.",
         'gpu("algorithms",32)?;',
       ],
       "CUDA · Campos e CNN": [
-        "# Campos e convoluções\nUma thread por ponto da malha. Compare o potencial com a referência em CPU.",
+        "# Fields and convolutions\nRun one thread per grid point and check the potential against the CPU reference.",
         'gpu("fields",32)?;',
-        "## cuDNN\nConvolução seguida de ReLU e pooling.",
+        "## cuDNN\nRun convolution followed by ReLU and pooling.",
         'gpu("cnn",32)?;',
       ],
       "CPU e SIMD": [
-        "# Um produto em dois backends\nAs matrizes têm dimensões irregulares para testar as bordas. A versão SIMD usa a seleção de instruções da biblioteca matrixmultiply.",
+        "# Two backends\nIrregular dimensions exercise boundary checks. SIMD uses the matrixmultiply library.",
         "let left: Tensor = Tensor::from_vec(vec![7,13],(0..91).map(|i| (i%9) as f64/7.).collect())?;\nlet right: Tensor = Tensor::ones(vec![13,3]);",
-        'let scalar: Tensor = execution::Engine::Cpu.matmul(&left,&right,execution::Precision::F32)?;\nlet vector: Tensor = execution::Engine::Simd.matmul(&left,&right,execution::Precision::F32)?;\nprintln!("Erro máximo {}",scalar.sub(&vector)?.data().iter().map(|x|x.abs()).fold(0f64,f64::max));',
+        'let scalar: Tensor = execution::Engine::Cpu.matmul(&left,&right,execution::Precision::F32)?;\nlet vector: Tensor = execution::Engine::Simd.matmul(&left,&right,execution::Precision::F32)?;\nprintln!("Maximum error {}",scalar.sub(&vector)?.data().iter().map(|x|x.abs()).fold(0f64,f64::max));',
       ],
       "Precisão mista": [
-        "# Quantização e arredondamento\nCompare o produto com a referência f64. INT8 usa escala simétrica por tensor e desquantização antes do produto.",
+        "# Quantization and rounding\nCompare with f64. INT8 uses symmetric per-tensor scaling, i32 accumulation and output rescaling.",
         "let values: Tensor = Tensor::from_vec(vec![1,4],vec![0.1,0.25,1.33,-2.])?;\nvalues.pack(execution::Precision::Int8)?",
         'for p in [execution::Precision::F32,execution::Precision::F16,execution::Precision::BF16,execution::Precision::Int8] {\n    let y = execution::Engine::Simd.matmul(&values,&values.transpose()?,p)?;\n    println!("{:?} · {:.8}",p,y.data()[0]);\n}',
       ],
       Transformer: [
-        "# Treine um decoder causal\nO vocabulário tem quatro símbolos. O modelo aprende a prever o próximo símbolo de um ciclo com duas cabeças, posições aprendidas, RMSNorm e Adam. A perda é de treino.",
+        "# Train a causal decoder\nLearn the next symbol in a cycle with a four-symbol vocabulary, two attention heads and learned positions.",
         "let mut params: nn::Params = nn::Params::new(42);\nlet decoder: transformer::Decoder = transformer::Decoder::new(&mut params,4,8,8,2)?;\nlet mut optim: nn::Optimizer = nn::Optimizer::Adam(nn::Adam::new(params.numel(),0.02));",
-        'for step in 1..=50 {\n    let loss = decoder.train(&mut params,&mut optim,&[0,1,2,3,0,1,2,3,0])?;\n    if step==1 || step%10==0 { println!("Passo {} · perda {:.6}",step,loss); }\n}',
+        'for step in 1..=50 {\n    let loss = decoder.train(&mut params,&mut optim,&[0,1,2,3,0,1,2,3,0])?;\n    if step==1 || step%10==0 { println!("Step {} · loss {:.6}",step,loss); }\n}',
         "decoder.next(&params,&[0,1,2])?",
       ],
       "FlashAttention CUDA": [
-        "# Atenção causal em CUDA\nUse o servidor com --gpu. A sequência atravessa três blocos de chaves. Compare o resultado do kernel Rust com a implementação em CPU.",
+        "# CUDA causal attention\nStart with --gpu. Compare the Rust CUDA kernel and CPU reference across three key blocks.",
         "let seq: Tensor = Tensor::from_vec(vec![67,12],(0..804).map(|i| (i%13) as f64/11.).collect())?;\nlet att: Tensor = execution::Engine::Cuda(0).flash(&seq,&seq,&seq,3)?;",
-        'let reference: Tensor = transformer::flash(&seq,&seq,&seq,3)?;\nprintln!("Erro máximo {}",att.sub(&reference)?.data().iter().map(|x|x.abs()).fold(0f64,f64::max));',
+        'let reference: Tensor = transformer::flash(&seq,&seq,&seq,3)?;\nprintln!("Maximum error {}",att.sub(&reference)?.data().iter().map(|x|x.abs()).fold(0f64,f64::max));',
         'for p in [execution::Precision::F16,execution::Precision::BF16] {\n    let y = execution::Engine::Cuda(0).matmul(&seq,&seq.transpose()?,p)?;\n    println!("{:?} · {:?} · {}",p,y.shape(),y.data()[0]);\n}',
       ],
       Distribuição: [
-        "# Divisão por linhas\nO primeiro trabalhador calcula duas linhas e o segundo calcula três. Ambos recebem a matriz da direita. As linhas voltam na ordem original.",
+        "# Row sharding\nWorkers compute two and three rows respectively. Both receive the right-hand matrix. Results return in input order.",
         "let rows: Tensor = Tensor::from_vec(vec![5,2],(1..=10).map(f64::from).collect())?;\nlet rhs: Tensor = Tensor::ones(vec![2,1]);",
         "execution::distributed(&rows,&rhs,execution::Precision::F32,&[execution::Engine::Cpu,execution::Engine::Simd])?",
       ],
       "Multi-GPU": [
-        "# Múltiplas GPUs\nRequer pelo menos duas GPUs visíveis.",
+        "# Multiple GPUs\nRequires at least two visible GPUs.",
         "execution::distributed(&Tensor::ones(vec![65,16]),&Tensor::ones(vec![16,4]),execution::Precision::F32,&[execution::Engine::Cuda(0),execution::Engine::Cuda(1)])?.sum()",
       ],
       "Novo notebook": ["# Sem título", ""],
@@ -988,7 +998,7 @@ for _ in 0..10 {
         ? "◌ Executando…"
         : "● Rust  ·  " + (gpuMode ? "GPU" : "CPU");
     }
-    const transformerName = "Transformer · encoder e decoder";
+    const transformerName = "Transformer · encoder and decoder";
     function replace(title, cells, metadata, example = null, revision = null) {
       if (busy) return;
       const previous = doc.example;

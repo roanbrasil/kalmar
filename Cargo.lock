@@ -1139,7 +1139,7 @@ dependencies = [
 
 [[package]]
 name = "kalmar"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kalmar-core",
  "kalmar-io",
@@ -1160,7 +1160,7 @@ dependencies = [
 
 [[package]]
 name = "kalmar-benchmarks"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cpu-time",
  "kalmar-core",
@@ -1170,7 +1170,7 @@ dependencies = [
 
 [[package]]
 name = "kalmar-compute"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cudarc",
  "half",
@@ -1179,14 +1179,14 @@ dependencies = [
 
 [[package]]
 name = "kalmar-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "matrixmultiply",
 ]
 
 [[package]]
 name = "kalmar-data"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "csv",
  "parquet",
@@ -1195,7 +1195,7 @@ dependencies = [
 
 [[package]]
 name = "kalmar-io"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kalmar-core",
  "ndarray",
@@ -1206,7 +1206,7 @@ dependencies = [
 
 [[package]]
 name = "kalmar-kernel"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "getrandom 0.4.4",
  "rustc_lexer",
@@ -1214,21 +1214,21 @@ dependencies = [
 
 [[package]]
 name = "kalmar-metrics"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kalmar-core",
 ]
 
 [[package]]
 name = "kalmar-ml"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kalmar-core",
 ]
 
 [[package]]
 name = "kalmar-notebook"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kalmar-core",
  "kalmar-metrics",
@@ -1241,7 +1241,7 @@ dependencies = [
 
 [[package]]
 name = "kalmar-onnx"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kalmar-core",
  "tract-onnx",
@@ -1249,18 +1249,18 @@ dependencies = [
 
 [[package]]
 name = "kalmar-opt"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "kalmar-pipeline"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kalmar-core",
 ]
 
 [[package]]
 name = "kalmar-server"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "kalmar-kernel",
@@ -1276,14 +1276,14 @@ dependencies = [
 
 [[package]]
 name = "kalmar-stats"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kalmar-core",
 ]
 
 [[package]]
 name = "kalmar-tensor"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "half",
  "kalmar-core",
@@ -1292,32 +1292,32 @@ dependencies = [
 
 [[package]]
 name = "kalmar-text"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kalmar-core",
 ]
 
 [[package]]
 name = "kalmar-track"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "kalmar-ts"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kalmar-core",
 ]
 
 [[package]]
 name = "kalmar-viz"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kalmar-core",
 ]
 
 [[package]]
 name = "kalmar-wgpu"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "pollster",
  "wgpu",
@@ -1325,7 +1325,7 @@ dependencies = [
 
 [[package]]
 name = "kalmar-xai"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "khronos-egl"

@@ -1,0 +1,16 @@
+{
+  "format": "kalmar",
+  "language": "rust",
+  "version": 1,
+  "title": "AdamW · Training controls",
+  "cells": [
+    {
+      "kind": "md",
+      "source": "# Training controls in Kalmar 0.3.0\n\nCompare two unequal mini-batches per update. Inspect gradient clipping, cosine decay and the loss curve. CPU uses FP32. The CUDA path uses FP16 matrix products."
+    },
+    {
+      "kind": "rust",
+      "source": "{\n    use nn::fit::{Options, Schedule, Target};\n    let mut p = nn::Params::new(42);\n    p.add_uniform(vec![2,4],0.4);\n    p.add_uniform(vec![4,1],0.4);\n    let mut model = nn::TrainingState::resume(None,p,0.01)?;\n    if let nn::Optimizer::Adam(a) = &mut model.optimizer {a.weight_decay = 0.01;}\n    let x = Tensor::from_vec(vec![5,2],vec![1.,0.,0.,1.,1.,1.,2.,1.,1.,2.])?;\n    let y = Tensor::from_vec(vec![5,1],vec![2.,1.,3.,5.,4.])?;\n    let gpu = matches!(active_device(),execution::Engine::Cuda(_));\n    let options = Options {\n        epochs: 4, batch: 3, accumulate: 2, clip_norm: Some(0.5),\n        precision: if gpu {execution::Precision::F16} else {execution::Precision::F32},\n        initial_scale: if gpu {32768.} else {1.}, growth_interval: 2,\n        schedule: Schedule::Cosine{initial:0.03,minimum:0.001,duration:3},\n        early_stop: Some((2,0.001)),\n    };\n    let report = model.fit_dense(&Target::Local(active_device()), &x, &y, &options)?;\n    println!(\"{:?} · {} steps · {:?}\",active_device(),model.steps(),report);\n    let epochs: Vec<f64> = (1..=model.epochs()).map(|i|i as f64).collect();\n    chart(&scatter(\"Training loss\",&epochs,model.losses(),\"Epoch\",\"MSE\")?);\n    chart(&scatter(\"Learning rate\",&epochs,&report.rates,\"Epoch\",\"Rate\")?);\n}"
+    }
+  ]
+}

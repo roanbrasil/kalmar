@@ -1,4 +1,5 @@
 //! Single-shot sum or resident decoder rank. Compile on the target architecture with rustc.
+#[allow(dead_code)]
 mod decoder;
 use std::{
     ffi::c_void,
@@ -39,7 +40,9 @@ fn main() -> std::io::Result<()> {
         args.next().unwrap(),
     );
     assert!(
-        (2..=64).contains(&size) && (0..size).contains(&rank) && (1..=16777216).contains(&count)
+        ((2..=64).contains(&size) || (training && size == 1))
+            && (0..size).contains(&rank)
+            && (1..=16777216).contains(&count)
     );
     let mut id = Id([0; 128]);
     let mut input = std::io::stdin().lock();
@@ -57,12 +60,51 @@ fn main() -> std::io::Result<()> {
         if !training {
             input.read_exact(&mut values)?;
         }
-        let mut comm = null_mut();
-        assert_eq!(ncclCommInitRank(&mut comm, size, id, rank), 0);
+        let mut state = Vec::new();
         if training {
             assert!(count <= 128 && size <= 4);
-            let report = run_decoder(comm, rank, size, count)?;
-            assert_eq!(ncclCommDestroy(comm), 0);
+            state.resize(decoder::CONFIG + 259 + count as usize, 0f32);
+            let mut read = || -> std::io::Result<f32> {
+                let mut b = [0; 4];
+                input.read_exact(&mut b)?;
+                Ok(f32::from_le_bytes(b))
+            };
+            let vocab = read()?;
+            let heads = read()?;
+            let bf = read()?;
+            let start = read()?;
+            assert!(
+                (2.0..=288.).contains(&vocab)
+                    && vocab.fract() == 0.
+                    && [1., 2., 4.].contains(&heads)
+                    && [0., 1.].contains(&bf)
+                    && (0.0..=1000000.).contains(&start)
+            );
+            state[decoder::CONFIG..decoder::CONFIG + 3].copy_from_slice(&[vocab, heads, bf]);
+            for v in &mut state[..decoder::STATE] {
+                *v = read()?;
+                assert!(v.is_finite());
+            }
+            for v in &mut state[decoder::DATA..decoder::DATA + count as usize * 5] {
+                *v = read()?;
+                assert!((0.0..vocab).contains(v) && v.fract() == 0.);
+            }
+            for i in 0..count as usize {
+                let t = start as i32 + i as i32 + 1;
+                state[decoder::CONFIG + 3 + 2 * i] = 1. - 0.9f64.powi(t) as f32;
+                state[decoder::CONFIG + 4 + 2 * i] = 1. - 0.999f64.powi(t) as f32;
+            }
+        }
+        let mut comm = null_mut();
+        if size > 1 {
+            assert_eq!(ncclCommInitRank(&mut comm, size, id, rank), 0);
+        }
+        if training {
+            assert!(count <= 128 && size <= 4);
+            let report = run_decoder(comm, rank, size, count, state)?;
+            if size > 1 {
+                assert_eq!(ncclCommDestroy(comm), 0);
+            }
             for v in report {
                 output.write_all(&v.to_le_bytes())?;
             }
@@ -84,7 +126,9 @@ fn main() -> std::io::Result<()> {
             0
         );
         assert_eq!(cudaFree(device), 0);
-        assert_eq!(ncclCommDestroy(comm), 0);
+        if size > 1 {
+            assert_eq!(ncclCommDestroy(comm), 0);
+        }
     }
     output.write_all(&values)
 }
@@ -117,9 +161,8 @@ unsafe fn run_decoder(
     mut rank: i32,
     mut size: i32,
     steps: i32,
+    mut state: Vec<f32>,
 ) -> std::io::Result<Vec<f32>> {
-    let mut state = vec![0f32; 193 + steps as usize];
-    state[..96].copy_from_slice(&decoder::initial());
     let mut p = null_mut();
     let bytes = state.len() * 4;
     assert_eq!(cudaMalloc(&mut p, bytes), 0);
@@ -145,10 +188,10 @@ unsafe fn run_decoder(
             assert_eq!(
                 cuLaunchKernel(
                     f,
+                    (96 + 4 * state[decoder::CONFIG] as u32).div_ceil(128),
                     1,
                     1,
-                    1,
-                    96,
+                    128,
                     1,
                     1,
                     0,
@@ -158,15 +201,18 @@ unsafe fn run_decoder(
                 ),
                 0
             );
-            if update == 0 {
-                let grad = p.cast::<f32>().add(96).cast();
-                assert_eq!(ncclAllReduce(grad, grad, 97, 7, 0, comm, null_mut()), 0);
+            if update == 0 && size > 1 {
+                let grad = p.cast::<f32>().add(decoder::STATE).cast();
+                assert_eq!(
+                    ncclAllReduce(grad, grad, decoder::PARAMS + 1, 7, 0, comm, null_mut()),
+                    0
+                );
             }
         }
     }
     assert_eq!(cudaMemcpy(state.as_mut_ptr().cast(), p, bytes, 2), 0);
     assert_eq!(cudaFree(p), 0);
     assert_eq!(cuModuleUnload(module), 0);
-    state.drain(96..193);
+    state.drain(decoder::STATE..decoder::CONFIG + 259);
     Ok(state)
 }

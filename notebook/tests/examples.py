@@ -25,7 +25,7 @@ with sync_playwright() as p:
     snapshot = page.evaluate("doc.cells")
     requests = len(runs)
     page.evaluate("tutorial()")
-    expect(page.locator("#titlebox")).to_have_value("Transformer · encoder e decoder")
+    expect(page.locator("#titlebox")).to_have_value("Transformer · encoder and decoder")
     page.evaluate("async()=>{while(writing||dirty)await new Promise(r=>setTimeout(r,50))}")
     page.reload()
     page.wait_for_selector("article")
@@ -49,4 +49,10 @@ with sync_playwright() as p:
     assert page.locator("output circle").count()==12
     assert not errors,errors
     print("native import/export OK")
+    page.set_input_files("#openfile","notebook/samples/training-controls.irstnb")
+    expect(page.locator("#titlebox")).to_have_value("AdamW · Training controls")
+    page.evaluate("allCells()")
+    assert page.evaluate("doc.cells[1].ok"),page.evaluate("doc.cells[1].out")
+    assert page.locator("article svg").count()>=2
+    print("training notebook OK",flush=True)
     browser.close()
