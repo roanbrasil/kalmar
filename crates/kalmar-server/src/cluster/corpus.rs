@@ -126,13 +126,15 @@ impl Corpus {
         }
         Ok(tokens)
     }
-    pub fn window(&self, step: usize, rank: usize, nodes: usize) -> [f32; 5] {
+    pub fn window(&self, step: usize, rank: usize, nodes: usize, context: usize) -> Vec<f32> {
         let offset = if self.ids.len() == 4 {
             rank
         } else {
-            4 * (step * nodes + rank)
+            context * (step * nodes + rank)
         };
-        std::array::from_fn(|i| self.ids[(offset + i) % self.ids.len()] as f32)
+        (0..=context)
+            .map(|i| self.ids[(offset + i) % self.ids.len()] as f32)
+            .collect()
     }
 }
 #[test]

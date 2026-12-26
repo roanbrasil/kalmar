@@ -14,6 +14,8 @@ use std::{
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Job {
+    #[serde(default = "default_context")]
+    context: usize,
     nodes: Vec<(String, String)>,
     steps: usize,
     #[serde(default)]
@@ -24,6 +26,9 @@ struct Job {
     text: String,
     #[serde(default)]
     checkpoint: String,
+}
+fn default_context() -> usize {
+    4
 }
 impl Job {
     fn parse(body: &[u8]) -> Result<Self, String> {
@@ -52,7 +57,8 @@ impl Job {
                 return Err("Invalid network interface".into());
             }
         }
-        if !matches!(job.heads.unwrap_or(1), 1 | 2 | 4)
+        if !matches!(job.context, 4 | 16)
+            || !matches!(job.heads.unwrap_or(1), 1 | 2 | 4)
             || !matches!(job.checkpoint.as_str(), "" | "save" | "resume")
         {
             return Err("Invalid decoder configuration".into());
@@ -70,6 +76,8 @@ impl Drop for Rank {
 
 #[derive(serde::Serialize, Deserialize)]
 struct Snapshot {
+    #[serde(default = "default_context")]
+    context: usize,
     version: u32,
     heads: usize,
     bf16: bool,
@@ -120,6 +128,7 @@ pub fn train(body: &[u8], session: &str) -> Result<Value, String> {
         .try_lock()
         .map_err(|_| "Another training job is running")?;
     let Job {
+        context,
         nodes,
         steps,
         heads,
@@ -135,6 +144,7 @@ pub fn train(body: &[u8], session: &str) -> Result<Value, String> {
             serde_json::from_slice(&std::fs::read(&path).map_err(|_| "No saved decoder")?)
                 .map_err(|_| "Invalid checkpoint")?;
         if s.version != 2
+            || s.context != context
             || s.heads != heads
             || s.bf16 != bf16
             || s.size != nodes.len()
@@ -144,7 +154,8 @@ pub fn train(body: &[u8], session: &str) -> Result<Value, String> {
             || s.state.iter().any(|v| !v.is_finite())
         {
             return Err(
-                "Checkpoint requires matching data, head count, precision and node count".into(),
+                "Checkpoint requires matching context, data, head count, precision and node count"
+                    .into(),
             );
         }
         s
@@ -152,6 +163,7 @@ pub fn train(body: &[u8], session: &str) -> Result<Value, String> {
         let mut state = vec![0.; decoder::STATE];
         state[..decoder::PARAMS].copy_from_slice(&decoder::initial());
         Snapshot {
+            context,
             version: 2,
             heads,
             bf16,
@@ -168,7 +180,12 @@ pub fn train(body: &[u8], session: &str) -> Result<Value, String> {
     let mut id = [0; 128];
     let size = nodes.len();
     for (rank, (host, nic)) in nodes.iter().enumerate() {
-        let command=format!("NCCL_SOCKET_IFNAME={nic} NCCL_IB_DISABLE=1 NCCL_BUFFSIZE=1048576 NCCL_MAX_NCHANNELS=2 timeout 60 ~/.local/lib/kalmar/decoder-v2/rank decoder {rank} {size} {steps}");
+        let (folder, mode) = if context == 16 {
+            ("decoder-v3", "decoder16")
+        } else {
+            ("decoder-v2", "decoder")
+        };
+        let command=format!("NCCL_SOCKET_IFNAME={nic} NCCL_IB_DISABLE=1 NCCL_BUFFSIZE=1048576 NCCL_MAX_NCHANNELS=2 timeout 60 ~/.local/lib/kalmar/{folder}/rank {mode} {rank} {size} {steps}");
         let child = Command::new("timeout")
             .args([
                 "-k",
@@ -215,8 +232,9 @@ pub fn train(body: &[u8], session: &str) -> Result<Value, String> {
         ]
         .into_iter()
         .chain(saved.state.iter().copied())
-        .chain((start..start + steps).flat_map(|step| saved.corpus.window(step, rank, size)))
-        {
+        .chain(
+            (start..start + steps).flat_map(|step| saved.corpus.window(step, rank, size, context)),
+        ) {
             packet.extend(v.to_le_bytes());
         }
         worker
@@ -264,7 +282,7 @@ pub fn train(body: &[u8], session: &str) -> Result<Value, String> {
                 heads,
                 bf16,
                 vocab,
-                &saved.corpus.window(start, rank, size),
+                &saved.corpus.window(start, rank, size, context),
                 decoder::PARAMS,
             )
             .0
@@ -281,7 +299,7 @@ pub fn train(body: &[u8], session: &str) -> Result<Value, String> {
             let mut entropy = 0.;
             let mut grads = [0.; 112];
             for rank in 0..size {
-                let window = saved.corpus.window(start + index, rank, size);
+                let window = saved.corpus.window(start + index, rank, size, context);
                 for (lane, g) in grads.iter_mut().enumerate() {
                     let (value, d) = decoder::evaluate(
                         cpu[..decoder::PARAMS].try_into().unwrap(),
@@ -319,7 +337,7 @@ pub fn train(body: &[u8], session: &str) -> Result<Value, String> {
     }
     saved.state.copy_from_slice(&values[..decoder::STATE]);
     saved.step += steps;
-    let prompt = &saved.corpus.ids[..4];
+    let prompt = &saved.corpus.ids[..context.min(saved.corpus.ids.len())];
     let token = decoder::predict(
         saved.state[..decoder::PARAMS].try_into().unwrap(),
         heads,
@@ -333,7 +351,7 @@ pub fn train(body: &[u8], session: &str) -> Result<Value, String> {
     let piece = &saved.corpus.pieces[token];
     Ok(
         json!({"ranks":size,"steps":steps,"total":saved.step,"losses":losses,"maxError":max_error,
-        "vocab":vocab,"tokens":saved.corpus.ids.len(),"merges":saved.corpus.merges,"prediction":token,"piece":String::from_utf8_lossy(piece),"ms":started.elapsed().as_millis()}),
+        "context":context,"vocab":vocab,"tokens":saved.corpus.ids.len(),"merges":saved.corpus.merges,"prediction":token,"piece":String::from_utf8_lossy(piece),"ms":started.elapsed().as_millis()}),
     )
 }
 #[test]
@@ -362,11 +380,12 @@ struct Prompt {
 }
 
 fn cuda_tokens(
+    session: &str,
     host: &str,
     s: &Snapshot,
     ids: &[usize],
     count: usize,
-) -> Result<Vec<usize>, String> {
+) -> Result<(Vec<usize>, Value), String> {
     if std::env::var("KALMAR_SPARK_CHECKS").as_deref() != Ok("1") {
         return Err("SSH disabled. Start with KALMAR_SPARK_CHECKS=1".into());
     }
@@ -385,10 +404,30 @@ fn cuda_tokens(
             .map(|&id| id as f32),
     );
     packet.resize(decoder::OUTPUT, 0.);
-    let mut rank = Rank(
-        Command::new("timeout")
+    // A server process owns a single notebook. Never share its stream across
+    // sessions or hosts. Bound SSH lifetime even if a peer stops responding.
+    static STREAM: Mutex<Option<(String, std::time::Instant, Rank)>> = Mutex::new(None);
+    let mut slot = STREAM
+        .try_lock()
+        .map_err(|_| "Another CUDA generation is running")?;
+    let key = format!("{session}@{host}");
+    let mut existing = slot
+        .take()
+        .filter(|(name, since, _)| name == &key && since.elapsed().as_secs() < 90);
+    if existing
+        .as_mut()
+        .is_some_and(|(_, _, r)| !matches!(r.0.try_wait(), Ok(None)))
+    {
+        existing = None;
+    }
+    let (since, mut rank) = if let Some((_, since, rank)) = existing {
+        (since, rank)
+    } else {
+        let child = Command::new("timeout")
             .args([
-                "35",
+                "-k",
+                "2",
+                "125",
                 "ssh",
                 "-T",
                 "-oBatchMode=yes",
@@ -396,36 +435,46 @@ fn cuda_tokens(
                 "-oConnectTimeout=4",
                 "--",
                 host,
-                "timeout 25 ~/.local/lib/kalmar/infer-v1/rank generate",
+                "timeout 120 ~/.local/lib/kalmar/decoder-v3/rank generate",
             ])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
-            .map_err(|_| "Cannot start SSH")?,
-    );
-    rank.0
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(
-            &packet
-                .into_iter()
-                .flat_map(f32::to_le_bytes)
-                .collect::<Vec<_>>(),
-        )
-        .map_err(|_| "CUDA input failed")?;
-    let mut output = Vec::new();
-    rank.0
-        .stdout
-        .take()
-        .unwrap()
-        .take((4 * count + 1) as u64)
-        .read_to_end(&mut output)
-        .map_err(|_| "CUDA output failed")?;
-    if output.len() != 4 * count || !rank.0.wait().is_ok_and(|s| s.success()) {
-        return Err("CUDA generation failed. Check SSH and infer-v1 installation".into());
+            .map_err(|_| "Cannot start SSH")?;
+        (std::time::Instant::now(), Rank(child))
+    };
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let mut output = vec![0u8; 40 + 4 * count];
+        let bytes = packet
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect::<Vec<_>>();
+        if rank.0.stdin.as_mut().unwrap().write_all(&bytes).is_ok()
+            && rank
+                .0
+                .stdout
+                .as_mut()
+                .unwrap()
+                .read_exact(&mut output)
+                .is_ok()
+        {
+            let _ = tx.send((rank, output));
+        }
+    });
+    let (rank, output) = rx
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .map_err(|_| "CUDA generation failed. Check SSH and decoder-v3 installation")?;
+    let metrics: Vec<_> = output[..40]
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|b| u64::from_le_bytes(*b))
+        .collect();
+    if metrics[0] > 1 || metrics[2] > metrics[3] || metrics[4] != decoder::WORDS as u64 * 4 {
+        return Err("Invalid CUDA metrics".into());
     }
-    output
+    let tokens = output[40..]
         .as_chunks::<4>()
         .0
         .iter()
@@ -433,13 +482,18 @@ fn cuda_tokens(
             let id = u32::from_le_bytes(*b) as usize;
             (id < s.corpus.pieces.len())
                 .then_some(id)
-                .ok_or_else(|| "Invalid CUDA token".into())
+                .ok_or_else(|| "Invalid CUDA token".to_string())
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    *slot = Some((key, since, rank));
+    Ok((
+        tokens,
+        json!({"cacheHit":metrics[0]==1,"deviceMicros":metrics[1],"freeBytes":metrics[2],"totalBytes":metrics[3],"bufferBytes":metrics[4]}),
+    ))
 }
-
 /// Read a completed snapshot without changing training state.
 pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
+    let started = std::time::Instant::now();
     if body.len() > 32768 {
         return Err("Request too large".into());
     }
@@ -464,6 +518,7 @@ pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
     }
     let s: Snapshot = serde_json::from_slice(&data).map_err(|_| "Invalid checkpoint")?;
     if s.version != 2
+        || !matches!(s.context, 4 | 16)
         || !matches!(s.heads, 1 | 2 | 4)
         || s.state.len() != decoder::STATE
         || s.state.iter().any(|v| !v.is_finite())
@@ -471,11 +526,14 @@ pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
         return Err("Invalid model state".into());
     }
     let mut context = s.corpus.encode_prompt(&prompt)?;
+    if prompt.is_empty() {
+        context = s.corpus.ids[..s.context.min(s.corpus.ids.len())].to_vec();
+    }
     let input = context.len();
     let mut bytes = Vec::new();
     let remote = host
         .as_deref()
-        .map(|h| cuda_tokens(h, &s, &context, count))
+        .map(|h| cuda_tokens(session, h, &s, &context, count))
         .transpose()?;
     let mut cache = (extended && remote.is_none()).then(|| {
         decoder::cached_tokens(
@@ -487,8 +545,8 @@ pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
         )
     });
     for index in 0..count {
-        let window = &context[context.len().saturating_sub(4)..];
-        let id = if let Some(ids) = &remote {
+        let window = &context[context.len().saturating_sub(s.context)..];
+        let id = if let Some((ids, _)) = &remote {
             ids[index]
         } else if let Some(stream) = &mut cache {
             stream.next().unwrap()
@@ -508,7 +566,45 @@ pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
         bytes.extend_from_slice(piece);
         context.push(id);
     }
+    let elapsed = started.elapsed().as_secs_f64().max(1e-9);
     Ok(
-        json!({"host":host,"context":if extended || remote.is_some() {128} else {4},"text":String::from_utf8_lossy(&bytes),"ids":&context[input..],"promptTokens":input,"step":s.step,"heads":s.heads}),
+        json!({"latencyMs":elapsed*1000.,"tokensPerSecond":count as f64/elapsed,"cuda":remote.as_ref().map(|(_,m)|m),"trainingContext":s.context,"host":host,"context":if extended || remote.is_some() {128} else {s.context},"text":String::from_utf8_lossy(&bytes),"ids":&context[input..],"promptTokens":input,"step":s.step,"heads":s.heads}),
     )
+}
+
+#[test]
+fn context_controls_training_window_and_loss() {
+    let corpus = Corpus::new("abcdefghijklmnopqrstuvwxyzaabbccddeeffgghhiijj").unwrap();
+    let window = corpus.window(1, 0, 1, 16);
+    assert_eq!(window.len(), 17);
+    assert_eq!(window[0], corpus.ids[16 % corpus.ids.len()] as f32);
+    let weights = decoder::initial();
+    let loss = |tokens: &[f32]| {
+        decoder::evaluate(
+            &weights,
+            2,
+            false,
+            corpus.pieces.len(),
+            tokens,
+            decoder::PARAMS,
+        )
+        .0
+    };
+    let mut changed = window.clone();
+    changed[16] = (changed[16] + 1.) % corpus.pieces.len() as f32;
+    assert_ne!(loss(&window), loss(&changed));
+    assert_eq!(loss(&window[..5]), loss(&changed[..5]));
+}
+
+#[test]
+fn training_context_defaults_and_validation() {
+    let mut job = json!({"nodes":[["node","eth0"]],"steps":1});
+    assert_eq!(Job::parse(job.to_string().as_bytes()).unwrap().context, 4);
+    for context in [0, 4, 8, 16, 128] {
+        job["context"] = json!(context);
+        assert_eq!(
+            Job::parse(job.to_string().as_bytes()).is_ok(),
+            matches!(context, 4 | 16)
+        );
+    }
 }

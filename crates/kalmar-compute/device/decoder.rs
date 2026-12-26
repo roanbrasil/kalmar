@@ -9,6 +9,7 @@
 use core::arch::{asm, nvptx::*};
 use core::ops::{Add, Mul};
 
+#[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct Dual(f32, f32);
 impl Add for Dual {
@@ -67,7 +68,7 @@ pub const STATE: usize = 3 * PARAMS;
 #[allow(dead_code)]
 pub const DATA: usize = STATE + PARAMS + 1;
 #[allow(dead_code)]
-pub const CONFIG: usize = DATA + 5 * 128;
+pub const CONFIG: usize = DATA + 17 * 128 + 1;
 pub fn initial() -> [f32; PARAMS] {
     core::array::from_fn(|i| (((i * 37 + i * i * 13 + 13) % 1009) as f32 - 504.) * 0.0006)
 }
@@ -171,18 +172,18 @@ impl Model<'_> {
         project(plus(z, project(hidden, &w, 4)), &w, 5)
     }
     fn loss(&self, tokens: &[f32]) -> Dual {
-        let mut keys = [[ZERO; 4]; 4];
+        let mut keys = [[ZERO; 4]; 16];
         let mut values = keys;
         let mut total = ZERO;
-        for t in 0..4 {
-            let z = self.step(tokens[t] as usize, t, &mut keys, &mut values);
+        for (t, pair) in tokens.windows(2).enumerate() {
+            let z = self.step(pair[0] as usize, t, &mut keys, &mut values);
             let mut sum = ZERO;
             for v in 0..self.vocab {
                 sum = sum + exp(self.logits(z, v));
             }
             total = total
-                + (log(sum) + self.logits(z, tokens[t + 1] as usize) * Dual(-1., 0.))
-                    * Dual(0.25, 0.);
+                + (log(sum) + self.logits(z, pair[1] as usize) * Dual(-1., 0.))
+                    * Dual(1. / (tokens.len() - 1) as f32, 0.);
         }
         total
     }
@@ -202,7 +203,7 @@ pub fn predict(
         vocab,
         lane: PARAMS,
     };
-    let mut keys = [[ZERO; 4]; 4];
+    let mut keys = [[ZERO; 4]; 16];
     let mut values = keys;
     let mut z = [ZERO; 4];
     for (t, &token) in prompt.iter().enumerate() {
@@ -320,9 +321,10 @@ pub unsafe extern "ptx-kernel" fn train(
             bf: *cfg.add(2) != 0.,
             vocab,
         };
+        let stride = *state.add(CONFIG - 1) as usize;
         let l = model.loss(core::slice::from_raw_parts(
-            state.add(DATA + 5 * step as usize),
-            5,
+            state.add(DATA + stride * step as usize),
+            stride,
         ));
         *grad.add(lane) = l.1;
         if lane == 0 {
@@ -363,25 +365,94 @@ fn derivative() {
 // Wire layout: weights, heads, BF16, vocabulary, prompt length, count,
 // last 128 input IDs, then space for 128 output IDs.
 pub const OUTPUT: usize = PARAMS + 5 + 128;
+// One block per stream. Four warps project independent prompt positions,
+// then score the vocabulary in parallel at each autoregressive step.
+// Layout after output: hit flag, hidden row, 288 logits, four warp winners,
+// persistent prompt K/V and a working copy for the generated suffix.
+#[allow(dead_code)]
+pub const WORDS: usize = OUTPUT + 128 + 1 + 8 + 288 + 4 + 2 * 2 * 128 * 8;
+
 #[cfg(target_arch = "nvptx64")]
 #[no_mangle]
 pub unsafe extern "ptx-kernel" fn generate(state: *mut f32) {
+    let lane = _thread_idx_x() as usize;
     let cfg = state.add(PARAMS);
     let len = *cfg.add(3) as usize;
+    let count = *cfg.add(4) as usize;
+    let model = Model {
+        weights: &*(state as *const [f32; PARAMS]),
+        heads: *cfg as usize,
+        bf: *cfg.add(1) != 0.,
+        vocab: *cfg.add(2) as usize,
+        lane: PARAMS,
+    };
+    let hit = state.add(OUTPUT + 128);
+    let hidden = hit.add(1).cast::<Row>();
+    let scores = hit.add(9);
+    let winners = scores.add(288);
+    let prefix = winners.add(4).cast::<Row>();
+    let work = prefix.add(256);
     let n = len.min(128);
-    let mut prompt = [0usize; 128];
-    for (i, id) in prompt.iter_mut().take(n).enumerate() {
-        *id = *cfg.add(5 + i) as usize;
+    let pos = len - n + lane;
+    if lane < n {
+        let slot = pos & 127;
+        if *hit == 0. {
+            let mut x = model.embedding(*cfg.add(5 + lane) as usize);
+            x[pos & 3].0 += 0.05;
+            let w = core::array::from_fn(|i| model.param(i));
+            *prefix.add(slot) = project(x, &w, 1);
+            *prefix.add(128 + slot) = project(x, &w, 2);
+        }
+        *work.add(slot) = *prefix.add(slot);
+        *work.add(128 + slot) = *prefix.add(128 + slot);
     }
-    let stream = continuation(
-        &*(state as *const [f32; PARAMS]),
-        *cfg as usize,
-        *cfg.add(1) != 0.,
-        *cfg.add(2) as usize,
-        &prompt[..n],
-        len - n,
-    );
-    for (i, id) in stream.take(*cfg.add(4) as usize).enumerate() {
-        *state.add(OUTPUT + i) = id as f32;
+    asm!("bar.sync 0;");
+    for i in 0..count {
+        if lane == 0 {
+            let token = if i == 0 {
+                *cfg.add(4 + n)
+            } else {
+                *state.add(OUTPUT + i - 1)
+            };
+            *hidden = model.step(
+                token as usize,
+                len + i - 1,
+                &mut *work.cast::<[Row; 128]>(),
+                &mut *work.add(128).cast::<[Row; 128]>(),
+            );
+        }
+        asm!("bar.sync 0;");
+        let mut j = lane;
+        while j < model.vocab {
+            *scores.add(j) = model.logits(*hidden, j).0;
+            j += 128;
+        }
+        asm!("bar.sync 0;");
+        // Match CPU total ordering, including the highest ID on ties.
+        if lane & 31 == 0 {
+            let warp = lane / 32;
+            let mut best = warp;
+            let mut k = warp + 4;
+            while k < model.vocab {
+                if !(*scores.add(k)).total_cmp(&*scores.add(best)).is_lt() {
+                    best = k;
+                }
+                k += 4;
+            }
+            *winners.add(warp) = best as f32;
+        }
+        asm!("bar.sync 0;");
+        if lane == 0 {
+            let mut best = 0;
+            for k in 0..model.vocab.min(4) {
+                let id = *winners.add(k) as usize;
+                let order = (*scores.add(id)).total_cmp(&*scores.add(best));
+                if order.is_gt() || (order.is_eq() && id > best) {
+                    best = id;
+                }
+            }
+            *state.add(OUTPUT + i) = best as f32;
+        }
+        asm!("bar.sync 0;");
     }
 }

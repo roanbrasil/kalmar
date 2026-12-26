@@ -27,13 +27,15 @@ extern "C" {
 extern "C" {
     fn cudaMalloc(dst: *mut *mut c_void, size: usize) -> i32;
     fn cudaMemcpy(dst: *mut c_void, src: *const c_void, size: usize, kind: i32) -> i32;
+    fn cudaMemGetInfo(free: *mut usize, total: *mut usize) -> i32;
     fn cudaFree(p: *mut c_void) -> i32;
 }
 fn main() -> std::io::Result<()> {
     if std::env::args().nth(1).as_deref() == Some("generate") {
         return unsafe { generate() };
     }
-    let training = std::env::args().nth(1).as_deref() == Some("decoder");
+    let long = std::env::args().nth(1).as_deref() == Some("decoder16");
+    let training = long || std::env::args().nth(1).as_deref() == Some("decoder");
     let mut args = std::env::args()
         .skip(if training { 2 } else { 1 })
         .map(|s| s.parse::<i32>().expect("integer"));
@@ -88,7 +90,9 @@ fn main() -> std::io::Result<()> {
                 *v = read()?;
                 assert!(v.is_finite());
             }
-            for v in &mut state[decoder::DATA..decoder::DATA + count as usize * 5] {
+            let stride = if long { 17 } else { 5 };
+            state[decoder::CONFIG - 1] = stride as f32;
+            for v in &mut state[decoder::DATA..decoder::DATA + count as usize * stride] {
                 *v = read()?;
                 assert!((0.0..vocab).contains(v) && v.fract() == 0.);
             }
@@ -220,29 +224,11 @@ unsafe fn run_decoder(
     Ok(state)
 }
 
-// One request per process. Keep weights and the entire decode loop on device.
+// Keep the prompt projections in device memory for this SSH stream.
 unsafe fn generate() -> std::io::Result<()> {
-    let mut data = vec![0f32; decoder::OUTPUT + 128];
-    for x in &mut data[..decoder::OUTPUT] {
-        let mut b = [0; 4];
-        std::io::stdin().read_exact(&mut b)?;
-        *x = f32::from_le_bytes(b);
-    }
-    let cfg = &data[decoder::PARAMS..];
-    let count = cfg[4] as usize;
-    assert!(
-        matches!(cfg[0] as usize, 1 | 2 | 4)
-            && (1..=288).contains(&(cfg[2] as usize))
-            && (1..=4096).contains(&(cfg[3] as usize))
-            && (1..=128).contains(&count)
-    );
-    assert!(cfg[5..133]
-        .iter()
-        .all(|&x| x >= 0. && x < cfg[2] && x < 288.));
     let mut p = null_mut();
-    let bytes = data.len() * 4;
+    let bytes = decoder::WORDS * 4;
     assert_eq!(cudaMalloc(&mut p, bytes), 0);
-    assert_eq!(cudaMemcpy(p, data.as_ptr().cast(), bytes, 1), 0);
     let mut module = null_mut();
     let mut f = null_mut();
     let path = std::env::current_exe()?.with_file_name("decoder.ptx");
@@ -252,37 +238,89 @@ unsafe fn generate() -> std::io::Result<()> {
         cuModuleGetFunction(&mut f, module, c"generate".as_ptr().cast()),
         0
     );
-    let mut args = [(&mut p as *mut Handle).cast()];
-    assert_eq!(
-        cuLaunchKernel(
-            f,
-            1,
-            1,
-            1,
-            1,
-            1,
-            1,
-            0,
-            null_mut(),
-            args.as_mut_ptr(),
-            null_mut()
-        ),
-        0
-    );
-    let mut ids = vec![0f32; count];
-    assert_eq!(
-        cudaMemcpy(
-            ids.as_mut_ptr().cast(),
-            p.cast::<f32>().add(decoder::OUTPUT).cast(),
-            count * 4,
-            2
-        ),
-        0
-    );
+
+    let mut previous = Vec::new();
+    let mut input = std::io::stdin().lock();
+    let mut output = std::io::stdout().lock();
+    loop {
+        let mut packet = vec![0u8; decoder::OUTPUT * 4];
+        if input.read(&mut packet[..1])? == 0 {
+            break;
+        }
+        input.read_exact(&mut packet[1..])?;
+        let data: Vec<_> = packet
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        let cfg = &data[decoder::PARAMS..];
+        let count = cfg[4] as usize;
+        assert!(
+            [1., 2., 4.].contains(&cfg[0])
+                && (1.0..=288.).contains(&cfg[2])
+                && (1.0..=4096.).contains(&cfg[3])
+                && (1..=128).contains(&count)
+        );
+        assert!(cfg[5..].iter().all(|&x| x >= 0. && x < cfg[2]));
+        // Output length does not affect the prefill.
+        let key = (decoder::PARAMS + 4) * 4;
+        let hit = !previous.is_empty()
+            && previous[..key] == packet[..key]
+            && previous[key + 4..] == packet[key + 4..];
+        let flag = if hit { 1f32 } else { 0f32 };
+        assert_eq!(cudaMemcpy(p, data.as_ptr().cast(), packet.len(), 1), 0);
+        previous = packet;
+        assert_eq!(
+            cudaMemcpy(
+                p.cast::<f32>().add(decoder::OUTPUT + 128).cast(),
+                (&flag as *const f32).cast(),
+                4,
+                1
+            ),
+            0
+        );
+        let started = std::time::Instant::now();
+        let mut args = [(&mut p as *mut Handle).cast()];
+        assert_eq!(
+            cuLaunchKernel(
+                f,
+                1,
+                1,
+                1,
+                128,
+                1,
+                1,
+                0,
+                null_mut(),
+                args.as_mut_ptr(),
+                null_mut()
+            ),
+            0
+        );
+        let mut ids = vec![0f32; count];
+        assert_eq!(
+            cudaMemcpy(
+                ids.as_mut_ptr().cast(),
+                p.cast::<f32>().add(decoder::OUTPUT).cast(),
+                count * 4,
+                2
+            ),
+            0
+        );
+
+        let micros = started.elapsed().as_micros() as u64;
+        let (mut free, mut total) = (0, 0);
+        assert_eq!(cudaMemGetInfo(&mut free, &mut total), 0);
+        for value in [hit as u64, micros, free as u64, total as u64, bytes as u64] {
+            output.write_all(&value.to_le_bytes())?;
+        }
+        for id in ids {
+            output.write_all(&(id as u32).to_le_bytes())?;
+        }
+        output.flush()?;
+    }
     assert_eq!(cuModuleUnload(module), 0);
     assert_eq!(cudaFree(p), 0);
-    for id in ids {
-        std::io::stdout().write_all(&(id as u32).to_le_bytes())?;
-    }
     Ok(())
 }

@@ -590,10 +590,10 @@ async function trainCluster(button) {
       return;
     }
     clusterMetrics();
-    const result = await api("cluster", JSON.stringify({nodes,steps,text,heads,bf16,checkpoint}));
+    const result = await api("cluster", JSON.stringify({nodes,steps,text,heads,bf16,checkpoint,context:Number($("clusterContext").value)}));
     if (checkpoint === "save") $("clusterCheckpoint").value = "resume";
     const losses = result.losses;
-    output.textContent = result.ranks + " GPUs · " + result.ms + " ms · " +
+    output.textContent = result.ranks + " GPUs · " + result.context + " ctx · " + result.ms + " ms · " +
       losses[0].toFixed(5) + " → " + losses.at(-1).toFixed(5) + " · " +
       translateUi(!text && !bf16 ? "Erro máximo vs. CPU" : "Erro inicial vs. CPU") + " " + result.maxError.toExponential(2) +
       " · " + result.total + " " + translateUi("Passos") + " · BPE " + result.merges +
@@ -629,35 +629,63 @@ async function clusterMetrics() {
 
 function decoderDevice() {
   const remote = $("decoderBackend").value === "cuda";
-  $("decoderRemote").hidden = !remote;
+  $("decoderRemote").hidden = $("decoderCompare").hidden = !remote;
   $("decoderHost").required = remote;
   $("decoderExtended").disabled = remote;
   if (remote) $("decoderExtended").checked = true;
 }
 
-async function generateText(button) {
+function decoderMetrics(results) {
+  const table = document.createElement("table");
+  function row(values) {
+    const line = table.insertRow();
+    for (const value of values) line.insertCell().textContent = value;
+  }
+  row(["Backend", translateUi("Latência"), "tok/s", "CUDA", "KV", translateUi("Memória livre / total")]);
+  for (const r of results) {
+    const g = r.cuda;
+    const gib = bytes => (bytes / 2 ** 30).toFixed(1);
+    row([g ? "CUDA · " + r.host : "CPU", r.latencyMs.toFixed(2) + " ms", r.tokensPerSecond.toFixed(1),
+      g ? (g.deviceMicros / 1000).toFixed(2) + " ms" : "—",
+      g ? translateUi(g.cacheHit ? "Reutilizado" : "Novo") : "—",
+      g ? gib(g.freeBytes) + " / " + gib(g.totalBytes) + " GiB" : "—"]);
+  }
+  $("decoderMetrics").replaceChildren(table);
+}
+
+async function generateText(button, compare = false) {
   const summary = $("decoderSummary");
   const output = $("decoderText");
   const count = $("decoderCount");
   const prompt = $("decoderPrompt");
-  if (!count.reportValidity() || !count.value) return;
-  output.textContent = "";
   const remote = $("decoderBackend").value === "cuda";
-  if (remote && !$("decoderHost").reportValidity()) return;
+  if (!count.reportValidity() || !count.value || (remote && !$("decoderHost").reportValidity())) return;
   const host = remote ? $("decoderHost").value.trim() : undefined;
-  summary.textContent = remote ? "CUDA · SSH…" : "CPU…";
-  $("decoderBackend").disabled = $("decoderHost").disabled = $("decoderExtended").disabled = true;
-  button.disabled = count.disabled = prompt.disabled = true;
+  output.textContent = "";
+  $("decoderMetrics").replaceChildren();
+  const controls = [count, prompt, $("decoderRun"), $("decoderCompare"), $("decoderBackend"), $("decoderHost"), $("decoderExtended")];
+  controls.forEach(control => control.disabled = true);
   try {
-    const r = await api("generate", JSON.stringify({prompt:prompt.value, count:Number(count.value), host, extended:$("decoderExtended").checked}));
+    const results = [];
+    for (const target of compare ? [undefined, host, host] : [host]) {
+      summary.textContent = target === undefined ? "CPU…" : "CUDA · SSH…";
+      const r = await api("generate", JSON.stringify({prompt:prompt.value, count:Number(count.value),
+        host:target, extended:compare || $("decoderExtended").checked}));
+      results.push(r);
+      decoderMetrics(results);
+    }
+    const r = results.at(-1);
     summary.textContent = (r.host ? "CUDA · " + r.host : "CPU") + " · " + translateUi("Passos") + " " + r.step + " · " +
       r.promptTokens + " → " + r.ids.length + " tokens · " + r.context + " ctx";
+    if (compare) {
+      const matches = r.ids.filter((id, i) => results.every(run => run.ids[i] === id)).length;
+      summary.textContent += " · " + translateUi("IDs iguais") + " " + matches + "/" + r.ids.length;
+    }
     output.textContent = r.text;
   } catch (error) {
     summary.textContent = error.message;
   } finally {
-    button.disabled = count.disabled = prompt.disabled = false;
-    $("decoderBackend").disabled = $("decoderHost").disabled = false;
+    controls.forEach(control => control.disabled = false);
     decoderDevice();
   }
 }

@@ -2,6 +2,12 @@
 
 All crates in this repository share one version number.
 
+## Unreleased
+
+- Rustbook can train with 16-token windows and compare local CPU generation with two CUDA runs on a selected SSH host.
+- The new `decoder-v3` worker runs four warps, caches prompt projections across requests and reports timing and CUDA memory. See the [installation guide](notebook/README.md#generate-on-a-remote-cuda-device).
+- Four-token training and older checkpoints remain supported.
+
 ## 0.3.0 (2026-12-26)
 
 ### Training and inference

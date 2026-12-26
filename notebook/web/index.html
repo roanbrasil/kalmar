@@ -615,6 +615,7 @@
         <summary>Transformer distribuído · NCCL</summary>
         <p>CUDA · AdamW · KV cache</p>
         <p><label>Heads <select id="clusterHeads"><option>1</option><option>2</option><option>4</option></select></label>
+        <label>Contexto <select id="clusterContext"><option>4</option><option>16</option></select></label>
         <label><input type="checkbox" id="clusterBF"> BF16</label></p>
         <label>UTF-8 · BPE <input type="file" id="clusterData" accept=".txt,.md,.csv,text/plain"></label>
         <p><small>Sem arquivo, use dados sintéticos. O treino envia janelas de tokens aos nós. O checkpoint local inclui o texto tokenizado.</small></p>
@@ -638,7 +639,7 @@
     </div>
     <details id="decoderPanel">
       <summary>Gerar texto</summary>
-      <p>Use o checkpoint desta sessão. Deixe o texto vazio para usar os quatro primeiros tokens.</p>
+      <p>Use o checkpoint desta sessão. Deixe o texto vazio para usar os primeiros tokens.</p>
       <label>Texto inicial
         <textarea id="decoderPrompt" rows="3" maxlength="4096" style="display:block;width:100%;box-sizing:border-box"></textarea>
       </label>
@@ -649,7 +650,9 @@
       </label>
       <label><input type="checkbox" id="decoderExtended"> KV cache · 128 tokens (β)</label>
       <button id="decoderRun" onclick="generateText(this)">Gerar continuação</button>
+      <button id="decoderCompare" hidden onclick="generateText(this, true)">Comparar CPU e CUDA</button>
       <p id="decoderSummary" role="status"></p>
+      <div id="decoderMetrics" style="overflow:auto"></div>
       <pre id="decoderText" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
     </details>
     <h3>Destino dos prompts</h3>

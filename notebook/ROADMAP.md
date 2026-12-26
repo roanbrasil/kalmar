@@ -15,6 +15,16 @@ Kalmar 0.3.0 uses `.irstnb` for native notebook files. The final column lists pl
 | 4 | Sharing | Revision sync across tabs and Drive copies. | Test real OAuth, updates by file ID, conflict handling, shared cursors, comments and permissions. |
 | 4 | Extensions | Built-in tools and visualizations. | Add explicit extension permissions and publish static HTML reports while retaining the native file. |
 
+## Decoder waves after 0.3.0
+
+| Wave | Available | Verification |
+|---|---|---|
+| 1 | CUDA prompt projection and vocabulary scoring across four warps | Compare token IDs with CPU |
+| 2 | Distributed training with 4 or 16 tokens per window | Compare resumed and continuous losses in both modes |
+| 3 | Reusable GPU prompt KV cache | Repeat a request and change the prompt to verify invalidation |
+| 4 | Request latency, throughput, CUDA time and memory | Inspect the metrics for a chosen SSH host |
+| 5 | CPU and two consecutive CUDA runs in one comparison | Check the ID count and all three rows in Chrome |
+
 ## Functional references
 
 - [Colab runtime limits](https://research.google.com/colaboratory/faq.html)

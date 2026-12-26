@@ -209,37 +209,47 @@ rustc +nightly --target nvptx64-nvidia-cuda --emit asm --crate-type lib \
   -C opt-level=3 -C panic=abort crates/kalmar-compute/device/decoder.rs -o decoder.ptx
 ```
 
-Install the newly built `rank` executable and `decoder.ptx` together in `~/.local/lib/kalmar/decoder-v2/` on each node. Leave older helpers in their own directories. Start the server with SSH enabled.
+Install the newly built `rank` executable and `decoder.ptx` together in `~/.local/lib/kalmar/decoder-v3/` on each node for 16-token training and generation. Four-token training uses `~/.local/lib/kalmar/decoder-v2/`. Keep the existing pair there or install a copy of both files on a fresh host. Never mix binaries and PTX from different builds. Start the server with SSH enabled.
 
 ```bash
 KALMAR_SPARK_CHECKS=1 KALMAR_SESSION=transformer bash notebook/open.sh --cpu
 ```
 
 1. Click the device indicator and open **Distributed Transformer · NCCL**. Enter one SSH alias or IPv4 address and interface name per row, separated by a space. Use one to four distinct hosts. A single host skips NCCL. With multiple hosts, the interfaces must share a trusted network. Check **GPU · Monitor** for utilization, temperature and available memory readings. A dash means the driver did not report that measurement.
-2. Select one, two or four heads and 1–128 steps. BF16 rounds model operands before floating-point products. Accumulation, master weights and AdamW moments use FP32. This small decoder uses software BF16 rounding. The cuBLAS mini-batch example exercises Tensor Cores separately.
-3. Leave the file field empty for synthetic tokens or select 16–65,536 bytes of UTF-8 text. Try the root README. The coordinator tokenizes raw text with up to 32 deterministic byte-pair merges. CSV files are treated as text. The vocabulary contains observed bytes and merged pieces. Each rank receives five-token windows for four next-token predictions. Token IDs can reveal source information, so choose trusted nodes.
-4. Choose **No checkpoint**, **Create or replace checkpoint**, or **Resume and save**. The coordinator stores a single synchronized replica with weights, both moments, step, tokenizer and recoverable tokenized text in `.kalmar/<session>.json.decoder-v2`. Resumption requires the same file, precision, head count and node count. The coordinator redistributes the state over SSH. This file is separate from the kernel's optional checkpoint directory and the .irstnb export.
-5. Click **Train Transformer**. Each node keeps one CUDA process and allocation during the job. NCCL sums gradients and loss before each AdamW update. The server requires identical final replica bytes and compares the first loss of each block with a CPU reference. For synthetic FP32 runs it also checks every loss, weight and optimizer moment. The panel reports elapsed time including startup, a loss chart and the predicted next piece after the first four tokens.
+2. Select one, two or four heads, a context of 4 or 16 tokens and 1–128 steps. BF16 rounds model operands before floating-point products. Accumulation, master weights and AdamW moments use FP32. This small decoder uses software BF16 rounding. The cuBLAS mini-batch example exercises Tensor Cores separately.
+3. Leave the file field empty for synthetic tokens or select 16–65,536 bytes of UTF-8 text. Try the root README. The coordinator tokenizes raw text with up to 32 deterministic byte-pair merges. CSV files are treated as text. The vocabulary contains observed bytes and merged pieces. Each rank receives a window of 5 or 17 tokens to predict the next token at 4 or 16 positions. Token IDs can reveal source information, so choose trusted nodes.
+4. Choose **No checkpoint**, **Create or replace checkpoint**, or **Resume and save**. The coordinator stores a single synchronized replica with weights, both moments, step, tokenizer and recoverable tokenized text in `.kalmar/<session>.json.decoder-v2`. Resumption requires the same context, file, precision, head count and node count. Checkpoints without context metadata use four tokens. The coordinator redistributes the state over SSH. This file is separate from the kernel's optional checkpoint directory and the .irstnb export.
+5. Click **Train Transformer**. Each node keeps one CUDA process and allocation during the job. NCCL sums gradients and loss before each AdamW update. The server requires identical final replica bytes and compares the first loss of each block with a CPU reference. For synthetic FP32 runs it also checks every loss, weight and optimizer moment. The panel reports elapsed time including startup, a loss chart and the predicted next piece after the first training window.
 
 The educational decoder uses tied embeddings, four channels, positional offsets, causal multi-head attention, residuals and a feed-forward layer. It differentiates one parameter per GPU lane. CPU inference reuses projected keys and values and applies the online softmax algorithm used by FlashAttention in two-key tiles. The training preview predicts a single token. It does not load pretrained LLMs. Closing the panel leaves a submitted job running until completion or timeout.
 
-Use `python3 -B notebook/tests/cluster.py` with the four SSH environment variables above for a two-node browser test. For the checkpoint test set `KALMAR_TEST_NODES` to the same multiline text as the panel and run `python3 -B notebook/tests/cluster_resume.py`. See the [roadmap](ROADMAP.md) for remaining work.
+Use `python3 -B notebook/tests/cluster.py` with the four SSH environment variables above for a two-node browser test. For the checkpoint test set `KALMAR_TEST_NODES` to the same multiline text as the panel and run `python3 -B notebook/tests/cluster_resume.py`. Repeat with `KALMAR_TEST_CONTEXT=16` to verify resumed training with longer windows. See the [roadmap](ROADMAP.md) for remaining work.
 
 ### Generate text from a saved decoder
 
 Open the device panel and select **Generate text**. The default CPU option runs on the coordinator, even when SSH is disabled or the remote nodes are offline. Start the same session you used for training. A saved `.decoder-v2` checkpoint is required.
 
-Leave the prompt blank to reuse the first four training tokens or enter up to 4096 UTF-8 bytes. Select 1–128 tokens and click **Generate continuation**. The panel displays only the continuation. It reconstructs the original BPE merges, rejects bytes outside the training alphabet and greedily selects the most likely token at each step. The default four-token context slides forward after each prediction. The decoder recomputes positions and cached projections for each new window. Enable **KV cache · 128 tokens** for experimental CPU decoding. Each request retains the latest 128 key and value pairs and uses cyclic positions. Training still uses four tokens, so longer contexts can change predictions and may reduce accuracy. Partial UTF-8 sequences may appear as replacement characters.
+Leave the prompt blank to reuse up to one training window from the beginning of the corpus or enter up to 4096 UTF-8 bytes. Select 1–128 tokens and click **Generate continuation**. The panel displays only the continuation. It reconstructs the original BPE merges, rejects bytes outside the training alphabet and greedily selects the most likely token at each step. The default CPU context (4 or 16 tokens) slides forward after each prediction. The decoder recomputes positions and cached projections for each new window. Enable **KV cache · 128 tokens** for experimental CPU decoding. Each request retains the latest 128 key and value pairs and uses cyclic positions. The extended window exceeds the training context and can change predictions or reduce accuracy. Partial UTF-8 sequences may appear as replacement characters.
 
 Inference reads the checkpoint without changing the saved optimizer or step count. It does not submit another training job.
 
 #### Generate on a remote CUDA device
 
-Build the current `rank` and `decoder.ptx` as described above. Copy both into `~/.local/lib/kalmar/infer-v1/` on the selected host. Keep the NCCL runtime in the sibling `nccl-v1` directory. Start the coordinator with `KALMAR_SPARK_CHECKS=1` and reopen the session that holds the checkpoint.
+Build the current `rank` and `decoder.ptx` as described above. Copy both into `~/.local/lib/kalmar/decoder-v3/` on the selected host. Keep the NCCL runtime in the sibling `nccl-v1` directory. Start the coordinator with `KALMAR_SPARK_CHECKS=1` and reopen the session that holds the checkpoint.
 
 In **Generate text**, choose **CUDA · SSH** and enter a trusted SSH alias, hostname or IPv4 address. Each request sends model weights, model configuration, prompt length and the last 128 token IDs to that host. The kernel keeps the KV cache on the first visible GPU during generation and returns token IDs. A failed remote request displays an error. Select CPU explicitly to retry locally.
 
-This single-thread reference kernel tests correctness. SSH startup and kernel loading can dominate runtime for small prompts. The cache expires after each request. To compare 128 generated IDs with CPU in Chrome, use a synthetic ABCD checkpoint and substitute your session file and SSH alias.
+The kernel uses one 128-thread block per request. Four warps project prompt positions and score vocabulary entries in parallel. Attention for each generated token still runs in one lane. The server reuses one SSH worker for up to 90 seconds from launch. The remote process has a hard 120-second lifetime. Switching CUDA hosts replaces the worker. Reuse requires identical weights, configuration, prompt length and retained token IDs. You can change the requested output length. The cache stores the prompt projections, so every request starts from its own prompt.
+
+Choose **Compare CPU and CUDA** to execute the same 128-token context on CPU and twice on the selected GPU. The second GPU call normally reuses the cache. The first GPU call can also reuse a prior request. The panel counts matching token IDs across all three runs.
+
+- Latency covers checkpoint loading through generation on the coordinator, including SSH. Throughput divides the number of generated tokens by this interval.
+- CUDA time covers the host launch through the return of token IDs from device memory. It excludes SSH and model upload.
+- Free and total memory come from `cudaMemGetInfo` after generation. GB10 uses shared memory. These figures describe device availability across applications.
+
+SSH and initialization can dominate the cost of this small decoder. Compare runs with the same prompt, checkpoint and count. Keep training paused during comparisons.
+
+To compare 128 generated IDs with CPU in Chrome, use a synthetic ABCD checkpoint and substitute your session file and SSH alias.
 
 ```bash
 python3 -B notebook/tests/decoder_cuda.py .kalmar/SESSION.url HOST ABCD

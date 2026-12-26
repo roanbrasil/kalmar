@@ -2,9 +2,16 @@
 const translateUi = (() => {
   const labels = new Map();
   for (const row of `
+Contexto|Context|Contexte|Contexto
+Comparar CPU e CUDA|Compare CPU and CUDA|Comparer CPU et CUDA|Comparar CPU y CUDA
+Latência|Latency|Latence|Latencia
+Memória livre / total|Free / total memory|Mémoire libre / totale|Memoria libre / total
+IDs iguais|Matching IDs|Identifiants identiques|IDs iguales
+Reutilizado|Reused|Réutilisé|Reutilizado
+Novo|New|Nouveau|Nuevo
 Gerar texto|Generate text|Générer du texte|Generar texto
 O host recebe pesos e tokens do prompt.|The host receives weights and prompt tokens.|L’hôte reçoit les poids et les jetons du prompt.|El host recibe pesos y tokens del prompt.
-Use o checkpoint desta sessão. Deixe o texto vazio para usar os quatro primeiros tokens.|Use this session’s checkpoint. Leave the prompt blank to use the first four tokens.|Utilisez la sauvegarde de cette session. Laissez le champ vide pour utiliser les quatre premiers jetons.|Usa el checkpoint de esta sesión. Deja el campo vacío para usar los cuatro primeros tokens.
+Use o checkpoint desta sessão. Deixe o texto vazio para usar os primeiros tokens.|Use this session’s checkpoint. Leave the prompt blank to use the first tokens.|Utilisez la sauvegarde de cette session. Laissez le champ vide pour utiliser les premiers jetons.|Usa el checkpoint de esta sesión. Deja el campo vacío para usar los primeros tokens.
 Texto inicial|Prompt|Texte initial|Texto inicial
 Gerar continuação|Generate continuation|Générer la suite|Generar continuación
 Transformer distribuído · NCCL|Distributed Transformer · NCCL|Transformer distribué · NCCL|Transformer distribuido · NCCL

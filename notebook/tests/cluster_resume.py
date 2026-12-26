@@ -6,6 +6,7 @@ from playwright.sync_api import sync_playwright, expect
 from gpu_restart import server
 
 os.environ["KALMAR_SPARK_CHECKS"] = "1"
+context = int(os.environ.get("KALMAR_TEST_CONTEXT", "4"))
 session = "resume-" + uuid4().hex
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path="/usr/bin/google-chrome")
@@ -21,6 +22,7 @@ with sync_playwright() as pw:
             page.fill("#clusterNodes",os.environ["KALMAR_TEST_NODES"])
             page.fill("#clusterSteps","3" if mode else "6")
             page.select_option("#clusterHeads","2")
+            page.select_option("#clusterContext", str(context))
             page.check("#clusterBF")
             page.set_input_files("#clusterData","README.md")
             page.select_option("#clusterCheckpoint",mode)
@@ -30,6 +32,7 @@ with sync_playwright() as pw:
             assert result.ok,result.text()
             data=result.json()
             print(data,flush=True)
+            assert data["context"] == context
             assert data["merges"]>0 and data["maxError"]<1e-4
             expect(page.locator("#clusterStats")).to_contain_text("°C",timeout=10000)
             expect(page.locator("#clusterChart svg")).to_be_visible()
@@ -55,7 +58,7 @@ with sync_playwright() as pw:
                 page.click("#decoderRun")
             result = event.value.json()
             assert result["step"] == 6 and len(result["ids"]) == 16
-            assert result["context"] == (128 if prompt else 4)
+            assert result["context"] == (128 if prompt else context)
             if not prompt:
                 assert result["ids"][0] == data["prediction"]
             expect(page.locator("#decoderText")).to_have_text(result["text"])

@@ -35,7 +35,26 @@ with sync_playwright() as pw:
         assert len(result["ids"]) == 128
         if target:
             assert reference == result["ids"]
+            assert result["cuda"]["totalBytes"] >= result["cuda"]["freeBytes"]
+            assert result["cuda"]["deviceMicros"] > 0
+            assert result["tokensPerSecond"] > 0 and result["latencyMs"] > 0
             expect(page.locator("#decoderSummary")).to_contain_text("CUDA · " + host)
+            samples = []
+            def record(event):
+                if event.url.endswith("/api/generate"):
+                    samples.append(event)
+            page.on("response", record)
+            page.click("#decoderCompare")
+            expect(page.locator("#decoderSummary")).to_contain_text("128/128", timeout=90000)
+            expect(page.locator("#decoderMetrics tr")).to_have_count(4)
+            assert len(samples) == 3
+            assert samples[0].json()["cuda"] is None
+            assert samples[-1].json()["cuda"]["cacheHit"]
+            page.remove_listener("response", record)
+            page.fill("#decoderPrompt", prompt + prompt)
+            with page.expect_response("**/api/generate", timeout=45000) as changed:
+                page.click("#decoderRun")
+            assert not changed.value.json()["cuda"]["cacheHit"]
         else:
             reference = result["ids"]
     assert not errors, errors
