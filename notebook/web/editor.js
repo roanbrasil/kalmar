@@ -626,3 +626,24 @@ async function clusterMetrics() {
     if ($("clusterTrain").disabled && $("compute").open) setTimeout(clusterMetrics, 4000);
   }
 }
+
+async function generateText(button) {
+  const summary = $("decoderSummary");
+  const output = $("decoderText");
+  const count = $("decoderCount");
+  const prompt = $("decoderPrompt");
+  if (!count.reportValidity() || !count.value) return;
+  output.textContent = "";
+  summary.textContent = "CPU…";
+  button.disabled = count.disabled = prompt.disabled = true;
+  try {
+    const r = await api("generate", JSON.stringify({prompt:prompt.value, count:Number(count.value)}));
+    summary.textContent = translateUi("Passos") + " " + r.step + " · " +
+      r.promptTokens + " → " + r.ids.length + " tokens";
+    output.textContent = r.text;
+  } catch (error) {
+    summary.textContent = error.message;
+  } finally {
+    button.disabled = count.disabled = prompt.disabled = false;
+  }
+}

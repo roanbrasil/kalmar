@@ -49,3 +49,9 @@ for _ in 0..300 {
     optimizer.apply(&mut params, &gradients)?;
 }
 ```
+
+## Generate from a checkpoint
+
+1. In **Distributed Transformer · NCCL**, select the root README as a UTF-8 dataset, choose **Create or replace checkpoint** and train on your configured nodes.
+2. Open **Generate text · CPU** in the same session. Enter `Kalmar` and request 16 tokens.
+3. Run the same prompt again. Greedy decoding should return the same continuation without advancing the training step. For the synthetic training dataset use `ABCD` instead.

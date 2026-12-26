@@ -7,8 +7,25 @@ pub(super) struct Corpus {
     pub pieces: Vec<Vec<u8>>,
     pub merges: usize,
 }
+fn merge(ids: &[usize], a: usize, b: usize, token: usize) -> Vec<usize> {
+    let mut next = Vec::new();
+    let mut i = 0;
+    while i < ids.len() {
+        if ids[i] == a && ids.get(i + 1) == Some(&b) {
+            next.push(token);
+            i += 2;
+        } else {
+            next.push(ids[i]);
+            i += 1;
+        }
+    }
+    next
+}
 impl Corpus {
     pub fn new(text: &str) -> Result<Self, String> {
+        Self::fit(text, &mut Vec::new())
+    }
+    fn fit(text: &str, rules: &mut Vec<(usize, usize)>) -> Result<Self, String> {
         if text.is_empty() {
             return Ok(Self {
                 ids: vec![0, 1, 2, 3],
@@ -50,20 +67,10 @@ impl Corpus {
             if freq < 2 {
                 break;
             }
+            rules.push((a, b));
             let token = pieces.len();
             pieces.push([pieces[a].as_slice(), pieces[b].as_slice()].concat());
-            let mut next = Vec::new();
-            let mut i = 0;
-            while i < ids.len() {
-                if ids[i] == a && ids.get(i + 1) == Some(&b) {
-                    next.push(token);
-                    i += 2;
-                } else {
-                    next.push(ids[i]);
-                    i += 1;
-                }
-            }
-            ids = next;
+            ids = merge(&ids, a, b, token);
             merges += 1;
         }
         Ok(Self {
@@ -71,6 +78,53 @@ impl Corpus {
             pieces,
             merges,
         })
+    }
+    /// Recover the original merge order for v2 snapshots, which store pieces
+    /// and tokens but no pair table. Never learn new merges from the prompt.
+    pub fn encode_prompt(&self, prompt: &str) -> Result<Vec<usize>, String> {
+        if !(2..=288).contains(&self.pieces.len())
+            || !(4..=65536).contains(&self.ids.len())
+            || self.merges > 32
+            || self.merges >= self.pieces.len()
+            || self.pieces.iter().any(|p| p.is_empty() || p.len() > 65536)
+        {
+            return Err("Invalid tokenizer".into());
+        }
+        let mut bytes = Vec::new();
+        for &id in &self.ids {
+            let piece = self.pieces.get(id).ok_or("Invalid token")?;
+            if bytes.len() + piece.len() > 65536 {
+                return Err("Invalid corpus".into());
+            }
+            bytes.extend_from_slice(piece);
+        }
+        let mut rules = Vec::new();
+        let text = if self.ids.len() == 4 {
+            ""
+        } else {
+            std::str::from_utf8(&bytes).map_err(|_| "Invalid corpus")?
+        };
+        if *self != Self::fit(text, &mut rules)? {
+            return Err("Invalid vocabulary".into());
+        }
+        if prompt.is_empty() {
+            return Ok(self.ids[..4].to_vec());
+        }
+        let mut table = [None; 256];
+        let base = self.pieces.len() - self.merges;
+        for (id, piece) in self.pieces[..base].iter().enumerate() {
+            table[piece[0] as usize] = Some(id);
+        }
+        let mut tokens = prompt
+            .bytes()
+            .map(|b| {
+                table[b as usize].ok_or("Prompt contains bytes outside the training vocabulary")
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        for (index, (a, b)) in rules.into_iter().enumerate() {
+            tokens = merge(&tokens, a, b, base + index);
+        }
+        Ok(tokens)
     }
     pub fn window(&self, step: usize, rank: usize, nodes: usize) -> [f32; 5] {
         let offset = if self.ids.len() == 4 {
@@ -86,6 +140,8 @@ fn reversible() {
     let text = "café ☀️ café ☀️ café ☀️ café ☀️";
     let c = Corpus::new(text).unwrap();
     assert!(c.merges > 0);
+    assert_eq!(c.encode_prompt(text).unwrap(), c.ids);
+    assert!(c.encode_prompt("z").is_err());
     assert_eq!(
         c.ids
             .iter()

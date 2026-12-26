@@ -2,6 +2,10 @@
 const translateUi = (() => {
   const labels = new Map();
   for (const row of `
+Gerar texto · CPU|Generate text · CPU|Générer du texte · CPU|Generar texto · CPU
+Use o checkpoint desta sessão. Deixe o texto vazio para usar os quatro primeiros tokens.|Use this session’s checkpoint. Leave the prompt blank to use the first four tokens.|Utilisez la sauvegarde de cette session. Laissez le champ vide pour utiliser les quatre premiers jetons.|Usa el checkpoint de esta sesión. Deja el campo vacío para usar los cuatro primeros tokens.
+Texto inicial|Prompt|Texte initial|Texto inicial
+Gerar continuação|Generate continuation|Générer la suite|Generar continuación
 Transformer distribuído · NCCL|Distributed Transformer · NCCL|Transformer distribué · NCCL|Transformer distribuido · NCCL
 Sem arquivo, use dados sintéticos. O treino envia janelas de tokens aos nós. O checkpoint local inclui o texto tokenizado.|Without a file, training uses synthetic data. Nodes receive token windows. Local checkpoints include the tokenized text.|Sans fichier, les données sont synthétiques. Les nœuds reçoivent des séquences de jetons. La sauvegarde locale inclut le texte tokenisé.|Sin archivo se usan datos sintéticos. Los nodos reciben secuencias de tokens. La copia local incluye el texto tokenizado.
 Sem checkpoint|No checkpoint|Sans sauvegarde|Sin guardar

@@ -349,3 +349,62 @@ fn validate() {
     assert!(Job::parse(br#"{"nodes":[["a","eth0"],["b","eth;id"]],"steps":1}"#).is_err());
     assert!(Job::parse(br#"{"nodes":[["a","eth0"],["b","eth1"]],"steps":128}"#).is_ok());
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Prompt {
+    prompt: String,
+    count: usize,
+}
+
+/// Read a completed snapshot without opening SSH or changing training state.
+pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
+    if body.len() > 32768 {
+        return Err("Request too large".into());
+    }
+    let Prompt { prompt, count } =
+        serde_json::from_slice(body).map_err(|_| "Invalid inference request")?;
+    if prompt.len() > 4096 || !(1..=128).contains(&count) {
+        return Err("Use at most 4096 prompt bytes and 1–128 tokens".into());
+    }
+    let path = format!("{session}.decoder-v2");
+    let mut file = std::fs::File::open(path).map_err(|_| "No saved decoder in this session")?;
+    let mut data = Vec::new();
+    Read::by_ref(&mut file)
+        .take(2097153)
+        .read_to_end(&mut data)
+        .map_err(|_| "Cannot read checkpoint")?;
+    if data.len() > 2097152 {
+        return Err("Invalid checkpoint size".into());
+    }
+    let s: Snapshot = serde_json::from_slice(&data).map_err(|_| "Invalid checkpoint")?;
+    if s.version != 2
+        || !matches!(s.heads, 1 | 2 | 4)
+        || s.state.len() != decoder::STATE
+        || s.state.iter().any(|v| !v.is_finite())
+    {
+        return Err("Invalid model state".into());
+    }
+    let mut context = s.corpus.encode_prompt(&prompt)?;
+    let input = context.len();
+    let mut bytes = Vec::new();
+    for _ in 0..count {
+        let window = &context[context.len().saturating_sub(4)..];
+        let id = decoder::predict(
+            s.state[..decoder::PARAMS].try_into().unwrap(),
+            s.heads,
+            s.bf16,
+            s.corpus.pieces.len(),
+            window,
+        );
+        let piece = &s.corpus.pieces[id];
+        if bytes.len() + piece.len() > 65536 {
+            return Err("Generated text exceeds 64 KiB".into());
+        }
+        bytes.extend_from_slice(piece);
+        context.push(id);
+    }
+    Ok(
+        json!({"text":String::from_utf8_lossy(&bytes),"ids":&context[input..],"promptTokens":input,"step":s.step,"heads":s.heads}),
+    )
+}

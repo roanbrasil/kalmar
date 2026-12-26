@@ -38,5 +38,26 @@ with sync_playwright() as pw:
             else:
                 assert history==data["losses"]
             page.close()
+    # Reopen without SSH and verify that generation neither trains nor rewrites the file.
+    os.environ["KALMAR_SPARK_CHECKS"] = "0"
+    state = Path(".kalmar/"+session+".json.decoder-v2")
+    original = state.read_bytes()
+    with server(session,"--cpu") as url:
+        page = browser.new_page()
+        page.goto(url)
+        page.wait_for_selector("article")
+        page.click("#status")
+        page.click("#decoderPanel summary")
+        for prompt in ["", "Kalmar"]:
+            page.fill("#decoderPrompt", prompt)
+            with page.expect_response("**/api/generate") as event:
+                page.click("#decoderRun")
+            result = event.value.json()
+            assert result["step"] == 6 and len(result["ids"]) == 16
+            if not prompt:
+                assert result["ids"][0] == data["prediction"]
+            expect(page.locator("#decoderText")).to_have_text(result["text"])
+        assert state.read_bytes() == original
+        page.close()
     browser.close()
 Path(".kalmar/"+session+".json.decoder-v2").unlink()
