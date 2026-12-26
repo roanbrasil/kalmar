@@ -227,8 +227,20 @@ Use `python3 -B notebook/tests/cluster.py` with the four SSH environment variabl
 
 ### Generate text from a saved decoder
 
-Open the device panel and select **Generate text · CPU**. This runs on the coordinator, even when SSH is disabled or the remote nodes are offline. Start the same session you used for training. A saved `.decoder-v2` checkpoint is required.
+Open the device panel and select **Generate text**. The default CPU option runs on the coordinator, even when SSH is disabled or the remote nodes are offline. Start the same session you used for training. A saved `.decoder-v2` checkpoint is required.
 
 Leave the prompt blank to reuse the first four training tokens or enter up to 4096 UTF-8 bytes. Select 1–128 tokens and click **Generate continuation**. The panel displays only the continuation. It reconstructs the original BPE merges, rejects bytes outside the training alphabet and greedily selects the most likely token at each step. The default four-token context slides forward after each prediction. The decoder recomputes positions and cached projections for each new window. Enable **KV cache · 128 tokens** for experimental CPU decoding. Each request retains the latest 128 key and value pairs and uses cyclic positions. Training still uses four tokens, so longer contexts can change predictions and may reduce accuracy. Partial UTF-8 sequences may appear as replacement characters.
 
 Inference reads the checkpoint without changing the saved optimizer or step count. It does not submit another training job.
+
+#### Generate on a remote CUDA device
+
+Build the current `rank` and `decoder.ptx` as described above. Copy both into `~/.local/lib/kalmar/infer-v1/` on the selected host. Keep the NCCL runtime in the sibling `nccl-v1` directory. Start the coordinator with `KALMAR_SPARK_CHECKS=1` and reopen the session that holds the checkpoint.
+
+In **Generate text**, choose **CUDA · SSH** and enter a trusted SSH alias, hostname or IPv4 address. Each request sends model weights, model configuration, prompt length and the last 128 token IDs to that host. The kernel keeps the KV cache on the first visible GPU during generation and returns token IDs. A failed remote request displays an error. Select CPU explicitly to retry locally.
+
+This single-thread reference kernel tests correctness. SSH startup and kernel loading can dominate runtime for small prompts. The cache expires after each request. To compare 128 generated IDs with CPU in Chrome, use a synthetic ABCD checkpoint and substitute your session file and SSH alias.
+
+```bash
+python3 -B notebook/tests/decoder_cuda.py .kalmar/SESSION.url HOST ABCD
+```

@@ -627,6 +627,14 @@ async function clusterMetrics() {
   }
 }
 
+function decoderDevice() {
+  const remote = $("decoderBackend").value === "cuda";
+  $("decoderRemote").hidden = !remote;
+  $("decoderHost").required = remote;
+  $("decoderExtended").disabled = remote;
+  if (remote) $("decoderExtended").checked = true;
+}
+
 async function generateText(button) {
   const summary = $("decoderSummary");
   const output = $("decoderText");
@@ -634,16 +642,22 @@ async function generateText(button) {
   const prompt = $("decoderPrompt");
   if (!count.reportValidity() || !count.value) return;
   output.textContent = "";
-  summary.textContent = "CPU…";
+  const remote = $("decoderBackend").value === "cuda";
+  if (remote && !$("decoderHost").reportValidity()) return;
+  const host = remote ? $("decoderHost").value.trim() : undefined;
+  summary.textContent = remote ? "CUDA · SSH…" : "CPU…";
+  $("decoderBackend").disabled = $("decoderHost").disabled = $("decoderExtended").disabled = true;
   button.disabled = count.disabled = prompt.disabled = true;
   try {
-    const r = await api("generate", JSON.stringify({prompt:prompt.value, count:Number(count.value), extended:$("decoderExtended").checked}));
-    summary.textContent = translateUi("Passos") + " " + r.step + " · " +
+    const r = await api("generate", JSON.stringify({prompt:prompt.value, count:Number(count.value), host, extended:$("decoderExtended").checked}));
+    summary.textContent = (r.host ? "CUDA · " + r.host : "CPU") + " · " + translateUi("Passos") + " " + r.step + " · " +
       r.promptTokens + " → " + r.ids.length + " tokens · " + r.context + " ctx";
     output.textContent = r.text;
   } catch (error) {
     summary.textContent = error.message;
   } finally {
     button.disabled = count.disabled = prompt.disabled = false;
+    $("decoderBackend").disabled = $("decoderHost").disabled = false;
+    decoderDevice();
   }
 }

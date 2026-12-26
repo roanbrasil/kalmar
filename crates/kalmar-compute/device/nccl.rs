@@ -30,6 +30,9 @@ extern "C" {
     fn cudaFree(p: *mut c_void) -> i32;
 }
 fn main() -> std::io::Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("generate") {
+        return unsafe { generate() };
+    }
     let training = std::env::args().nth(1).as_deref() == Some("decoder");
     let mut args = std::env::args()
         .skip(if training { 2 } else { 1 })
@@ -215,4 +218,71 @@ unsafe fn run_decoder(
     assert_eq!(cuModuleUnload(module), 0);
     state.drain(decoder::STATE..decoder::CONFIG + 259);
     Ok(state)
+}
+
+// One request per process. Keep weights and the entire decode loop on device.
+unsafe fn generate() -> std::io::Result<()> {
+    let mut data = vec![0f32; decoder::OUTPUT + 128];
+    for x in &mut data[..decoder::OUTPUT] {
+        let mut b = [0; 4];
+        std::io::stdin().read_exact(&mut b)?;
+        *x = f32::from_le_bytes(b);
+    }
+    let cfg = &data[decoder::PARAMS..];
+    let count = cfg[4] as usize;
+    assert!(
+        matches!(cfg[0] as usize, 1 | 2 | 4)
+            && (1..=288).contains(&(cfg[2] as usize))
+            && (1..=4096).contains(&(cfg[3] as usize))
+            && (1..=128).contains(&count)
+    );
+    assert!(cfg[5..133]
+        .iter()
+        .all(|&x| x >= 0. && x < cfg[2] && x < 288.));
+    let mut p = null_mut();
+    let bytes = data.len() * 4;
+    assert_eq!(cudaMalloc(&mut p, bytes), 0);
+    assert_eq!(cudaMemcpy(p, data.as_ptr().cast(), bytes, 1), 0);
+    let mut module = null_mut();
+    let mut f = null_mut();
+    let path = std::env::current_exe()?.with_file_name("decoder.ptx");
+    let path = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+    assert_eq!(cuModuleLoad(&mut module, path.as_ptr().cast()), 0);
+    assert_eq!(
+        cuModuleGetFunction(&mut f, module, c"generate".as_ptr().cast()),
+        0
+    );
+    let mut args = [(&mut p as *mut Handle).cast()];
+    assert_eq!(
+        cuLaunchKernel(
+            f,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            0,
+            null_mut(),
+            args.as_mut_ptr(),
+            null_mut()
+        ),
+        0
+    );
+    let mut ids = vec![0f32; count];
+    assert_eq!(
+        cudaMemcpy(
+            ids.as_mut_ptr().cast(),
+            p.cast::<f32>().add(decoder::OUTPUT).cast(),
+            count * 4,
+            2
+        ),
+        0
+    );
+    assert_eq!(cuModuleUnload(module), 0);
+    assert_eq!(cudaFree(p), 0);
+    for id in ids {
+        std::io::stdout().write_all(&(id as u32).to_le_bytes())?;
+    }
+    Ok(())
 }

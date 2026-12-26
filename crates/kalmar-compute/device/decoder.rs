@@ -212,13 +212,24 @@ pub fn predict(
         .max_by(|&i, &j| model.logits(z, i).0.total_cmp(&model.logits(z, j).0))
         .unwrap()
 }
-#[cfg(not(target_arch = "nvptx64"))]
 pub fn cached_tokens<'a>(
     weights: &'a [f32; PARAMS],
     heads: usize,
     bf: bool,
     vocab: usize,
     prompt: &[usize],
+) -> impl Iterator<Item = usize> + 'a {
+    let start = prompt.len().saturating_sub(128);
+    continuation(weights, heads, bf, vocab, &prompt[start..], start)
+}
+
+fn continuation<'a>(
+    weights: &'a [f32; PARAMS],
+    heads: usize,
+    bf: bool,
+    vocab: usize,
+    prompt: &[usize],
+    offset: usize,
 ) -> impl Iterator<Item = usize> + 'a {
     let model = Model {
         weights,
@@ -229,16 +240,16 @@ pub fn cached_tokens<'a>(
     };
     let mut keys = [[ZERO; 4]; 128];
     let mut values = keys;
-    let start = prompt.len().saturating_sub(128);
+
     let mut z = [ZERO; 4];
-    for (t, &token) in prompt.iter().enumerate().skip(start) {
-        z = model.step(token, t, &mut keys, &mut values);
+    for (t, &token) in prompt.iter().enumerate() {
+        z = model.step(token, offset + t, &mut keys, &mut values);
     }
-    let mut t = prompt.len();
+    let mut t = offset + prompt.len();
     core::iter::from_fn(move || {
         let id = (0..vocab)
             .max_by(|&i, &j| model.logits(z, i).0.total_cmp(&model.logits(z, j).0))
-            .unwrap();
+            .unwrap_or(0);
         z = model.step(id, t, &mut keys, &mut values);
         t += 1;
         Some(id)
@@ -346,5 +357,31 @@ fn derivative() {
             w[i] += 0.001;
             assert!((d - (a - b) / 0.002).abs() < 0.0003);
         }
+    }
+}
+
+// Wire layout: weights, heads, BF16, vocabulary, prompt length, count,
+// last 128 input IDs, then space for 128 output IDs.
+pub const OUTPUT: usize = PARAMS + 5 + 128;
+#[cfg(target_arch = "nvptx64")]
+#[no_mangle]
+pub unsafe extern "ptx-kernel" fn generate(state: *mut f32) {
+    let cfg = state.add(PARAMS);
+    let len = *cfg.add(3) as usize;
+    let n = len.min(128);
+    let mut prompt = [0usize; 128];
+    for (i, id) in prompt.iter_mut().take(n).enumerate() {
+        *id = *cfg.add(5 + i) as usize;
+    }
+    let stream = continuation(
+        &*(state as *const [f32; PARAMS]),
+        *cfg as usize,
+        *cfg.add(1) != 0.,
+        *cfg.add(2) as usize,
+        &prompt[..n],
+        len - n,
+    );
+    for (i, id) in stream.take(*cfg.add(4) as usize).enumerate() {
+        *state.add(OUTPUT + i) = id as f32;
     }
 }

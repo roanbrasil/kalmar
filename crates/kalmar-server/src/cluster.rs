@@ -354,17 +354,97 @@ fn validate() {
 #[serde(deny_unknown_fields)]
 struct Prompt {
     #[serde(default)]
+    host: Option<String>,
+    #[serde(default)]
     extended: bool,
     prompt: String,
     count: usize,
 }
 
-/// Read a completed snapshot without opening SSH or changing training state.
+fn cuda_tokens(
+    host: &str,
+    s: &Snapshot,
+    ids: &[usize],
+    count: usize,
+) -> Result<Vec<usize>, String> {
+    if std::env::var("KALMAR_SPARK_CHECKS").as_deref() != Ok("1") {
+        return Err("SSH disabled. Start with KALMAR_SPARK_CHECKS=1".into());
+    }
+    let host = super::gpu::target(host.as_bytes())?;
+    let mut packet = s.state[..decoder::PARAMS].to_vec();
+    packet.extend([
+        s.heads as f32,
+        u8::from(s.bf16) as f32,
+        s.corpus.pieces.len() as f32,
+        ids.len() as f32,
+        count as f32,
+    ]);
+    packet.extend(
+        ids[ids.len().saturating_sub(128)..]
+            .iter()
+            .map(|&id| id as f32),
+    );
+    packet.resize(decoder::OUTPUT, 0.);
+    let mut rank = Rank(
+        Command::new("timeout")
+            .args([
+                "35",
+                "ssh",
+                "-T",
+                "-oBatchMode=yes",
+                "-oClearAllForwardings=yes",
+                "-oConnectTimeout=4",
+                "--",
+                host,
+                "timeout 25 ~/.local/lib/kalmar/infer-v1/rank generate",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|_| "Cannot start SSH")?,
+    );
+    rank.0
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(
+            &packet
+                .into_iter()
+                .flat_map(f32::to_le_bytes)
+                .collect::<Vec<_>>(),
+        )
+        .map_err(|_| "CUDA input failed")?;
+    let mut output = Vec::new();
+    rank.0
+        .stdout
+        .take()
+        .unwrap()
+        .take((4 * count + 1) as u64)
+        .read_to_end(&mut output)
+        .map_err(|_| "CUDA output failed")?;
+    if output.len() != 4 * count || !rank.0.wait().is_ok_and(|s| s.success()) {
+        return Err("CUDA generation failed. Check SSH and infer-v1 installation".into());
+    }
+    output
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| {
+            let id = u32::from_le_bytes(*b) as usize;
+            (id < s.corpus.pieces.len())
+                .then_some(id)
+                .ok_or_else(|| "Invalid CUDA token".into())
+        })
+        .collect()
+}
+
+/// Read a completed snapshot without changing training state.
 pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
     if body.len() > 32768 {
         return Err("Request too large".into());
     }
     let Prompt {
+        host,
         prompt,
         count,
         extended,
@@ -393,7 +473,11 @@ pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
     let mut context = s.corpus.encode_prompt(&prompt)?;
     let input = context.len();
     let mut bytes = Vec::new();
-    let mut cache = extended.then(|| {
+    let remote = host
+        .as_deref()
+        .map(|h| cuda_tokens(h, &s, &context, count))
+        .transpose()?;
+    let mut cache = (extended && remote.is_none()).then(|| {
         decoder::cached_tokens(
             s.state[..decoder::PARAMS].try_into().unwrap(),
             s.heads,
@@ -402,9 +486,11 @@ pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
             &context,
         )
     });
-    for _ in 0..count {
+    for index in 0..count {
         let window = &context[context.len().saturating_sub(4)..];
-        let id = if let Some(stream) = &mut cache {
+        let id = if let Some(ids) = &remote {
+            ids[index]
+        } else if let Some(stream) = &mut cache {
             stream.next().unwrap()
         } else {
             decoder::predict(
@@ -423,6 +509,6 @@ pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
         context.push(id);
     }
     Ok(
-        json!({"context":if extended {128} else {4},"text":String::from_utf8_lossy(&bytes),"ids":&context[input..],"promptTokens":input,"step":s.step,"heads":s.heads}),
+        json!({"host":host,"context":if extended || remote.is_some() {128} else {4},"text":String::from_utf8_lossy(&bytes),"ids":&context[input..],"promptTokens":input,"step":s.step,"heads":s.heads}),
     )
 }

@@ -637,12 +637,16 @@
       <pre id="sparkReport" style="white-space:pre-wrap" aria-live="polite"></pre>
     </div>
     <details id="decoderPanel">
-      <summary>Gerar texto · CPU</summary>
+      <summary>Gerar texto</summary>
       <p>Use o checkpoint desta sessão. Deixe o texto vazio para usar os quatro primeiros tokens.</p>
       <label>Texto inicial
         <textarea id="decoderPrompt" rows="3" maxlength="4096" style="display:block;width:100%;box-sizing:border-box"></textarea>
       </label>
       <label>Tokens <input type="number" id="decoderCount" min="1" max="128" value="16"></label>
+      <select id="decoderBackend" aria-label="Backend" onchange="decoderDevice()"><option>CPU</option><option value="cuda">CUDA · SSH</option></select>
+      <label id="decoderRemote" hidden>Host SSH <input id="decoderHost" maxlength="253" autocomplete="off">
+        <span>O host recebe pesos e tokens do prompt.</span>
+      </label>
       <label><input type="checkbox" id="decoderExtended"> KV cache · 128 tokens (β)</label>
       <button id="decoderRun" onclick="generateText(this)">Gerar continuação</button>
       <p id="decoderSummary" role="status"></p>

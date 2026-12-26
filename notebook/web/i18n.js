@@ -2,7 +2,8 @@
 const translateUi = (() => {
   const labels = new Map();
   for (const row of `
-Gerar texto · CPU|Generate text · CPU|Générer du texte · CPU|Generar texto · CPU
+Gerar texto|Generate text|Générer du texte|Generar texto
+O host recebe pesos e tokens do prompt.|The host receives weights and prompt tokens.|L’hôte reçoit les poids et les jetons du prompt.|El host recibe pesos y tokens del prompt.
 Use o checkpoint desta sessão. Deixe o texto vazio para usar os quatro primeiros tokens.|Use this session’s checkpoint. Leave the prompt blank to use the first four tokens.|Utilisez la sauvegarde de cette session. Laissez le champ vide pour utiliser les quatre premiers jetons.|Usa el checkpoint de esta sesión. Deja el campo vacío para usar los cuatro primeros tokens.
 Texto inicial|Prompt|Texte initial|Texto inicial
 Gerar continuação|Generate continuation|Générer la suite|Generar continuación
