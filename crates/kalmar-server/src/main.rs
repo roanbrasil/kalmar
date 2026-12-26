@@ -32,6 +32,9 @@ struct App {
     startup_error: Mutex<Option<String>>,
     pending: Mutex<Option<Arc<AtomicBool>>>,
     doc: Mutex<Value>,
+    active: Mutex<std::time::Instant>,
+    // Held by every request in progress, including work outside the kernel.
+    requests: Arc<()>,
 }
 impl App {
     fn open_kernel(&self, gpu: bool) -> Result<Kernel, String> {
@@ -65,7 +68,7 @@ impl App {
         }
     }
 
-    fn switch(self: &Arc<Self>, gpu: bool) -> Result<(), String> {
+    fn switch(self: &Arc<Self>, to_gpu: bool) -> Result<(), String> {
         use std::sync::mpsc::{sync_channel, RecvTimeoutError};
         use std::time::{Duration, Instant};
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -75,19 +78,26 @@ impl App {
             if pending.is_some() {
                 return Err("Device change already in progress".into());
             }
-            self.preferred_gpu.store(gpu, Ordering::Release);
-            if self.gpu.load(Ordering::Acquire) == gpu && active.is_some() {
+            self.preferred_gpu.store(to_gpu, Ordering::Release);
+            if self.gpu.load(Ordering::Acquire) == to_gpu && active.is_some() {
                 return Ok(());
             }
             *pending = Some(cancelled.clone());
+        }
+        if let Some(problem) = to_gpu.then(gpu::driver_problem).flatten() {
+            let mut slot = self.pending.lock().unwrap();
+            if slot.as_ref().is_some_and(|v| Arc::ptr_eq(v, &cancelled)) {
+                slot.take();
+            }
+            return Err(problem);
         }
         // Build in isolation. A hung Docker daemon must never hold the live kernel lock.
         let app = self.clone();
         let (tx, rx) = sync_channel(1);
         let flag = cancelled.clone();
         std::thread::spawn(move || {
-            let prefix = if gpu { "kalmar-run-" } else { "cpu-" };
-            let result = Kernel::start(format!("{prefix}{}", id()), gpu, &app.libs, flag);
+            let prefix = if to_gpu { "kalmar-run-" } else { "cpu-" };
+            let result = Kernel::start(format!("{prefix}{}", id()), to_gpu, &app.libs, flag);
             let _ = tx.send(result);
         });
         let began = Instant::now();
@@ -96,7 +106,7 @@ impl App {
                 break Err("Device change cancelled".to_string());
             }
             if began.elapsed() >= Duration::from_secs(15) {
-                break Err(if gpu {
+                break Err(if to_gpu {
                     "Docker/NVIDIA did not start within 15 s. Check docker info and nvidia-smi."
                 } else {
                     "CPU kernel timed out after 15 s."
@@ -124,11 +134,17 @@ impl App {
         let mut active = active.unwrap();
         next.set_stop(self.stop.clone());
         let old = active.replace(next);
-        self.gpu.store(gpu, Ordering::Release);
+        self.gpu.store(to_gpu, Ordering::Release);
         drop(slot);
         drop(active);
         std::thread::spawn(move || drop(old));
         Ok(())
+    }
+    fn close(&self) {
+        self.cancel_switch();
+        self.stop.store(true, Ordering::Relaxed);
+        // A poisoned lock must not keep the kernel alive.
+        *self.kernel.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
     fn ensure_kernel(&self, lock: &mut Option<Kernel>) -> Result<(), String> {
         if lock.is_none() {
@@ -175,6 +191,7 @@ async fn api(
     if headers.get("x-kalmar-key").and_then(|k| k.to_str().ok()) != Some(&app.key) {
         return Err((StatusCode::FORBIDDEN, "Chave inválida".into()));
     }
+    *app.active.lock().unwrap() = std::time::Instant::now();
     // Opening the page can race CUDA validation. Never create a second CPU
     // kernel, or return an interim placement to a client caching /warm.
     if matches!(
@@ -184,7 +201,9 @@ async fn api(
         let mut ready = app.ready.subscribe();
         ready.wait_for(|v| *v).await.map_err(bad)?;
     }
+    let request = app.requests.clone();
     tokio::task::spawn_blocking(move || {
+        let _request = request;
         match op.as_str() {
             "files" | "deletefile" => {
                 let mut lock=app.kernel.try_lock().map_err(|_|bad("Kernel ocupado"))?;
@@ -203,15 +222,21 @@ async fn api(
                 return Ok(Json(metrics::sample(name)));
             }
             "device" => {
-                let gpu = match body.as_ref() {
+                let to_gpu = match body.as_ref() {
                     b"gpu" => true,
                     b"cpu" => false,
                     _ => return Err(bad("Dispositivo inválido")),
                 };
-                app.switch(gpu).map_err(bad)?;
+                if let Err(e) = app.switch(to_gpu) {
+                    // Keep the reason so a reloaded page still explains the CPU kernel.
+                    if to_gpu && !app.gpu.load(Ordering::Acquire) && app.preferred() == "gpu" {
+                        *app.startup_error.lock().unwrap() = Some(e.clone());
+                    }
+                    return Err(bad(e));
+                }
                 *app.startup_error.lock().unwrap()=None;
-                if let Err(e) = app.remember_device(gpu){eprintln!("Could not persist device preference: {e}");}
-                return Ok(Json(json!({"gpu":gpu})));
+                if let Err(e) = app.remember_device(to_gpu){eprintln!("Could not persist device preference: {e}");}
+                return Ok(Json(json!({"gpu":to_gpu})));
             }
             "canceldevice" => {
                 app.cancel_switch();
@@ -226,7 +251,7 @@ async fn api(
             "methods" => return Ok(Json(editor::methods())),
             "load" => {
                 return Ok(Json(
-                    json!({"doc":app.doc.lock().unwrap().clone(),"gpu":app.gpu.load(Ordering::Acquire),"preferred":app.preferred(),"nativeCuda":Kernel::native_cuda(),"sparkChecks":env::var("KALMAR_SPARK_CHECKS").as_deref()==Ok("1")}),
+                    json!({"doc":app.doc.lock().unwrap().clone(),"gpu":app.gpu.load(Ordering::Acquire),"preferred":app.preferred(),"startupError":app.startup_error.lock().unwrap().clone(),"nativeCuda":Kernel::native_cuda(),"sparkChecks":env::var("KALMAR_SPARK_CHECKS").as_deref()==Ok("1")}),
                 ))
             }
             "save" => {
@@ -341,7 +366,15 @@ async fn api(
             k.eval(std::str::from_utf8(&body).map_err(bad)?)
         };
         match result {
-            Ok((ok, out)) => Ok(Json(json!({"ok":ok,"out":out}))),
+            Ok((ok, out)) => {
+                let used = k.device_use().cloned();
+                Ok(Json(json!({"ok":ok,"out":out,"device":{
+                    "kernel":if app.gpu.load(Ordering::Acquire) {"gpu"} else {"cpu"},
+                    "operations":used.as_ref().map(|u| u.operations),
+                    "names":used.as_ref().map(|u| u.names.clone()).unwrap_or_default(),
+                    "remote":used.is_some_and(|u| u.remote)
+                }})))
+            }
             Err(e) => {
                 *lock = None;
                 Err(bad(e))
@@ -400,8 +433,11 @@ async fn main() -> std::io::Result<()> {
         ready: tokio::sync::watch::channel(false).0,
         startup_error: Mutex::new(None),
         pending: Mutex::new(None),
+        active: Mutex::new(std::time::Instant::now()),
+        requests: Arc::default(),
     };
     let app = Arc::new(app);
+    let closing = app.clone();
     let background = app.clone();
     std::thread::spawn(move || {
         if prefer_gpu {
@@ -430,8 +466,8 @@ async fn main() -> std::io::Result<()> {
             get(|| async { Html(include_str!("../../../notebook/web/index.html")) }),
         )
         .route(
-            "/transformer.irstnb",
-            get(|| async { include_str!("../../../notebook/samples/transformer.irstnb") }),
+            "/transformer.irsnb",
+            get(|| async { include_str!("../../../notebook/samples/transformer.irsnb") }),
         )
         .route(
             "/editor.js",
@@ -509,5 +545,44 @@ async fn main() -> std::io::Result<()> {
         .route("/api/{op}", post(api))
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
         .with_state(app);
-    axum::serve(socket, routes).await
+    // Leaving on a signal without dropping the kernel would orphan its process,
+    // container and upload directory.
+    tokio::select! {
+        result = async { axum::serve(socket, routes).await } => result?,
+        _ = terminated() => {}
+        _ = idle(closing.clone()) => println!("Idle session closed"),
+    }
+    let ended = tokio::task::spawn_blocking(move || closing.close());
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(12), ended).await;
+    std::process::exit(0)
+}
+
+async fn terminated() {
+    use tokio::signal::unix::{signal, SignalKind};
+    match signal(SignalKind::terminate()) {
+        Ok(mut term) => {
+            tokio::select! { _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
+        }
+        Err(_) => std::future::pending().await,
+    }
+}
+
+/// Opt-in, like Jupyter's shutdown_no_activity_timeout. A running cell is activity.
+async fn idle(app: Arc<App>) {
+    let minutes = env::var("KALMAR_IDLE_MINUTES")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|&v| v > 0);
+    let Some(minutes) = minutes else {
+        return std::future::pending().await;
+    };
+    let limit = std::time::Duration::from_secs(minutes.saturating_mul(60));
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+        if Arc::strong_count(&app.requests) > 1 {
+            *app.active.lock().unwrap() = std::time::Instant::now();
+        } else if app.active.lock().unwrap().elapsed() >= limit {
+            return;
+        }
+    }
 }

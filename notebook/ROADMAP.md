@@ -1,6 +1,6 @@
 # Kalmar Saturn Rustbook
 
-O formato de notebook é exclusivamente `.irstnb`. As referências abaixo orientam a experiência do editor Rust. Os itens da coluna de entrega estão pendentes.
+O formato de notebook é exclusivamente `.irsnb`. As referências abaixo orientam a experiência do editor Rust. Os itens da coluna de entrega estão pendentes.
 
 | Onda | Área | Estado atual | Próxima entrega e teste de aceitação |
 |---|---|---|---|

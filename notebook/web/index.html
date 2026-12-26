@@ -460,7 +460,7 @@
       <pre id="variables" aria-live="polite"></pre>
       <div id="tensors"></div>
       <div id="capture"></div>
-      <div id="snapshotHint">Cópias locais · fora do arquivo .irstnb</div>
+      <div id="snapshotHint">Cópias locais · fora do arquivo .irsnb</div>
       <div id="snapshots"></div>
       <output id="snapshotMessage" role="status"></output>
     </details>
@@ -496,7 +496,7 @@
       </p>
     </div>
     <input hidden id="upload" type="file" accept=".csv,.parquet" />
-    <input hidden id="openfile" type="file" accept=".irstnb" />
+    <input hidden id="openfile" type="file" accept=".irsnb,.irstnb" />
     <button id="lower" onclick="palette()">
       Pesquisar comandos <kbd>Ctrl K</kbd>
     </button>
@@ -517,8 +517,8 @@
           id="saved"
           role="status"
         ></span>
-        <button id="openNotebook" class="primary" onclick="$('openfile').click()" title="Carregar notebook .irstnb do computador">Abrir notebook</button>
-        <button class="saveButton" onclick="downloadBook()">Baixar .irstnb</button>
+        <button id="openNotebook" class="primary" onclick="$('openfile').click()" title="Carregar notebook .irsnb do computador">Abrir notebook</button>
+        <button class="saveButton" onclick="downloadBook()">Baixar .irsnb</button>
         <button onclick="$('compute').showModal()">Computação</button>
         <button class="shareButton" onclick="share()">Compartilhar</button>
       </header>
@@ -592,6 +592,10 @@
       <p>Use Esc para selecionar uma célula e Enter para editá-la.</p>
       <div id="keymap"></div>
     </dialog>
+    <div id="gpuAlert" role="alert" hidden>
+      <span></span>
+      <button onclick="openDevice()">Computação</button>
+    </div>
     <div id="msg"></div>
     <div id="book"></div>
   </main>
@@ -600,11 +604,11 @@
     <h2>Computação</h2>
     <h3>Kernel Rust local</h3>
     <p>GPU habilita as funções CUDA. Código Rust comum continua na CPU.</p>
-    <select id="device" aria-label="Kernel local">
+    <select id="device" aria-label="Kernel local" onchange="switchDevice()">
       <option value="cpu">CPU local</option>
       <option value="gpu">GPU NVIDIA local</option>
     </select>
-    <button id="applyDevice" onclick="switchDevice()">Aplicar</button>
+    <button id="applyDevice" hidden onclick="switchDevice()">Aplicar</button>
     <button id="cancelDevice" hidden>Cancelar troca</button>
     <p id="deviceMessage" role="status"></p><output id="utilization"></output>
     <div id="sparkChecks" hidden>
@@ -936,6 +940,7 @@ for _ in 0..10 {
       nativeCuda = false,
       requestedDevice = "cpu",
       gpuMode = false,
+      gpuProblem = "",
       writing = false,
       dirty = false,
       epoch = 0;
@@ -977,7 +982,9 @@ for _ in 0..10 {
     function openDevice() {
       if (!$("applyDevice").disabled) {
         $("device").value = requestedDevice;
-        $("deviceMessage").textContent = translateUi("Kernel ativo") + " · " + (gpuMode ? "GPU" : "CPU");
+        $("deviceMessage").textContent = translateUi("Kernel ativo") + " · " + (gpuMode ? "GPU" : "CPU") +
+          (gpuProblem ? " · " + gpuProblem : "");
+        syncDevice();
       }
       $("compute").showModal();
       $("device").focus();
@@ -987,6 +994,7 @@ for _ in 0..10 {
       statusLabel.textContent = v
         ? "◌ Executando…"
         : "● Rust  ·  " + (gpuMode ? "GPU" : "CPU");
+      showGpuProblem();
     }
     const transformerName = "Transformer · encoder e decoder";
     function replace(title, cells, metadata, example = null, revision = null) {
@@ -1035,10 +1043,10 @@ for _ in 0..10 {
     async function tutorial() {
       if (doc?.examples?.[transformerName])
         return replace(transformerName, [], undefined, transformerName);
-      const response = await fetch("/transformer.irstnb");
+      const response = await fetch("/transformer.irsnb");
       if (!response.ok) throw Error("Exemplo indisponível");
       const data = await response.json();
-      replace(transformerName, importIrstnb(data), data.metadata, transformerName);
+      replace(transformerName, importIrsnb(data), data.metadata, transformerName);
     }
     for (const [i, name] of Object.keys(examples).entries()) {
       let b = el("button", String(i + 1).padStart(2, "0") + "　" + name);
@@ -1075,7 +1083,8 @@ for _ in 0..10 {
             gpuMode = r.gpu;
             requestedDevice = r.preferred;
             $("device").value = requestedDevice;
-            if (r.startupError) notice("GPU · " + r.startupError + " · " + translateUi("Kernel ativo") + " · CPU");
+            setGpuProblem(gpuMode ? "" : r.startupError);
+            syncDevice();
           }
           return true;
         })
@@ -1553,6 +1562,7 @@ for _ in 0..10 {
         c.num != null
           ? "[" + c.num + "]" + (c.time == null ? "" : "　" + c.time + " ms")
           : "[ ]";
+      if (c.num != null) deviceBadge(a.querySelector("span"), c.device);
       let o = a.querySelector("output");
       o.replaceChildren();
       o.classList.toggle("err", c.ok === false);
@@ -1830,10 +1840,10 @@ for _ in 0..10 {
       }
     };
     function downloadBook(clean = false) {
-      const data = JSON.stringify(exportIrstnb(doc, clean), null, 2);
+      const data = JSON.stringify(exportIrsnb(doc, clean), null, 2);
       let a = el("a");
       a.href = URL.createObjectURL(new Blob([data]));
-      a.download = (doc.title || "Kalmar").replace(/\.irstnb$/i, "") + ".irstnb";
+      a.download = (doc.title || "Kalmar").replace(/\.irst?nb$/i, "") + ".irsnb";
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     }
@@ -1842,8 +1852,8 @@ for _ in 0..10 {
       if (!file) return;
       try {
         const book = JSON.parse(await file.text());
-        if (!/\.irstnb$/i.test(file.name)) throw Error("Use um arquivo .irstnb.");
-        const cells = importIrstnb(book);
+        if (!/\.irst?nb$/i.test(file.name)) throw Error("Use um arquivo .irsnb.");
+        const cells = importIrsnb(book);
         replace(book.title || file.name.slice(0, -7), cells, book.metadata);
       } catch (e) {
         notice(e);
@@ -1866,6 +1876,7 @@ for _ in 0..10 {
       $("sparkChecks").hidden = !r.sparkChecks;
       nativeCuda = !!r.nativeCuda;
       gpuMode = r.gpu;
+      setGpuProblem(gpuMode ? "" : r.startupError);
       requestedDevice = r.preferred || (gpuMode ? "gpu" : "cpu");
       $("device").value = requestedDevice;
       $("workerHost").value = localStorage.getItem("kalmar-ssh-host") || "";
@@ -1888,6 +1899,7 @@ for _ in 0..10 {
         if (requestGpu && ready && !gpuMode && !busy && !$("compute").open) {
           openDevice();
           $("device").value = "gpu";
+          syncDevice();
         }
       });
     });

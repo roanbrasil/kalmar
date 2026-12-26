@@ -41,7 +41,44 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
+/// CUDA operations confirmed by a worker during the last evaluation.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DeviceUse {
+    pub operations: usize,
+    pub names: Vec<String>,
+    pub remote: bool,
+}
+
+/// Separate worker reports from what the cell printed.
+fn device_use(text: &str) -> (String, DeviceUse) {
+    let mut used = DeviceUse::default();
+    let mut rest = text;
+    let mut out = String::with_capacity(text.len());
+    while let Some((before, after)) = rest.split_once("\x1edevice\t") {
+        let Some((event, tail)) = after.split_once('\x1f') else {
+            break;
+        };
+        out.push_str(before);
+        let mut fields = event.split('\t');
+        used.remote |= fields.next() == Some("ssh");
+        used.operations += 1;
+        if let Some(name) = fields.nth(1).filter(|n| !n.is_empty()) {
+            if !used.names.iter().any(|n| n == name) {
+                used.names.push(name.into());
+            }
+        }
+        rest = tail
+            .strip_prefix("\r\n")
+            .or_else(|| tail.strip_prefix('\n'))
+            .unwrap_or(tail);
+    }
+    out.push_str(rest);
+    (out, used)
+}
+
 pub struct Kernel {
+    device: DeviceUse,
+    tracked: bool,
     uploads: std::collections::BTreeMap<String, usize>,
     stop: Arc<AtomicBool>,
     name: String,
@@ -149,6 +186,7 @@ impl Kernel {
                 );
             }
             cmd.args(["--runtime=nvidia", "--gpus", "all"]);
+            cmd.args(["--env", "KALMAR_DEVICE_EVENTS=1"]);
             for (i, path) in libs.iter().enumerate() {
                 cmd.args([
                     "--mount",
@@ -211,6 +249,8 @@ impl Kernel {
             }
         });
         let mut k = Self {
+            device: DeviceUse::default(),
+            tracked: true,
             uploads: Default::default(),
             stop,
             name,
@@ -234,6 +274,8 @@ impl Kernel {
             if !ok || !report.contains("cuBLAS SGEMM") {
                 return Err(format!("CUDA validation failed: {report}"));
             }
+            // Images built before device reports existed cannot confirm placement.
+            k.tracked = k.device.operations > 0;
         }
         let engine = if gpu { "Cuda(0)" } else { "Cpu" };
         for line in [
@@ -246,7 +288,7 @@ impl Kernel {
         }
         Ok(k)
     }
-    fn read_prompt(&self) -> Result<(bool, String), String> {
+    fn read_prompt(&mut self) -> Result<(bool, String), String> {
         let start = Instant::now();
         let mut bytes = Vec::new();
         loop {
@@ -272,7 +314,8 @@ impl Kernel {
                 return Err("Limite de saída excedido".into());
             }
             if bytes.ends_with(b"\x1b[33m>> \x1b[0m") {
-                let text = String::from_utf8_lossy(&bytes);
+                let (text, used) = device_use(&String::from_utf8_lossy(&bytes));
+                self.device = used;
                 let ok = !text.contains('\u{92}');
                 let mut out = String::new();
                 let mut esc = false;
@@ -298,10 +341,15 @@ impl Kernel {
         writeln!(self.input, "{s}").map_err(|e| e.to_string())?;
         self.read_prompt()
     }
+    /// None when this kernel cannot report which device ran an operation.
+    pub fn device_use(&self) -> Option<&DeviceUse> {
+        self.tracked.then_some(&self.device)
+    }
     pub fn variables(&mut self) -> Result<(bool, String), String> {
         self.line(":vars")
     }
     pub fn eval(&mut self, source: &str) -> Result<(bool, String), String> {
+        self.device = DeviceUse::default();
         match single_line(source) {
             Ok(s) if s.trim().is_empty() => Ok((true, String::new())),
             Ok(s) => self.line(&s),
@@ -395,6 +443,21 @@ impl Kernel {
         } else {
             Err("Falha ao carregar dados".into())
         }
+    }
+}
+#[test]
+fn separate_device_reports() {
+    let (out, used) = device_use(
+        "a\n\x1edevice\tlocal\tfp16\tRTX 3080\x1f\nb\n\x1edevice\tlocal\tadam\tRTX 3080\x1f\r\n@table {}",
+    );
+    assert_eq!(out, "a\nb\n@table {}");
+    assert_eq!((used.operations, used.remote), (2, false));
+    assert_eq!(used.names, ["RTX 3080"]);
+    let (_, remote) = device_use("\x1edevice\tssh\tflash\t\x1f\n");
+    assert!(remote.remote && remote.names.is_empty());
+    // Ordinary output, including an unfinished report, is never dropped.
+    for text in ["device\tlocal", "x\x1edevice\tlocal"] {
+        assert_eq!(device_use(text), (text.into(), DeviceUse::default()));
     }
 }
 #[test]

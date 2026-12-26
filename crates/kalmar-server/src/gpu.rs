@@ -61,6 +61,54 @@ pub fn verify(body: &[u8]) -> Result<Value, String> {
     Ok(json!({"host":host,"device":device,"report":report}))
 }
 
+/// A driver update without a restart breaks every new CUDA process, in Docker
+/// too. Report it at once instead of waiting for a kernel that cannot start.
+/// Other failures are left to the launcher, since a sandbox can hide the driver
+/// from this process while Docker still reaches it.
+pub fn driver_problem() -> Option<String> {
+    let loaded = std::fs::read_to_string("/proc/driver/nvidia/version").ok()?;
+    let out = Command::new("timeout")
+        .args(["-k", "1", "3", "nvidia-smi", "-L"])
+        .output()
+        .ok()?;
+    let report = [out.stdout, out.stderr].concat();
+    mismatch(&loaded, &String::from_utf8_lossy(&report))
+}
+
+fn mismatch(loaded: &str, report: &str) -> Option<String> {
+    if !report.contains("Driver/library version mismatch") {
+        return None;
+    }
+    let version = |text: &str| {
+        text.split_whitespace()
+            .find(|w| {
+                w.contains('.')
+                    && w.split('.')
+                        .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+            })
+            .unwrap_or("?")
+            .to_owned()
+    };
+    let installed = report.split("NVML library version:").nth(1).unwrap_or("");
+    Some(format!(
+        "NVIDIA driver mismatch: loaded {}, installed {}. Restart the computer.",
+        version(loaded),
+        version(installed)
+    ))
+}
+
+#[test]
+fn explain_driver_mismatch() {
+    let loaded = "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  595.99.02  Release Build\nGCC version:  gcc version 12.3.0";
+    let report = "Failed to initialize NVML: Driver/library version mismatch\nNVML library version: 595.112\n";
+    assert_eq!(
+        mismatch(loaded, report).unwrap(),
+        "NVIDIA driver mismatch: loaded 595.99.02, installed 595.112. Restart the computer."
+    );
+    assert!(mismatch(loaded, "GPU 0: NVIDIA GeForce RTX 3080").is_none());
+    assert!(mismatch(loaded, "NVIDIA-SMI has failed").is_none());
+}
+
 #[test]
 fn restrict_workers() {
     assert!(target(b"compute-01").is_ok());

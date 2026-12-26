@@ -80,6 +80,23 @@ fn operands(x: &Tensor, p: Precision) -> Result<Vec<f32>> {
     }
     Ok(v)
 }
+const REMOTE_CUDA: &str = "./.local/lib/kalmar/v02/compute";
+
+/// Tell a Rustbook kernel that a CUDA worker finished an operation. The device
+/// name comes from the worker itself, so a cell is never labelled GPU by intent.
+/// Silent unless the kernel sets KALMAR_DEVICE_EVENTS=1.
+pub fn device_event(place: &str, op: &str, diagnostic: &[u8]) {
+    if std::env::var("KALMAR_DEVICE_EVENTS").as_deref() != Ok("1") {
+        return;
+    }
+    let text = String::from_utf8_lossy(diagnostic);
+    let name = text
+        .lines()
+        .find_map(|l| l.strip_prefix("GPU ")?.split_once(" · "))
+        .map_or("", |(_, name)| name.trim());
+    println!("\x1edevice\t{place}\t{op}\t{name}\x1f");
+}
+
 pub(crate) fn invoke(
     mut cmd: Command,
     op: &str,
@@ -88,6 +105,11 @@ pub(crate) fn invoke(
     count: usize,
     write: impl FnOnce(&mut dyn Write) -> std::io::Result<()>,
 ) -> Result<Vec<u8>> {
+    let place = if cmd.get_program() == cuda().get_program() {
+        Some("local")
+    } else {
+        cmd.get_args().any(|a| a == REMOTE_CUDA).then_some("ssh")
+    };
     let mut child = cmd
         .arg(op)
         .arg(id.to_string())
@@ -108,6 +130,9 @@ pub(crate) fn invoke(
         )));
     }
     sent.map_err(error)?;
+    if let Some(place) = place {
+        device_event(place, op, &out.stderr);
+    }
     Ok(out.stdout)
 }
 fn worker(
@@ -159,7 +184,7 @@ impl Engine {
     fn accelerator(&self) -> Option<(Command, usize)> {
         match self {
             Self::Cuda(id) => Some((cuda(), *id)),
-            Self::SshCuda(host, id) => Some((remote(host, "./.local/lib/kalmar/v02/compute"), *id)),
+            Self::SshCuda(host, id) => Some((remote(host, REMOTE_CUDA), *id)),
             _ => None,
         }
     }

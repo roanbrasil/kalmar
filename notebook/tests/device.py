@@ -24,8 +24,7 @@ with sync_playwright() as p:
     page.click("#status")
     assert page.input_value("#device")=="cpu"
     page.select_option("#device","gpu")
-    page.click("#applyDevice")
-    expect(page.locator("#applyDevice")).to_be_enabled(timeout=180000)
+    expect(page.locator("#device")).to_be_enabled(timeout=180000)
     print(page.inner_text("#deviceMessage"), flush=True)
     assert page.evaluate("gpuMode") and page.input_value("#device") == "gpu"
     expect(page.locator("#utilization")).to_contain_text("VRAM",timeout=60000)
@@ -37,7 +36,7 @@ with sync_playwright() as p:
     assert page.input_value("#device") == "gpu"
     sample = dict(format="kalmar", version=1, language="rust", title="CUDA", cells=[
         dict(kind="rust",source='gpu("gemm",37)?;')])
-    page.set_input_files("#openfile",dict(name="cuda.irstnb",mimeType="application/json",buffer=json.dumps(sample).encode()))
+    page.set_input_files("#openfile",dict(name="cuda.irsnb",mimeType="application/json",buffer=json.dumps(sample).encode()))
     expect(page.locator("#titlebox")).to_have_value("CUDA")
     page.click('button[onclick="allCells()"]')
     expect(page.locator("article output")).not_to_be_empty(timeout=90000)
@@ -45,14 +44,13 @@ with sync_playwright() as p:
     assert page.evaluate("doc.cells[0].ok")
     with page.expect_download() as dl:
         page.click(".saveButton")
-    assert dl.value.suggested_filename=="CUDA.irstnb"
+    assert dl.value.suggested_filename=="CUDA.irsnb"
     assert json.loads(dl.value.path().read_text())["cells"][0]["source"]==sample["cells"][0]["source"]
     page.click("#status")
     assert page.input_value("#device")=="gpu"
     page.select_option("#device","cpu")
-    page.click("#applyDevice")
-    expect(page.locator("#applyDevice")).to_be_enabled(timeout=180000)
+    expect(page.locator("#device")).to_be_enabled(timeout=180000)
     assert page.evaluate("!gpuMode") and page.input_value("#device")=="cpu"
     assert not errors, errors
-    print("CPU → GPU → reload → GEMM → .irstnb → CPU passed")
+    print("CPU → GPU → reload → GEMM → .irsnb → CPU passed")
     browser.close()

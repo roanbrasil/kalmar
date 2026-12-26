@@ -2,11 +2,11 @@
 
 ![Kalmar Saturn Rustbook](../assets/kalmar-saturn-rustbook.png)
 
-O editor inicia em inglês com fundo branco. O cabeçalho permite alternar entre inglês, francês, português e espanhol e escolher fundo preto. Ao trocar de exemplo, a sessão preserva células, resultados e contagens de execução. O arquivo `.irstnb` contém apenas o notebook ativo. Voltar a um exemplo recupera os resultados exibidos. As variáveis continuam vinculadas ao kernel em uso.
+O editor inicia em inglês com fundo branco. O cabeçalho permite alternar entre inglês, francês, português e espanhol e escolher fundo preto. Ao trocar de exemplo, a sessão preserva células, resultados e contagens de execução. O arquivo `.irsnb` contém apenas o notebook ativo. Voltar a um exemplo recupera os resultados exibidos. As variáveis continuam vinculadas ao kernel em uso.
 
 Para usar o analisador semântico com Ctrl+Espaço, instale `rust-analyzer` e `rust-src` no toolchain usado por `.kalmar/rust`. A inspeção GDB recompila uma célula Rust independente em ambiente isolado. Use uma linha executável e consulte a pilha e as variáveis locais. Veja também [Google Drive e colaboração entre abas](DRIVE-TABS.md).
 
-Editor web com células Rust e Markdown. Cada processo do servidor controla um documento e um kernel Evcxr persistente. Os exemplos usam as crates do workspace. Use **Abrir notebook** e **Baixar .irstnb**. O formato nativo é JSON UTF-8 com `format: "kalmar"`, `language: "rust"`, `version: 1`, título e células `rust` ou `md`. A sessão local é salva automaticamente. Para abrir o editor, rode `bash notebook/open.sh --cpu` na raiz e mantenha o terminal aberto. Arquivos .rs são trechos de código para o REPL.
+Editor web com células Rust e Markdown. Cada processo do servidor controla um documento e um kernel Evcxr persistente. Os exemplos usam as crates do workspace. Use **Abrir notebook** e **Baixar .irsnb**. O formato nativo é JSON UTF-8 com `format: "kalmar"`, `language: "rust"`, `version: 1`, título e células `rust` ou `md`. A sessão local é salva automaticamente. Para abrir o editor, rode `bash notebook/open.sh --cpu` na raiz e mantenha o terminal aberto. Arquivos .rs são trechos de código para o REPL.
 
 ## Continuar em outro kernel
 
@@ -20,7 +20,7 @@ Uma atualização do executável do servidor não recompila os kernels já abert
 
 A barra de menus agrupa Arquivo, Editar, Exibir, Inserir, Célula, Executar, Kernel, Ferramentas e Ajuda. Use **Ctrl+K** para pesquisar comandos, **Exibir** para trocar o tema ou a numeração de linhas e **Arquivos** para enviar, reutilizar, baixar ou excluir CSV e Parquet da sessão. A exclusão exige confirmação. Reiniciar limpa os uploads. O histórico de execução da aba registra até 50 células.
 
-Ao importar .irstnb, a interface preserva metadados, IDs válidos, anexos e as saídas originais até limpar ou reexecutar a célula. HTML importado aparece como texto. A opção de exportar sem saídas remove resultados, contagens e o estado de widgets, mas o código e os demais metadados ainda podem conter informações pessoais. Revise-os antes de compartilhar.
+Ao importar .irsnb, a interface preserva metadados, IDs válidos, anexos e as saídas originais até limpar ou reexecutar a célula. HTML importado aparece como texto. A opção de exportar sem saídas remove resultados, contagens e o estado de widgets, mas o código e os demais metadados ainda podem conter informações pessoais. Revise-os antes de compartilhar.
 
 ## Nesta máquina
 
@@ -111,7 +111,7 @@ Com a imagem GPU pronta, ajuste KALMAR_CUDA_LIB se necessário para apontar ao d
 
 ## Estudar um Transformer em Rust
 
-Na barra lateral, escolha **Transformer · encoder e decoder** e execute tudo em uma sessão nova. O [notebook](samples/transformer.irstnb) mostra tokens, embeddings, posições, projeções Q/K/V, atenção bidirecional, máscara causal, atenção cruzada, blocos residuais e treino com Adam. Compare os mapas das duas cabeças e acompanhe a geração até o token de fim. Varie a temperatura, top-k e top-p. As duas frases medem memorização. O treino desse exemplo usa CPU mesmo em sessões com CUDA.
+Na barra lateral, escolha **Transformer · encoder e decoder** e execute tudo em uma sessão nova. O [notebook](samples/transformer.irsnb) mostra tokens, embeddings, posições, projeções Q/K/V, atenção bidirecional, máscara causal, atenção cruzada, blocos residuais e treino com Adam. Compare os mapas das duas cabeças e acompanhe a geração até o token de fim. Varie a temperatura, top-k e top-p. As duas frases medem memorização. O treino desse exemplo usa CPU mesmo em sessões com CUDA.
 
 O servidor inicia o Evcxr em segundo plano. O cache preparado na construção contém dependências compiladas. Cada sessão extrai uma cópia privada e executa as células ao vivo. Aguarde o preparo inicial antes de medir o tempo das células. Para renovar apenas o cache CPU após atualizar as crates, rode `bash notebook/cache-cpu.sh`.
 
@@ -159,7 +159,7 @@ Em **Variáveis do Rust** ou durante uma pausa, clique em **Inspecionar** para c
 
 ### Computação local e servidores de inferência
 
-No cabeçalho, abra **Computação**. Escolha CPU ou GPU NVIDIA e clique em **Aplicar**. A troca afeta o kernel da sessão inteira. As células e saídas permanecem no documento. Depois de uma troca bem-sucedida, reenvie os datasets e execute as células necessárias. O servidor inicia o novo kernel antes de encerrar o anterior. Os ambientes CPU e GPU devem estar preparados para permitir a troca nos dois sentidos. A opção GPU disponibiliza CUDA às funções que a utilizam explicitamente.
+No cabeçalho, abra **Computação**. Escolha CPU ou GPU NVIDIA e confirme. A troca afeta o kernel da sessão inteira. As células e saídas permanecem no documento. Depois de uma troca bem-sucedida, reenvie os datasets e execute as células necessárias. O servidor inicia o novo kernel antes de encerrar o anterior. Os ambientes CPU e GPU devem estar preparados para permitir a troca nos dois sentidos. A opção GPU disponibiliza CUDA às funções que a utilizam explicitamente.
 
 Nenhuma máquina remota vem configurada. Para habilitar as opções de rede, execute `bash notebook/open.sh --remote` ao iniciar uma sessão. Em **Destino dos prompts**, selecione **IP ou URL personalizada**. Informe o endereço e o nome exato do modelo. O provedor NVIDIA usa `NVIDIA_API_KEY` no servidor.
 
@@ -169,7 +169,7 @@ Habilitar URLs personalizadas permite ao portador da chave da sessão enviar ped
 
 ## Rustbook · CPU e CUDA
 
-Clique em **Rust · CPU** para escolher GPU NVIDIA local e confirme em **Aplicar**. A troca inicia outro kernel e valida um GEMM com cuBLAS antes de substituir o kernel anterior. Se a inicialização falhar, o seletor mantém o destino solicitado e o indicador continua exibindo o dispositivo ativo. A troca bem-sucedida descarta variáveis e uploads. As saídas antigas ficam no notebook.
+Clique em **Rust · CPU** para escolher GPU NVIDIA local e confirme. A troca inicia outro kernel e valida um GEMM com cuBLAS antes de substituir o kernel anterior. Se a inicialização falhar, o seletor mantém o destino solicitado e o indicador continua exibindo o dispositivo ativo. A troca bem-sucedida descarta variáveis e uploads. As saídas antigas ficam no notebook.
 
 Em **CPU / NVIDIA · Tensor**, as funções abaixo usam o dispositivo do kernel. As operações Rust comuns e `Tensor::matmul` continuam em CPU. Use explicitamente os helpers para acelerar matrizes e atenção.
 
@@ -195,7 +195,7 @@ Abra **Adam · XOR** e execute a célula Rust. Cada execução treina dez época
 
 Em uma célula própria, use `// @training treino` na primeira linha. Reconstrua as camadas na mesma ordem e crie `let mut treino = nn::TrainingState::resume(resume_treino, params, 0.05)?;`. Use `treino.optimizer.apply` sobre `treino.params` e chame `treino.finish_epoch(loss)?` ao fechar cada época. Consulte `treino.losses()`, `treino.steps()` e `treino.epochs()`. A taxa inicial só vale para treinos novos. Ao alterar os dados ou a arquitetura, escolha outro nome ou exclua a cópia anterior. A verificação compara as dimensões dos parâmetros em ordem e não detecta mudanças de semântica.
 
-A cópia é local à sessão e ao exemplo, limitada a 1 MiB codificado e excluída da exportação .irstnb. Ela contém os pesos, gerador de inicialização, hiperparâmetros, momentos e passo do Adam/AdamW e perdas. O salvamento ocorre ao concluir a célula com sucesso. Uma interrupção pode perder as épocas dessa execução. O carregador de dados e geradores aleatórios externos ficam a cargo da célula.
+A cópia é local à sessão e ao exemplo, limitada a 1 MiB codificado e excluída da exportação .irsnb. Ela contém os pesos, gerador de inicialização, hiperparâmetros, momentos e passo do Adam/AdamW e perdas. O salvamento ocorre ao concluir a célula com sucesso. Uma interrupção pode perder as épocas dessa execução. O carregador de dados e geradores aleatórios externos ficam a cargo da célula.
 
 ### Treino linear e gráfico por época
 
@@ -225,7 +225,7 @@ KALMAR_SESSION=meu-treino KALMAR_CHECKPOINTS=1 bash notebook/open.sh --gpu
 
 Abra **Dense · AdamW · CPU / CUDA**. Cada execução da célula treina dez épocas e grava `/checkpoints/dense.adam`. Reinicie com o mesmo nome e opção para continuar, inclusive com `--cpu`. O arquivo fica em `.kalmar/meu-treino.checkpoints/`. Use outro nome de arquivo ao mudar o modelo ou os dados. Sem a opção, o exemplo usa /tmp e o arquivo desaparece ao encerrar o kernel.
 
-A pasta persistente permite que todas as células da sessão leiam, alterem e apaguem arquivos nela. Habilite apenas para código confiável. Não há cota de disco. A imagem Docker usa UID 1000 e precisa de permissão de escrita nessa pasta. Os arquivos ficam fora do .irstnb e das versões do editor.
+A pasta persistente permite que todas as células da sessão leiam, alterem e apaguem arquivos nela. Habilite apenas para código confiável. Não há cota de disco. A imagem Docker usa UID 1000 e precisa de permissão de escrita nessa pasta. Os arquivos ficam fora do .irsnb e das versões do editor.
 
 `TrainingState::dense_epoch` recebe matrizes de pesos em ordem, sem viés, com tanh entre camadas e saída linear. Em CUDA os produtos matriciais da passagem direta e da retropropagação e a atualização AdamW usam FP32 na GPU. A CPU calcula ativações, suas derivadas, a perda e os fatores de correção de viés. Há cópias entre CPU e GPU por operação. O exemplo linear anterior continua usando Adam em CPU.
 
@@ -307,3 +307,23 @@ rustc --edition 2021 -O crates/kalmar-compute/device/nccl.rs \
 ```
 
 Instale `rank` e `decoder.ptx` lado a lado em `~/.local/lib/kalmar/decoder-v1/` em cada host. Mantenha o binário anterior de redução em `nccl-v1`. A conexão NCCL usa sockets em uma rede confiável. Para testar pelo Chrome, exporte os dois aliases e interfaces da seção anterior e rode `python3 -B notebook/tests/cluster.py`.
+
+## Where a cell ran
+
+Each executed Rust cell shows a badge next to its time.
+
+| Badge | Meaning |
+|---|---|
+| `CPU` | No CUDA operation finished during this run. Standard Rust code always runs on the CPU, even in a GPU kernel. |
+| `GPU · <device> · n CUDA` | `n` operations finished on that device. The CUDA worker reports the name after it opens the device. |
+| `Kernel GPU` | The kernel has a GPU, but its Docker image is too old to report operations. Run `bash notebook/build.sh --gpu`. |
+
+If the GPU cannot start, the notebook keeps the CPU kernel and a banner gives the reason until you choose CPU or a retry works. After an NVIDIA driver update, every new CUDA process fails until you restart the computer. The banner shows the loaded and installed driver versions.
+
+## Close idle sessions
+
+Stopping the server with Ctrl+C or SIGTERM also removes its kernel, container and uploads. The saved notebook stays in `.kalmar`. Set `KALMAR_IDLE_MINUTES` to close a session after that many minutes without requests or running cells. Variables are lost when it closes.
+
+```bash
+KALMAR_IDLE_MINUTES=120 bash notebook/open.sh
+```

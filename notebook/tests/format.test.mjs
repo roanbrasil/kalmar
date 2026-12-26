@@ -4,9 +4,9 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { webcrypto } from "node:crypto";
 
-const { importIrstnb, exportIrstnb, renderBundle } = runInNewContext(
+const { importIrsnb, exportIrsnb, renderBundle } = runInNewContext(
   readFileSync(new URL("../web/format.js", import.meta.url), "utf8") +
-    "\n({importIrstnb,exportIrstnb,renderBundle})",
+    "\n({importIrsnb,exportIrsnb,renderBundle})",
   {
     crypto: webcrypto,
     el: (tag, textContent) => ({ tag, textContent, style: {} }),
@@ -26,19 +26,19 @@ const outputs = [
     data: { "text/html": "<script>throw 1</script>" },
   },
 ];
-const book = exportIrstnb({title:"Rust", revision:4, metadata:{widgets:{id:1}},cells:[
+const book = exportIrsnb({title:"Rust", revision:4, metadata:{widgets:{id:1}},cells:[
   {id:"a",kind:"rust",source:"1+1",out:outputs,num:1},
   {id:"a",kind:"md",source:"# Texto"},
   {kind:"rust",source:"42",out:"42"},
 ]});
 test("native Rust notebook round trip", () => {
-  const cells = importIrstnb(book);
+  const cells = importIrsnb(book);
   assert.equal(book.revision, undefined);
   assert.equal(cells[0].source, "1+1");
   assert.deepEqual(cells[0].out, outputs);
   assert.notEqual(cells[0].id, cells[1].id);
   assert.equal(cells[2].out,"42");
-  const clean = exportIrstnb(book, true);
+  const clean = exportIrsnb(book, true);
   assert.equal(clean.metadata.widgets, undefined);
   assert.equal(clean.cells[0].out, undefined);
   assert.equal(clean.cells[0].num, undefined);
@@ -55,7 +55,7 @@ test("display only raster images and inert text", () => {
 });
 test("malformed input is rejected before replacing the document", () => {
   assert.throws(() =>
-    importIrstnb({ ...book, cells: [{ kind: "rust", source: 42 }] }),
+    importIrsnb({ ...book, cells: [{ kind: "rust", source: 42 }] }),
   );
-  assert.throws(() => importIrstnb({ ...book, version: 3 }));
+  assert.throws(() => importIrsnb({ ...book, version: 3 }));
 });

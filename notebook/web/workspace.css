@@ -775,3 +775,28 @@ body.night {--canvas:#000;--paper:#000;--side:#0a0d13}
 #snapshotMessage { font-size:12px; overflow-wrap:anywhere; }
 #snapshotHint { font-size:11px; color:var(--muted); line-height:1.4; margin-top:6px; }
 #capture:empty + #snapshotHint:has(+ #snapshots:empty) {display:none}
+
+#status.degraded { color: #a15c00; }
+#status.degraded::before { content: "⚠ "; }
+body.night #status.degraded { color: #ffbf66; }
+#gpuAlert {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 4%;
+  padding: 10px 14px;
+  border: 1px solid #d99a3d;
+  border-radius: 8px;
+  color: var(--ink);
+}
+#gpuAlert[hidden] { display: none; }
+#gpuAlert span { flex: 1 1 280px; }
+.device {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-weight: 500;
+}
+.device.gpu { border-color: #76b900; font-weight: 700; }

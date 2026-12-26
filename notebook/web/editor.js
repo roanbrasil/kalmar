@@ -225,23 +225,68 @@ async function debugCell(c) {
   }
 }
 
+// Only the server knows why CUDA is missing. Give the common case plain words.
+function setGpuProblem(reason) {
+  const driver = /driver mismatch: loaded (\S+), installed (\S+)\. Restart/.exec(reason || "");
+  gpuProblem = driver
+    ? translateUi("GPU indisponível até reiniciar o computador: o driver NVIDIA foi atualizado.") +
+      " (" + driver[1] + " → " + driver[2] + ")"
+    : reason ? translateUi("GPU indisponível.") + " " + reason : "";
+  showGpuProblem();
+}
+function showGpuProblem() {
+  const box = $("gpuAlert");
+  box.hidden = !gpuProblem;
+  box.firstElementChild.textContent = gpuProblem &&
+    gpuProblem + " " + translateUi("As células rodam na CPU.");
+  statusLabel.classList.toggle("degraded", !!gpuProblem);
+}
+function syncDevice() {
+  // Offer a retry only while the choice differs from the running kernel.
+  $("applyDevice").hidden = ($("device").value === "gpu") === gpuMode;
+}
+function deviceBadge(place, used) {
+  if (!used) return;
+  const n = used.operations;
+  const gpu = n > 0;
+  const text = gpu
+    ? "GPU" + (used.remote ? " SSH" : "") + " · " +
+      (used.names.length ? used.names.join(", ") + " · " : "") + n + " CUDA"
+    : n === 0 ? "CPU" : used.kernel === "gpu" ? "Kernel GPU" : "CPU";
+  const badge = el("b", text);
+  badge.className = "device" + (gpu ? " gpu" : "");
+  badge.title = gpu
+    ? "Operações CUDA concluídas na GPU nesta execução"
+    : n == null ? "Esta imagem do kernel não informa onde cada operação rodou"
+    : used.kernel === "gpu"
+      ? "O kernel tem GPU, mas esta célula não usou CUDA. Use active_device() ou device_matmul()."
+      : "Executada na CPU";
+  place.append(" ", badge);
+}
+
 async function switchDevice() {
   const gpu = $("device").value === "gpu",
     msg = $("deviceMessage");
   if (busy) {
     msg.textContent = "Aguarde a execução atual.";
+    syncDevice();
     return;
   }
   if (gpu === gpuMode && requestedDevice === $("device").value) {
     msg.textContent = "Este dispositivo já está selecionado.";
     return;
   }
+  // Withdrawing a failed GPU request keeps the running kernel and its variables.
+  const same = gpu === gpuMode;
   if (
-    !confirm(
+    !same && !confirm(
       translateUi("Trocar o kernel descarta variáveis e uploads. As células e saídas ficam no documento. Continuar?"),
     )
-  )
+  ) {
+    $("device").value = gpuMode ? "gpu" : "cpu";
+    syncDevice();
     return;
+  }
   const cancel = $("cancelDevice");
   const start = performance.now();
   const active = gpuMode ? "GPU" : "CPU", target = gpu ? "GPU" : "CPU";
@@ -275,10 +320,15 @@ async function switchDevice() {
     const response = await fetch("/api/device", {method:"POST", headers:{"x-kalmar-key":key}, body:gpu?"gpu":"cpu", signal:abort.signal});
     if (!response.ok) throw Error(await response.text());
     const r = await response.json();
-    epoch++;
     gpuMode = r.gpu;
     requestedDevice = gpuMode ? "gpu" : "cpu";
     $("device").value = requestedDevice;
+    setGpuProblem("");
+    if (same) {
+      msg.textContent = translateUi("Kernel ativo") + " · " + active;
+      return;
+    }
+    epoch++;
     serial = 0;
     executions.length = 0;
     $("fileList").replaceChildren();
@@ -289,7 +339,8 @@ async function switchDevice() {
     msg.textContent =
       "Kernel pronto. Execute novamente as células para reconstruir o estado.";
   } catch (e) {
-    msg.textContent = (abort.signal.aborted ? translateUi("Troca cancelada") : e.message)
+    if (!abort.signal.aborted && gpu) setGpuProblem(e.message);
+    msg.textContent = (abort.signal.aborted ? translateUi("Troca cancelada") : gpu ? gpuProblem : e.message)
       + " · " + translateUi("Kernel ativo") + " · " + active;
     if (!$("compute").open) notice(msg.textContent);
   } finally {
@@ -299,6 +350,7 @@ async function switchDevice() {
     cancel.hidden = true;
     cancel.disabled = false;
     $("device").disabled = $("applyDevice").disabled = false;
+    syncDevice();
     if (!busy) setBusy(false);
   }
 }
@@ -419,13 +471,18 @@ async function verifySpark(button) {
 }
 async function monitorDevice() {
   const panel = $("compute");
-  if (panel?.open && !document.hidden) {
+  const running = busy && gpuMode;
+  if ((panel?.open || running) && !document.hidden) {
     try {
-      const {cpu, gpus} = await api("metrics");
+      const {cpu, gpus, gpuError} = await api("metrics");
+      if (running && busy && gpus.length)
+        statusLabel.textContent = "◌ GPU " + (gpus[0].load ?? "—") + "% · " +
+          (gpus[0].used ?? "—") + " MiB";
       $("utilization").textContent = [
         "CPU " + (cpu ?? "—") + "%",
         ...gpus.map(g => g.name + " · GPU " + (g.load ?? "—") +
           "% · VRAM " + (g.used ?? "—") + " / " + (g.total ?? "—") + " MiB"),
+        ...(gpuError ? [gpuError] : []),
       ].join("  •  ");
     } catch {
       $("utilization").textContent = "CPU / GPU —";
