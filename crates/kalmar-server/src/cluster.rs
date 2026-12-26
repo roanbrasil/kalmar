@@ -353,6 +353,8 @@ fn validate() {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Prompt {
+    #[serde(default)]
+    extended: bool,
     prompt: String,
     count: usize,
 }
@@ -362,8 +364,11 @@ pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
     if body.len() > 32768 {
         return Err("Request too large".into());
     }
-    let Prompt { prompt, count } =
-        serde_json::from_slice(body).map_err(|_| "Invalid inference request")?;
+    let Prompt {
+        prompt,
+        count,
+        extended,
+    } = serde_json::from_slice(body).map_err(|_| "Invalid inference request")?;
     if prompt.len() > 4096 || !(1..=128).contains(&count) {
         return Err("Use at most 4096 prompt bytes and 1–128 tokens".into());
     }
@@ -388,15 +393,28 @@ pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
     let mut context = s.corpus.encode_prompt(&prompt)?;
     let input = context.len();
     let mut bytes = Vec::new();
-    for _ in 0..count {
-        let window = &context[context.len().saturating_sub(4)..];
-        let id = decoder::predict(
+    let mut cache = extended.then(|| {
+        decoder::cached_tokens(
             s.state[..decoder::PARAMS].try_into().unwrap(),
             s.heads,
             s.bf16,
             s.corpus.pieces.len(),
-            window,
-        );
+            &context,
+        )
+    });
+    for _ in 0..count {
+        let window = &context[context.len().saturating_sub(4)..];
+        let id = if let Some(stream) = &mut cache {
+            stream.next().unwrap()
+        } else {
+            decoder::predict(
+                s.state[..decoder::PARAMS].try_into().unwrap(),
+                s.heads,
+                s.bf16,
+                s.corpus.pieces.len(),
+                window,
+            )
+        };
         let piece = &s.corpus.pieces[id];
         if bytes.len() + piece.len() > 65536 {
             return Err("Generated text exceeds 64 KiB".into());
@@ -405,6 +423,6 @@ pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
         context.push(id);
     }
     Ok(
-        json!({"text":String::from_utf8_lossy(&bytes),"ids":&context[input..],"promptTokens":input,"step":s.step,"heads":s.heads}),
+        json!({"context":if extended {128} else {4},"text":String::from_utf8_lossy(&bytes),"ids":&context[input..],"promptTokens":input,"step":s.step,"heads":s.heads}),
     )
 }

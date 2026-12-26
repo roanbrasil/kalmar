@@ -643,6 +643,7 @@
         <textarea id="decoderPrompt" rows="3" maxlength="4096" style="display:block;width:100%;box-sizing:border-box"></textarea>
       </label>
       <label>Tokens <input type="number" id="decoderCount" min="1" max="128" value="16"></label>
+      <label><input type="checkbox" id="decoderExtended"> KV cache · 128 tokens (β)</label>
       <button id="decoderRun" onclick="generateText(this)">Gerar continuação</button>
       <p id="decoderSummary" role="status"></p>
       <pre id="decoderText" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>

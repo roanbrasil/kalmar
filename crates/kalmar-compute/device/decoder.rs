@@ -113,13 +113,19 @@ impl Model<'_> {
     }
     // Cache each projected key and value once. Online softmax over blocks
     // of two keys avoids materializing a sequence-by-sequence score matrix.
-    fn step(&self, token: usize, t: usize, keys: &mut [Row; 4], values: &mut [Row; 4]) -> Row {
+    fn step<const N: usize>(
+        &self,
+        token: usize,
+        t: usize,
+        keys: &mut [Row; N],
+        values: &mut [Row; N],
+    ) -> Row {
         let w: [Dual; 96] = core::array::from_fn(|i| self.param(i));
         let mut x = self.embedding(token);
         x[t & 3].0 += 0.05;
         let q = project(x, &w, 0);
-        keys[t & 3] = project(x, &w, 1);
-        values[t & 3] = project(x, &w, 2);
+        keys[t & (N - 1)] = project(x, &w, 1);
+        values[t & (N - 1)] = project(x, &w, 2);
         let mut z = x;
         let (width, scale) = match self.heads {
             1 => (4, 0.5),
@@ -130,21 +136,23 @@ impl Model<'_> {
             let mut peak = f32::NEG_INFINITY;
             let mut sum = ZERO;
             let mut out = [ZERO; 4];
-            for tile in 0..2 {
+            for tile in 0..N / 2 {
                 for j in tile * 2..tile * 2 + 2 {
                     if j > t {
                         break;
                     }
+                    // Both window sizes are powers of two. Visit oldest first.
+                    let slot = ((t + 1).saturating_sub(N) + j) & (N - 1);
                     let mut score = ZERO;
                     for d in h * width..(h + 1) * width {
-                        score = score + q[d & 3] * keys[j & 3][d & 3] * Dual(scale, 0.);
+                        score = score + q[d & 3] * keys[slot][d & 3] * Dual(scale, 0.);
                     }
                     let next = if peak > score.0 { peak } else { score.0 };
                     let correction = exp(Dual(peak - next, 0.));
                     let p = exp(score + Dual(-next, 0.));
                     sum = sum * correction + p;
                     for d in h * width..(h + 1) * width {
-                        out[d & 3] = out[d & 3] * correction + values[j & 3][d & 3] * p;
+                        out[d & 3] = out[d & 3] * correction + values[slot][d & 3] * p;
                     }
                     peak = next;
                 }
@@ -204,6 +212,60 @@ pub fn predict(
         .max_by(|&i, &j| model.logits(z, i).0.total_cmp(&model.logits(z, j).0))
         .unwrap()
 }
+#[cfg(not(target_arch = "nvptx64"))]
+pub fn cached_tokens<'a>(
+    weights: &'a [f32; PARAMS],
+    heads: usize,
+    bf: bool,
+    vocab: usize,
+    prompt: &[usize],
+) -> impl Iterator<Item = usize> + 'a {
+    let model = Model {
+        weights,
+        heads,
+        bf,
+        vocab,
+        lane: PARAMS,
+    };
+    let mut keys = [[ZERO; 4]; 128];
+    let mut values = keys;
+    let start = prompt.len().saturating_sub(128);
+    let mut z = [ZERO; 4];
+    for (t, &token) in prompt.iter().enumerate().skip(start) {
+        z = model.step(token, t, &mut keys, &mut values);
+    }
+    let mut t = prompt.len();
+    core::iter::from_fn(move || {
+        let id = (0..vocab)
+            .max_by(|&i, &j| model.logits(z, i).0.total_cmp(&model.logits(z, j).0))
+            .unwrap();
+        z = model.step(id, t, &mut keys, &mut values);
+        t += 1;
+        Some(id)
+    })
+}
+
+#[test]
+fn cached_matches_replay_after_wrap() {
+    let weights = initial();
+    for heads in [1, 2, 4] {
+        for bf in [false, true] {
+            let mut prompt: Vec<_> = (0..131).map(|i| i % 11).collect();
+            let stream = cached_tokens(&weights, heads, bf, 11, &prompt);
+            for id in stream.take(8) {
+                // Replay the retained prefix with a fresh cache.
+                assert_eq!(
+                    id,
+                    cached_tokens(&weights, heads, bf, 11, &prompt)
+                        .next()
+                        .unwrap()
+                );
+                prompt.push(id);
+            }
+        }
+    }
+}
+
 #[cfg(not(target_arch = "nvptx64"))]
 pub fn evaluate(
     weights: &[f32; PARAMS],

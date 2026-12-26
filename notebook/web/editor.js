@@ -637,9 +637,9 @@ async function generateText(button) {
   summary.textContent = "CPU…";
   button.disabled = count.disabled = prompt.disabled = true;
   try {
-    const r = await api("generate", JSON.stringify({prompt:prompt.value, count:Number(count.value)}));
+    const r = await api("generate", JSON.stringify({prompt:prompt.value, count:Number(count.value), extended:$("decoderExtended").checked}));
     summary.textContent = translateUi("Passos") + " " + r.step + " · " +
-      r.promptTokens + " → " + r.ids.length + " tokens";
+      r.promptTokens + " → " + r.ids.length + " tokens · " + r.context + " ctx";
     output.textContent = r.text;
   } catch (error) {
     summary.textContent = error.message;

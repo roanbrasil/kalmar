@@ -50,10 +50,12 @@ with sync_playwright() as pw:
         page.click("#decoderPanel summary")
         for prompt in ["", "Kalmar"]:
             page.fill("#decoderPrompt", prompt)
+            page.locator("#decoderExtended").set_checked(bool(prompt))
             with page.expect_response("**/api/generate") as event:
                 page.click("#decoderRun")
             result = event.value.json()
             assert result["step"] == 6 and len(result["ids"]) == 16
+            assert result["context"] == (128 if prompt else 4)
             if not prompt:
                 assert result["ids"][0] == data["prediction"]
             expect(page.locator("#decoderText")).to_have_text(result["text"])
