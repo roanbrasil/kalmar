@@ -72,5 +72,19 @@ Click **Run batch**. Each row reports progress at 16, 32, 48, 64 and 65 tokens. 
 ## Split a vocabulary across two GPUs
 
 1. Save a UTF-8 file containing exactly `ABCDEFGHIJKLMNOPQ` without a trailing newline. Train the distributed decoder with two heads and BF16. Select **Create or replace checkpoint** in a dedicated session.
-2. Under **Generate text**, select [Tensor parallel · NCCL](../notebook/README.md#generate-one-sequence-with-vocabulary-parallelism). Enter the same two hosts and interfaces as for training.
-3. Enter `QA`, request 128 tokens and click **Compare CPU and CUDA**. The panel should report IDs 0–7 on the first GPU and 8–16 on the second. The two ranks store 128 and 132 model parameters respectively.
+2. Under **Generate text**, select [Tensor parallel · NCCL](../notebook/README.md#generate-one-sequence-with-tensor-parallelism). Enter the same two hosts and interfaces as for training.
+3. Enter `QA`, request 128 tokens and click **Compare CPU and CUDA**. The panel should report IDs 0–7 on the first GPU and 8–16 on the second. The first rank stores columns 0–1 and 80 parameters. The second stores columns 2–3 and 84 parameters.
+
+## Move a decoder between sessions
+
+1. Export the 17-entry decoder above with **Export weights**. Select the resulting file under **Generate text** in a different session. Enter `QA` explicitly and generate on CPU with the 128-token context enabled.
+2. Choose **Tensor parallel · NCCL** and enter the two hosts and interfaces. Click **Compare CPU and CUDA** to verify the token IDs.
+3. To inspect the file in Python, install `safetensors` and NumPy and run the following code from the download directory.
+
+```python
+from safetensors import safe_open
+
+with safe_open("kalmar-decoder.safetensors", framework="numpy") as model:
+    for name in model.keys():
+        print(name, model.get_tensor(name).shape)
+```

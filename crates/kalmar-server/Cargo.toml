@@ -6,6 +6,9 @@ license.workspace = true
 publish = false
 
 [dependencies]
+base64 = "0.22"
+safetensors = "0.6.2"
+half = "2.7"
 futures-util = { version = "0.3", default-features = false }
 kalmar-kernel = { path = "../kalmar-kernel" }
 axum = "0.8"

@@ -25,6 +25,8 @@ Kalmar 0.3.0 uses `.irstnb` for native notebook files. The final column lists pl
 | 4 | Request latency, throughput, CUDA time and memory | Inspect the metrics for a chosen SSH host |
 | 5 | CPU and two consecutive CUDA runs in one comparison | Check the ID count and all three rows in Chrome |
 | 6 | Vocabulary-parallel decoding over NCCL | Compare FP32 and BF16 with CPU, including uneven row counts |
+| 7 | Projection sharding over NCCL | Reconstruct all six weight matrices from rank packets |
+| 8 | Portable decoder weights and header inspection | Check SafeTensors interoperability and imported inference |
 
 ## Functional references
 

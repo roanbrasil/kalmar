@@ -264,15 +264,33 @@ To compare 128 generated IDs with CPU in Chrome, use a synthetic ABCD checkpoint
 python3 -B notebook/tests/decoder_cuda.py .kalmar/SESSION.url HOST ABCD
 ```
 
-### Generate one sequence with vocabulary parallelism
+### Portable SafeTensors weights
 
-In **Generate text**, select **Tensor parallel · NCCL**. Enter two to four trusted SSH hosts, one per line, each followed by a space and its network interface. Use the interfaces that connect the nodes to each other. Enter a prompt and choose **Compare CPU and CUDA**. The panel displays each host's inclusive token ID range and weight count. It compares the generated IDs with a CPU run using the same 128-token window.
+Open **Generate text** and click **Export weights** to download the current session decoder. Select a compatible `.safetensors` file, supply a nonempty prompt and run inference on CPU, CUDA over SSH or Tensor parallel over NCCL. **Use checkpoint** clears the file selection. A selected file applies only to this panel. Training and batch generation still use the session checkpoint.
 
-Install the current `rank` and `decoder.ptx` together in `~/.local/lib/kalmar/tensor-v1/` on each host using the build steps above. Keep the NCCL runtime in `nccl-v1`. Start the coordinator with `KALMAR_SPARK_CHECKS=1` and a saved checkpoint. The coordinator opens a new NCCL group per request and uses GPU 0 on each host. Each host receives prompt IDs and shared weights. NCCL uses direct sockets on the selected interfaces.
+The browser reads up to 16 MiB of header data and previews the first 100 tensor names, types and shapes. Large files and files without Kalmar metadata remain local for inspection. This preview checks offsets and displays declared shapes. It does not load parameters or validate a model architecture. Generic Hugging Face checkpoints require a separate model implementation.
 
-The decoder ties its input embedding to its output projection. Each rank stores only its own contiguous rows of this matrix and all 96 parameters of the attention and feed-forward projections. Every step performs two NCCL sums. The first combines embedding lookups. The second combines disjoint vocabulary scores before all ranks choose the same next token. The server rejects disagreement and leaves the checkpoint unchanged.
+The portable decoder profile accepts files up to 64 KiB. The coordinator validates all seven tensors before inference. The profile uses row-major `[input, output]` matrices.
 
-This educational decoder supports up to 288 vocabulary entries. The full checkpoint remains on the coordinator. Each rank keeps its own KV cache during the request. For 124 entries and two ranks, each GPU holds 344 model parameters instead of the 592 in a full replica. These counts exclude activations, CUDA allocations and communication buffers. Startup and collective communication can dominate latency.
+| Tensor | Shape |
+|---|---|
+| `attention.query`, `attention.key`, `attention.value` | Each [4, 4] |
+| `ff.up`, `ff.down`, `output` | Each [4, 4] |
+| `embedding` | [vocabulary size, 4], tied to the logits |
+
+Exports use F32. The loader converts F16, BF16 and F32 storage into finite FP32 weights. The `kalmar.decoder.v1` metadata value is a JSON string with `heads`, `context`, `step`, `bf16`, `alphabet` (ordered byte values) and `rules` (BPE index pairs). The precision flag controls computation independently of storage. Exports omit optimizer moments and training token sequences. Vocabulary and learned weights can still reflect training data.
+
+The authenticated `POST /api/export-weights` route returns a base64 `weights` field that can be passed directly to `/api/generate` or `/api/tensor-generate`. An imported file travels to the coordinator on each generation request. It does not replace saved training state.
+
+### Generate one sequence with tensor parallelism
+
+In **Generate text**, select **Tensor parallel · NCCL**. Enter two to four trusted SSH hosts, one per line, each followed by a space and its network interface. Use the interfaces that connect the nodes to each other. Enter a prompt and choose **Compare CPU and CUDA**. The panel displays each host's inclusive token ID and projection column ranges and weight count. It compares the generated IDs with a CPU run using the same 128-token window.
+
+Install the current `rank` and `decoder.ptx` together in `~/.local/lib/kalmar/tensor-v2/` on each host using the build steps above. Keep the NCCL runtime in `nccl-v1`. Start the coordinator with `KALMAR_SPARK_CHECKS=1` and a saved checkpoint or imported weights. The coordinator opens a new NCCL group per request and uses GPU 0 on each host. Each host receives prompt IDs and its assigned parameter slices. NCCL uses direct sockets on the selected interfaces.
+
+The decoder ties the embedding matrix to the vocabulary projection. Each rank owns a contiguous range of embedding rows and output columns of all six dense projections. Each step performs seven NCCL sums to combine the embedding, packed query/key/value projections, attention channels, three dense layers and vocabulary scores. The ranks then select the same next token. The server rejects disagreement and leaves the checkpoint unchanged.
+
+This educational decoder supports up to 288 vocabulary entries. The coordinator holds the complete model. Each rank keeps its own KV cache during the request. For 124 entries and two ranks, each GPU holds 296 of 592 model parameters. These counts exclude activations, CUDA allocations and communication buffers. Startup and collective communication can dominate latency.
 
 The authenticated `POST /api/tensor-generate` endpoint accepts `nodes` as an array of host and interface pairs, `prompt` as text and `count` from 1 to 128. The response describes each shard with a zero-based start and an exclusive end. To test on two GPUs, set `KALMAR_TEST_NODES` to the same two lines as the panel and run `python3 -B notebook/tests/tensor_parallel.py`. The test trains disposable checkpoints, checks FP32 and BF16 against the CPU and verifies the panel in Chrome.
 

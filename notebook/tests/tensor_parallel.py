@@ -33,6 +33,12 @@ with server(session, "--cpu") as url:
         left, right = result["shards"]
         assert left["start"] == 0 and left["end"] == right["start"]
         assert right["end"] == data["vocab"]
+        assert left["columnStart"] == 0 and left["columnEnd"] == right["columnStart"] == 2
+        assert right["columnEnd"] == 4
+        assert sum(x["parameters"] for x in result["shards"]) == 96 + 4 * data["vocab"]
+        portable = post("export-weights")["weights"]
+        imported = post("generate", weights=portable, prompt=prompt, count=128, extended=True)
+        assert imported["ids"] == ref["ids"]
         assert checkpoint.read_bytes() == original
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path="/usr/bin/google-chrome")

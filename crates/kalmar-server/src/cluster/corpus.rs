@@ -81,7 +81,7 @@ impl Corpus {
     }
     /// Recover the original merge order for v2 snapshots, which store pieces
     /// and tokens but no pair table. Never learn new merges from the prompt.
-    pub fn encode_prompt(&self, prompt: &str) -> Result<Vec<usize>, String> {
+    pub fn rules(&self) -> Result<Vec<(usize, usize)>, String> {
         if !(2..=288).contains(&self.pieces.len())
             || !(4..=65536).contains(&self.ids.len())
             || self.merges > 32
@@ -107,9 +107,16 @@ impl Corpus {
         if *self != Self::fit(text, &mut rules)? {
             return Err("Invalid vocabulary".into());
         }
+        Ok(rules)
+    }
+    pub fn encode_prompt(&self, prompt: &str) -> Result<Vec<usize>, String> {
+        let rules = self.rules()?;
         if prompt.is_empty() {
             return Ok(self.ids[..4].to_vec());
         }
+        self.encode(prompt, rules)
+    }
+    pub fn encode(&self, prompt: &str, rules: Vec<(usize, usize)>) -> Result<Vec<usize>, String> {
         let mut table = [None; 256];
         let base = self.pieces.len() - self.merges;
         for (id, piece) in self.pieces[..base].iter().enumerate() {

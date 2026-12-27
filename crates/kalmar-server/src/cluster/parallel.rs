@@ -1,7 +1,7 @@
-//! Vocabulary-parallel inference with tied input/output weights.
+//! Tensor-parallel inference with tied input/output weights.
 use super::{
-    decoder::tensor::{range, SHARED},
-    distributed, load_snapshot, prompt_ids, validate_nodes, Snapshot,
+    decoder::tensor::{range, WEIGHTS},
+    distributed, validate_nodes, weights, Snapshot,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -10,6 +10,7 @@ use std::{sync::Mutex, time::Instant};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
+    weights: Option<String>,
     nodes: Vec<(String, String)>,
     prompt: String,
     count: usize,
@@ -18,6 +19,7 @@ struct Request {
 fn packet(s: &Snapshot, ids: &[usize], rank: usize, size: usize) -> Vec<u8> {
     let vocab = s.corpus.pieces.len();
     let rows = range(vocab, rank, size);
+    let cols = range(4, rank, size);
     let mut data = vec![
         s.heads as f32,
         u8::from(s.bf16) as f32,
@@ -25,14 +27,18 @@ fn packet(s: &Snapshot, ids: &[usize], rank: usize, size: usize) -> Vec<u8> {
         ids.len() as f32,
         rows.start as f32,
         rows.end as f32,
+        cols.start as f32,
+        cols.end as f32,
     ];
     data.extend(
         ids[ids.len().saturating_sub(128)..]
             .iter()
             .map(|&v| v as f32),
     );
-    data.resize(SHARED, 0.);
-    data.extend_from_slice(&s.state[..96]);
+    data.resize(WEIGHTS, 0.);
+    for row in s.state[..96].as_chunks::<4>().0 {
+        data.extend_from_slice(&row[cols.clone()]);
+    }
     data.extend_from_slice(&s.state[96 + 4 * rows.start..96 + 4 * rows.end]);
     data.into_iter().flat_map(f32::to_le_bytes).collect()
 }
@@ -44,10 +50,11 @@ pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
     }
     let _guard = BUSY.try_lock().map_err(|_| "Tensor generation busy")?;
     let started = Instant::now();
-    if body.len() > 32768 {
+    if body.len() > 131072 {
         return Err("Request too large".into());
     }
     let Request {
+        weights,
         nodes,
         prompt,
         count,
@@ -57,13 +64,12 @@ pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
         return Err("Expected 2–4 hosts, 1–128 tokens and up to 4096 prompt bytes".into());
     }
     validate_nodes(&nodes)?;
-    let s = load_snapshot(session)?;
-    let input = prompt_ids(&s, &prompt)?;
+    let (s, input) = weights::model(session, weights, &prompt)?;
     let vocab = s.corpus.pieces.len();
     if size > vocab {
         return Err("More ranks than vocabulary entries".into());
     }
-    let result = distributed(&nodes, "tensor-v1", "tensor", count, count, |rank| {
+    let result = distributed(&nodes, "tensor-v2", "tensor", count, count, |rank| {
         packet(&s, &input, rank, size)
     })?;
     let mut text = Vec::new();
@@ -82,7 +88,8 @@ pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
         .enumerate()
         .map(|(rank, (host, _))| {
             let rows = range(vocab, rank, size);
-            json!({"host":host,"start":rows.start,"end":rows.end,"parameters":96+4*rows.len()})
+            let cols=range(4,rank,size);
+            json!({"host":host,"start":rows.start,"end":rows.end,"columnStart":cols.start,"columnEnd":cols.end,"parameters":24*cols.len()+4*rows.len()})
         })
         .collect();
     Ok(
@@ -118,9 +125,14 @@ fn packets_partition_tied_rows_without_optimizer_state() {
                 &data[..6],
                 &[2., 1., 17., 17., owned.start as f32, owned.end as f32]
             );
-            assert_eq!(&data[SHARED..SHARED + 96], &snapshot.state[..96]);
-            assert_eq!(data.len(), SHARED + 96 + 4 * owned.len());
-            rows.extend_from_slice(&data[SHARED + 96..]);
+            let cols = range(4, rank, size);
+            assert_eq!(&data[6..8], &[cols.start as f32, cols.end as f32]);
+            let start = WEIGHTS + 24 * cols.len();
+            for (i, row) in data[WEIGHTS..start].chunks_exact(cols.len()).enumerate() {
+                assert_eq!(row, &snapshot.state[i * 4 + cols.start..i * 4 + cols.end]);
+            }
+            assert_eq!(data.len(), start + 4 * owned.len());
+            rows.extend_from_slice(&data[start..]);
         }
         assert_eq!(rows, &snapshot.state[96..96 + 4 * 17]);
     }

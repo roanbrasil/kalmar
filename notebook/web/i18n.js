@@ -2,7 +2,13 @@
 const translateUi = (() => {
   const labels = new Map();
   for (const row of `
-Uma linha por GPU. De 2 a 4 nós dividem o vocabulário e recebem os tokens do prompt e os pesos compartilhados.|One line per GPU. Two to four nodes split the vocabulary and receive prompt tokens and shared weights.|Une ligne par GPU. Deux à quatre nœuds se partagent le vocabulaire et reçoivent les jetons et les poids communs.|Una línea por GPU. De dos a cuatro nodos dividen el vocabulario y reciben los tokens del prompt y los pesos compartidos.
+Uma linha por GPU. De 2 a 4 nós dividem o vocabulário e as colunas das projeções. Todos recebem os tokens do prompt.|One line per GPU. Two to four nodes split vocabulary rows and projection columns. All receive the prompt tokens.|Une ligne par GPU. Deux à quatre nœuds se partagent le vocabulaire et les colonnes des projections. Tous reçoivent les jetons.|Una línea por GPU. De dos a cuatro nodos dividen el vocabulario y las columnas de proyección. Todos reciben los tokens.
+Colunas|Columns|Colonnes|Columnas
+Usar checkpoint|Use checkpoint|Utiliser la sauvegarde|Usar checkpoint
+Exportar pesos|Export weights|Exporter les poids|Exportar pesos
+Com arquivo, informe um prompt. Sem arquivo, use o checkpoint da sessão.|Enter a prompt for imported weights. Without a file, generation uses the session checkpoint.|Saisissez une requête pour les poids importés. Sans fichier, la génération utilise la sauvegarde de session.|Escribe un prompt para los pesos importados. Sin archivo, se usa el checkpoint de la sesión.
+Somente inspeção|Inspection only|Inspection uniquement|Solo inspección
+Cabeçalho inválido|Invalid header|En-tête invalide|Cabecera inválida
 Parâmetros|Parameters|Paramètres|Parámetros
 Geração em lote|Batch generation|Génération par lot|Generación por lotes
 Um prompt por linha. Até 16 prompts, com saídas em blocos de 16 tokens.|One prompt per line. Up to 16 prompts, with output in blocks of 16 tokens.|Une requête par ligne. Jusqu’à 16 requêtes, par blocs de 16 jetons.|Un prompt por línea. Hasta 16 prompts, con resultados en bloques de 16 tokens.

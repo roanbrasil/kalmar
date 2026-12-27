@@ -333,8 +333,8 @@ unsafe fn generate(compact: bool) -> std::io::Result<()> {
     Ok(())
 }
 
-// Each collective and kernel uses the default stream. One lookup reduction
-// and one score reduction per token; no model weights cross the communicator.
+// Each collective and kernel uses the default stream. Each stage reduces
+// disjoint activation channels. Model weights stay on their owning rank.
 unsafe fn tensor_decode(
     mut input: impl Read,
     mut output: impl Write,
@@ -344,12 +344,14 @@ unsafe fn tensor_decode(
     count: usize,
 ) -> std::io::Result<()> {
     use decoder::tensor::*;
+    let columns = range(4, rank as usize, size as usize);
+    let row_start = rows(columns.len());
     let mut packet = Vec::new();
     input
         .by_ref()
-        .take(((ROWS + 4 * 288) * 4 + 1) as u64)
+        .take(((row_start + 4 * 288) * 4 + 1) as u64)
         .read_to_end(&mut packet)?;
-    assert!(packet.len() >= ROWS * 4 && packet.len() % 4 == 0);
+    assert!(packet.len() >= row_start * 4 && packet.len() % 4 == 0);
     let data: Vec<_> = packet
         .as_chunks::<4>()
         .0
@@ -362,9 +364,10 @@ unsafe fn tensor_decode(
     assert!([1., 2., 4.].contains(&data[0]) && [0., 1.].contains(&data[1]));
     assert!((size as usize..=288).contains(&vocab) && (1..=4096).contains(&len));
     let owned = range(vocab, rank as usize, size as usize);
+    assert_eq!(&data[6..8], &[columns.start as f32, columns.end as f32]);
     assert_eq!(&data[4..6], &[owned.start as f32, owned.end as f32]);
-    assert_eq!(data.len(), ROWS + 4 * owned.len());
-    assert!(data[INPUT..SHARED]
+    assert_eq!(data.len(), row_start + 4 * owned.len());
+    assert!(data[INPUT..WEIGHTS]
         .iter()
         .all(|&v| v >= 0. && v < vocab as f32 && v.fract() == 0.));
     let mut comm = null_mut();
@@ -385,20 +388,27 @@ unsafe fn tensor_decode(
     let path = std::env::current_exe()?.with_file_name("decoder.ptx");
     let path = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
     assert_eq!(cuModuleLoad(&mut module, path.as_ptr().cast()), 0);
-    let mut kernels = [null_mut(); 3];
-    for (f, name) in kernels
-        .iter_mut()
-        .zip([c"tp_embed", c"tp_scores", c"tp_pick"])
-    {
+    let mut kernels = [null_mut(); 8];
+    for (f, name) in kernels.iter_mut().zip([
+        c"tp_embed",
+        c"tp_qkv",
+        c"tp_attention",
+        c"tp_dense",
+        c"tp_dense",
+        c"tp_dense",
+        c"tp_scores",
+        c"tp_pick",
+    ]) {
         assert_eq!(cuModuleGetFunction(f, module, name.as_ptr().cast()), 0);
     }
-    for mut step in 0..count as u32 {
+    for step in 0..count as u32 {
         let n = if step == 0 { len.min(128) } else { 1 };
-        let mut args = [
-            (&mut p as *mut Handle).cast(),
-            (&mut step as *mut u32).cast(),
-        ];
         for (i, f) in kernels.iter().enumerate() {
+            let mut argument = if (3..=5).contains(&i) { i as u32 } else { step };
+            let mut args = [
+                (&mut p as *mut Handle).cast(),
+                (&mut argument as *mut u32).cast(),
+            ];
             assert_eq!(
                 cuLaunchKernel(
                     *f,
@@ -415,11 +425,12 @@ unsafe fn tensor_decode(
                 ),
                 0
             );
-            if i < 2 {
-                let (offset, words) = if i == 0 {
-                    (EMBED, 4 * n)
-                } else {
-                    (SCORES, vocab)
+            if i < 7 {
+                let (offset, words) = match i {
+                    0 => (EMBED, 4 * n),
+                    1 => (QKV, 12 * n),
+                    2..=5 => (ATTENTION + 4 * (i - 2), 4),
+                    _ => (SCORES, vocab),
                 };
                 let ptr = state.add(offset).cast();
                 assert_eq!(ncclAllReduce(ptr, ptr, words, 7, 0, comm, null_mut()), 0);

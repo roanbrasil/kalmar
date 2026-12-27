@@ -1263,12 +1263,15 @@ name = "kalmar-server"
 version = "0.3.0"
 dependencies = [
  "axum",
+ "base64",
  "futures-util",
+ "half",
  "kalmar-kernel",
  "proc-macro2",
  "pulldown-cmark",
  "quote",
  "rustc_lexer",
+ "safetensors",
  "serde",
  "serde_json",
  "syn 2.0.119",

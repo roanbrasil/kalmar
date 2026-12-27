@@ -639,7 +639,14 @@
     </div>
     <details id="decoderPanel">
       <summary>Gerar texto</summary>
-      <p>Use o checkpoint desta sessão. Deixe o texto vazio para usar os primeiros tokens.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+        <label>SafeTensors <input id="weightFile" type="file" accept=".safetensors" onchange="inspectWeights()"></label>
+        <button id="weightReset" onclick="resetWeights()">Usar checkpoint</button>
+        <button id="weightExport" onclick="exportWeights()">Exportar pesos</button>
+      </div>
+      <p id="weightStatus" role="status"></p>
+      <pre id="weightPreview" hidden style="max-height:12em;overflow:auto"></pre>
+      <small>Com arquivo, informe um prompt. Sem arquivo, use o checkpoint da sessão.</small>
       <label>Texto inicial
         <textarea id="decoderPrompt" rows="3" maxlength="4096" style="display:block;width:100%;box-sizing:border-box"></textarea>
       </label>
@@ -649,7 +656,7 @@
         <label>Nós SSH e interfaces de rede
           <textarea id="tensorNodes" rows="3" placeholder="host interface" style="width:100%;box-sizing:border-box" spellcheck="false"></textarea>
         </label>
-        <small>Uma linha por GPU. De 2 a 4 nós dividem o vocabulário e recebem os tokens do prompt e os pesos compartilhados.</small>
+        <small>Uma linha por GPU. De 2 a 4 nós dividem o vocabulário e as colunas das projeções. Todos recebem os tokens do prompt.</small>
       </div>
       <label id="decoderRemote" hidden>Host SSH <input id="decoderHost" maxlength="253" autocomplete="off">
         <span>O host recebe pesos e tokens do prompt.</span>

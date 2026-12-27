@@ -667,19 +667,23 @@ async function generateText(button, compare = false) {
   const host = remote ? $("decoderHost").value.trim() : undefined;
   output.textContent = "";
   $("decoderMetrics").replaceChildren();
-  const controls = [count, prompt, $("tensorNodes"), $("decoderRun"), $("decoderCompare"), $("decoderBackend"), $("decoderHost"), $("decoderExtended")];
+  const controls = [count, prompt, $("weightFile"), $("weightReset"), $("tensorNodes"), $("decoderRun"), $("decoderCompare"), $("decoderBackend"), $("decoderHost"), $("decoderExtended")];
   controls.forEach(control => control.disabled = true);
   try {
+    const file = $("weightFile").files[0];
+    if (file && (file !== selectedWeights?.file || !selectedWeights.data)) throw Error(translateUi("Somente inspeção"));
+    const weights = file ? selectedWeights.data : undefined;
     if ($("decoderBackend").value === "tensor") {
       summary.textContent = "CUDA · NCCL…";
       const nodes = $("tensorNodes").value.trim().split(/\n/).map(line => line.trim().split(/\s+/));
-      const input = {prompt:prompt.value, count:Number(count.value)};
+      const input = {prompt:prompt.value, count:Number(count.value), weights};
       const r = await api("tensor-generate", JSON.stringify({...input, nodes}));
       output.textContent = r.text;
       summary.textContent = r.shards.length + " GPUs · NCCL · " + r.ids.length + " tokens · " + r.latencyMs.toFixed(1) + " ms";
       for (const shard of r.shards) {
         const line = document.createElement("div");
         line.textContent = shard.host + " · IDs " + shard.start + "–" + (shard.end - 1) +
+          " · " + translateUi("Colunas") + " " + shard.columnStart + "–" + (shard.columnEnd - 1) +
           " · " + translateUi("Parâmetros") + " " + shard.parameters;
         $("decoderMetrics").append(line);
       }
@@ -694,7 +698,7 @@ async function generateText(button, compare = false) {
     for (const target of compare ? [undefined, host, host] : [host]) {
       summary.textContent = target === undefined ? "CPU…" : "CUDA · SSH…";
       const r = await api("generate", JSON.stringify({prompt:prompt.value, count:Number(count.value),
-        host:target, extended:compare || $("decoderExtended").checked}));
+        weights, host:target, extended:compare || $("decoderExtended").checked}));
       results.push(r);
       decoderMetrics(results);
     }
@@ -771,5 +775,73 @@ async function runDecoderBatch() {
     stop.disabled = true;
     stop.onclick = null;
     controls.forEach(id => $(id).disabled = false);
+  }
+}
+
+let selectedWeights;
+function resetWeights() {
+  $("weightFile").value = "";
+  inspectWeights();
+}
+
+async function inspectWeights() {
+  const file = $("weightFile").files[0];
+  const status = $("weightStatus"), preview = $("weightPreview");
+  selectedWeights = null;
+  preview.hidden = true;
+  preview.textContent = status.textContent = "";
+  if (!file) return;
+  try {
+    const prefix = new DataView(await file.slice(0, 8).arrayBuffer());
+    const length = Number(prefix.getBigUint64(0, true));
+    if (length > 16 * 1024 * 1024) throw Error("SafeTensors header > 16 MiB");
+    if (!length || length + 8 > file.size) throw Error();
+    const header = JSON.parse(await file.slice(8, 8 + length).text());
+    const lines = [];
+    const spans = [];
+    for (const [name, t] of Object.entries(header)) {
+      if (name === "__metadata__") continue;
+      if (typeof t.dtype !== "string" || !Array.isArray(t.shape) ||
+          !t.shape.every(n => Number.isSafeInteger(n) && n >= 0) ||
+          !Array.isArray(t.data_offsets) || t.data_offsets.length !== 2 ||
+          !t.data_offsets.every(Number.isSafeInteger)) throw Error();
+      spans.push(t.data_offsets);
+      if (lines.length < 100) lines.push(name + "  " + t.dtype + "  [" + t.shape.join(", ") + "]");
+    }
+    let offset = 0;
+    for (const [start, end] of spans.sort((a,b) => a[0]-b[0] || a[1]-b[1])) {
+      if (start !== offset || end < start) throw Error();
+      offset = end;
+    }
+    if (offset + 8 + length !== file.size) throw Error();
+    const portable = file.size <= 65536 && typeof header.__metadata__?.["kalmar.decoder.v1"] === "string";
+    const data = portable ? (await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(",")[1]);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    })) : null;
+    if (file !== $("weightFile").files[0]) return;
+    selectedWeights = {file, data};
+    preview.textContent = lines.join("\n") + (spans.length > lines.length ? "\n…" : "");
+    preview.hidden = false;
+    status.textContent = (portable ? "kalmar.decoder.v1" : translateUi("Somente inspeção")) +
+      " · " + spans.length + " tensors · " + file.size.toLocaleString() + " B";
+  } catch (error) {
+    if (file === $("weightFile").files[0]) status.textContent = translateUi("Cabeçalho inválido") + " · SafeTensors";
+  }
+}
+
+async function exportWeights() {
+  try {
+    const response = await api("export-weights");
+    const bytes = Uint8Array.from(atob(response.weights), c => c.charCodeAt(0));
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([bytes]));
+    link.download = "kalmar-decoder.safetensors";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  } catch (error) {
+    $("weightStatus").textContent = error.message;
   }
 }

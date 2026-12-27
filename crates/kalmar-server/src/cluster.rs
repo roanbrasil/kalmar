@@ -2,6 +2,7 @@
 pub(super) mod batch;
 mod corpus;
 pub(super) mod parallel;
+pub(super) mod weights;
 use corpus::Corpus;
 #[path = "../../kalmar-compute/device/decoder.rs"]
 mod decoder;
@@ -301,6 +302,7 @@ fn validate() {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Prompt {
+    weights: Option<String>,
     #[serde(default)]
     host: Option<String>,
     #[serde(default)]
@@ -468,10 +470,11 @@ fn cuda_tokens(
 /// Read a completed snapshot without changing training state.
 pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
     let started = std::time::Instant::now();
-    if body.len() > 32768 {
+    if body.len() > 131072 {
         return Err("Request too large".into());
     }
     let Prompt {
+        weights,
         host,
         prompt,
         count,
@@ -480,8 +483,7 @@ pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
     if prompt.len() > 4096 || !(1..=128).contains(&count) {
         return Err("Use at most 4096 prompt bytes and 1–128 tokens".into());
     }
-    let s = load_snapshot(session)?;
-    let mut context = prompt_ids(&s, &prompt)?;
+    let (s, mut context) = weights::model(session, weights, &prompt)?;
     let input = context.len();
     let mut bytes = Vec::new();
     let remote = host
