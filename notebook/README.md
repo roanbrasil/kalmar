@@ -239,7 +239,7 @@ Build the current `rank` and `decoder.ptx` as described above. For compact gener
 
 In **Generate text**, choose **CUDA · SSH** and enter a trusted SSH alias, hostname or IPv4 address. The first request sends model weights, model configuration, prompt length and up to 128 token IDs to that host. The kernel keeps the KV cache on the first visible GPU during generation and returns token IDs. A failed remote request displays an error. Select CPU explicitly to retry locally.
 
-The kernel uses one 128-thread block per request. Four warps project prompt positions and score vocabulary entries in parallel. Each warp computes one attention output channel. Its 32 lanes divide up to 128 positions and exchange partial maxima, softmax denominators and weighted sums. Each token still depends on the previous prediction. The coordinator keeps up to four SSH workers per notebook process. Requests run sequentially. Switching hosts retains each connection and its model for up to 90 seconds from launch. A fifth host displaces the least recently used worker. The remote process exits after at most 120 seconds. Reuse requires identical weights, configuration, prompt length and retained token IDs. You can change the requested output length. The cache stores the prompt projections, so every request starts from its own prompt.
+The kernel uses one 128-thread block per request. Four warps project prompt positions and score vocabulary entries in parallel. Each warp computes one attention output channel. Its 32 lanes divide up to 128 positions and exchange partial maxima, softmax denominators and weighted sums. Each token still depends on the previous prediction. The coordinator keeps up to four SSH workers per notebook process. Each host handles one request at a time. Different hosts can generate concurrently. Switching hosts retains each connection and its model for up to 90 seconds from launch. A fifth host displaces the least recently used worker. The remote process exits after at most 120 seconds. Reuse requires identical weights, configuration, prompt length and retained token IDs. You can change the requested output length. The cache stores the prompt projections, so every request starts from its own prompt.
 
 The **SSH** column shows whether the connection was reused and the request payload size before SSH framing. It excludes replies. Each worker keeps only the latest request. The coordinator compares the serialized model and input bytes before it selects a compact request. Every request still runs GPU inference.
 
@@ -262,6 +262,22 @@ To compare 128 generated IDs with CPU in Chrome, use a synthetic ABCD checkpoint
 
 ```bash
 python3 -B notebook/tests/decoder_cuda.py .kalmar/SESSION.url HOST ABCD
+```
+
+### Stream a batch across hosts
+
+Open **Batch generation** in the device panel of a session with a saved decoder. Enter 1–16 nonempty lines, one prompt per line, and request 1–128 new tokens per prompt. CPU runs locally. For **CUDA · SSH**, enter up to four trusted hosts separated by commas. Provide at least one prompt per host. Each host receives the checkpoint weights and the token IDs assigned to it.
+
+The coordinator reads the checkpoint once and distributes independent prompts in round-robin order. For example, with two hosts, the first handles rows 1 and 3 while the second handles rows 2 and 4. Each host processes its queue sequentially. This is request-level parallelism. Each GPU runs a complete copy of the decoder.
+
+Rows retain their original order and update every 16 tokens or at completion. The context window holds 128 tokens. CUDA requires one SSH request per block, so use **Generate text** for a single response when total latency matters more than early output. **Stop batch** preserves the visible partial text. A GPU request already in flight may finish before the server releases the batch. Errors appear on the affected row.
+
+The authenticated `POST /api/generate-stream` endpoint takes JSON with `hosts` (an empty array for CPU), `prompts` and `count`. It returns newline-delimited JSON. Replace the contents of the zero-based `index` row with each cumulative `text` and `ids` update. The `done` flag marks its final event. Check for `error` even when the HTTP response succeeds.
+
+Run the API and Chrome checks with a saved synthetic ABCD checkpoint and two distinct hosts.
+
+```bash
+python3 -B notebook/tests/decoder_batch.py .kalmar/SESSION.url HOST_A HOST_B
 ```
 
 ### Compare decoder kernels

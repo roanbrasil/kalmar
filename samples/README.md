@@ -55,3 +55,16 @@ for _ in 0..300 {
 1. In **Distributed Transformer · NCCL**, select the root README as a UTF-8 dataset, select a context of 16 tokens, choose **Create or replace checkpoint** and train on your configured nodes.
 2. Open **Generate text** in the same session. Enter `Kalmar` and request 16 tokens. To compare CPU with [remote CUDA](../notebook/README.md#generate-on-a-remote-cuda-device), select **CUDA · SSH**, enter your configured host and click **Compare CPU and CUDA**. Check the matching ID count and the KV column for the second GPU run. With a v4 worker, the SSH column should show 1 B for the repeated request. Change the prompt and run again to check that the connection stays open while the KV cache refreshes.
 3. Run the same prompt again. Greedy decoding should return the same continuation without advancing the training step. For the synthetic training dataset use `ABCD` instead.
+
+## Stream four synthetic prompts
+
+Train the synthetic ABCD decoder and save the checkpoint. In [Batch generation](../notebook/README.md#stream-a-batch-across-hosts), choose CPU or select CUDA and enter two SSH hosts separated by a comma. Set the token count to 65 and paste these four lines.
+
+```text
+ABCD
+BCDA
+CDAB
+DABC
+```
+
+Click **Run batch**. Each row reports progress at 16, 32, 48, 64 and 65 tokens. With two hosts, rows 1 and 3 share one GPU and rows 2 and 4 share the other.

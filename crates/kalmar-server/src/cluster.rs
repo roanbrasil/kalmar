@@ -1,4 +1,5 @@
 //! Only the selected token windows and model state cross SSH.
+pub(super) mod batch;
 mod corpus;
 use corpus::Corpus;
 #[path = "../../kalmar-compute/device/decoder.rs"]
@@ -382,8 +383,29 @@ struct Prompt {
     count: usize,
 }
 
+type Slot = std::sync::Arc<Mutex<Option<Connection>>>;
+
+// Hold the pool lock for lookup only. A checked-out slot cannot be evicted.
+fn connection_slot(key: String) -> Result<Slot, String> {
+    static POOL: Mutex<Vec<(String, Slot)>> = Mutex::new(Vec::new());
+    let mut pool = POOL.lock().map_err(|_| "CUDA pool unavailable")?;
+    let slot = if let Some(i) = pool.iter().position(|(name, _)| name == &key) {
+        pool.remove(i).1
+    } else {
+        if pool.len() == 4 {
+            let i = pool
+                .iter()
+                .position(|(_, s)| std::sync::Arc::strong_count(s) == 1)
+                .ok_or("All CUDA hosts busy")?;
+            pool.remove(i);
+        }
+        Slot::default()
+    };
+    pool.push((key, slot.clone()));
+    Ok(slot)
+}
+
 struct Connection {
-    key: String,
     since: std::time::Instant,
     rank: Rank,
     compact: bool,
@@ -415,23 +437,18 @@ fn cuda_tokens(
             .map(|&id| id as f32),
     );
     packet.resize(decoder::OUTPUT, 0.);
-    // Least recently used first. Keep a separate protocol history per session and host.
-    static POOL: Mutex<Vec<Connection>> = Mutex::new(Vec::new());
-    let mut pool = POOL
-        .try_lock()
-        .map_err(|_| "Another CUDA generation is running")?;
-    let key = format!("{session}@{host}");
-    pool.retain_mut(|c| {
-        c.since.elapsed().as_secs() < 90 && matches!(c.rank.0.try_wait(), Ok(None))
-    });
-    let index = pool.iter().position(|c| c.key == key);
-    let reused = index.is_some();
-    let mut connection = if let Some(i) = index {
-        pool.remove(i)
+    let slot = connection_slot(format!("{session}@{host}"))?;
+    let mut guard = slot.try_lock().map_err(|_| "CUDA host busy")?;
+    let mut existing = guard.take();
+    if existing.as_mut().is_some_and(|c| {
+        c.since.elapsed().as_secs() >= 90 || !matches!(c.rank.0.try_wait(), Ok(None))
+    }) {
+        existing = None;
+    }
+    let reused = existing.is_some();
+    let mut connection = if let Some(c) = existing {
+        c
     } else {
-        if pool.len() == 4 {
-            pool.remove(0);
-        }
         let child = Command::new("timeout")
             .args([
                 "-k",
@@ -451,7 +468,6 @@ fn cuda_tokens(
             .spawn()
             .map_err(|_| "Cannot start SSH")?;
         Connection {
-            key,
             since: std::time::Instant::now(),
             rank: Rank(child),
             compact: false,
@@ -517,7 +533,7 @@ fn cuda_tokens(
     if connection.compact {
         connection.previous = packet;
     }
-    pool.push(connection);
+    *guard = Some(connection);
     Ok((
         tokens,
         json!({"requestBytes":sent,"connectionReused":reused,"cacheHit":metrics[0]==1,"deviceMicros":metrics[1],"freeBytes":metrics[2],"totalBytes":metrics[3],"bufferBytes":metrics[4]}),
@@ -538,29 +554,8 @@ pub fn generate(body: &[u8], session: &str) -> Result<Value, String> {
     if prompt.len() > 4096 || !(1..=128).contains(&count) {
         return Err("Use at most 4096 prompt bytes and 1–128 tokens".into());
     }
-    let path = format!("{session}.decoder-v2");
-    let mut file = std::fs::File::open(path).map_err(|_| "No saved decoder in this session")?;
-    let mut data = Vec::new();
-    Read::by_ref(&mut file)
-        .take(2097153)
-        .read_to_end(&mut data)
-        .map_err(|_| "Cannot read checkpoint")?;
-    if data.len() > 2097152 {
-        return Err("Invalid checkpoint size".into());
-    }
-    let s: Snapshot = serde_json::from_slice(&data).map_err(|_| "Invalid checkpoint")?;
-    if s.version != 2
-        || !matches!(s.context, 4 | 16)
-        || !matches!(s.heads, 1 | 2 | 4)
-        || s.state.len() != decoder::STATE
-        || s.state.iter().any(|v| !v.is_finite())
-    {
-        return Err("Invalid model state".into());
-    }
-    let mut context = s.corpus.encode_prompt(&prompt)?;
-    if prompt.is_empty() {
-        context = s.corpus.ids[..s.context.min(s.corpus.ids.len())].to_vec();
-    }
+    let s = load_snapshot(session)?;
+    let mut context = prompt_ids(&s, &prompt)?;
     let input = context.len();
     let mut bytes = Vec::new();
     let remote = host
@@ -639,4 +634,34 @@ fn training_context_defaults_and_validation() {
             matches!(context, 4 | 16)
         );
     }
+}
+
+fn load_snapshot(session: &str) -> Result<Snapshot, String> {
+    let path = format!("{session}.decoder-v2");
+    let mut file = std::fs::File::open(path).map_err(|_| "No saved decoder in this session")?;
+    let mut data = Vec::new();
+    Read::by_ref(&mut file)
+        .take(2097153)
+        .read_to_end(&mut data)
+        .map_err(|_| "Cannot read checkpoint")?;
+    if data.len() > 2097152 {
+        return Err("Invalid checkpoint size".into());
+    }
+    let s: Snapshot = serde_json::from_slice(&data).map_err(|_| "Invalid checkpoint")?;
+    if s.version != 2
+        || !matches!(s.context, 4 | 16)
+        || !matches!(s.heads, 1 | 2 | 4)
+        || s.state.len() != decoder::STATE
+        || s.state.iter().any(|v| !v.is_finite())
+    {
+        return Err("Invalid model state".into());
+    }
+    Ok(s)
+}
+fn prompt_ids(s: &Snapshot, prompt: &str) -> Result<Vec<usize>, String> {
+    let mut context = s.corpus.encode_prompt(prompt)?;
+    if prompt.is_empty() {
+        context = s.corpus.ids[..s.context.min(s.corpus.ids.len())].to_vec();
+    }
+    Ok(context)
 }

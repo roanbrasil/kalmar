@@ -4,6 +4,8 @@ All crates in this repository share one version number.
 
 ## Unreleased
 
+- Batch generation streams up to 16 prompts on CPU or across up to four SSH CUDA hosts, with per-row errors and cancellation.
+
 - Rustbook keeps up to four SSH decoder connections and shows request sizes. Optional decoder-v4 workers reuse weights and accept one-byte repeat requests.
 
 - CUDA decoding now splits attention over four warps. The worker protocol is unchanged. Rebuild the PTX to use the new reduction.

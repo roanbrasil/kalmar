@@ -508,6 +508,7 @@ async fn main() -> std::io::Result<()> {
             }),
         )
         .route("/api/readfile", post(read_file))
+        .route("/api/generate-stream", post(cluster::batch::handler))
         .route("/api/{op}", post(api))
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
         .with_state(app);

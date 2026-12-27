@@ -2,6 +2,13 @@
 const translateUi = (() => {
   const labels = new Map();
   for (const row of `
+Geração em lote|Batch generation|Génération par lot|Generación por lotes
+Um prompt por linha. Até 16 prompts, com saídas em blocos de 16 tokens.|One prompt per line. Up to 16 prompts, with output in blocks of 16 tokens.|Une requête par ligne. Jusqu’à 16 requêtes, par blocs de 16 jetons.|Un prompt por línea. Hasta 16 prompts, con resultados en bloques de 16 tokens.
+Separe até quatro hosts por vírgulas. Cada host recebe os pesos e os tokens dos prompts atribuídos a ele.|Separate up to four hosts with commas. Each host receives weights and token IDs for its assigned prompts.|Séparez jusqu’à quatre hôtes par des virgules. Chaque hôte reçoit les poids et les jetons de ses requêtes.|Separa hasta cuatro hosts con comas. Cada host recibe los pesos y los tokens de sus prompts asignados.
+Executar lote|Run batch|Exécuter le lot|Ejecutar lote
+Interromper lote|Stop batch|Arrêter le lot|Detener lote
+Lote interrompido|Batch stopped|Lot arrêté|Lote detenido
+Lote incompleto|Incomplete batch|Lot incomplet|Lote incompleto
 Contexto|Context|Contexte|Contexto
 Comparar CPU e CUDA|Compare CPU and CUDA|Comparer CPU et CUDA|Comparar CPU y CUDA
 Latência|Latency|Latence|Latencia

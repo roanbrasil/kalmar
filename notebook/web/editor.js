@@ -690,3 +690,63 @@ async function generateText(button, compare = false) {
     decoderDevice();
   }
 }
+
+async function runDecoderBatch() {
+  const status = $("batchStatus"), output = $("batchRows"), stop = $("batchStop");
+  const prompts = $("batchPrompts").value.split("\n").filter(line => line.trim());
+  const hosts = $("batchDevice").value === "cuda" ? $("batchHosts").value.split(",").map(h => h.trim()) : [];
+  const count = Number($("batchCount").value);
+  if (!$("batchCount").reportValidity()) return;
+  if (!prompts.length || prompts.length > 16 || hosts.length > 4 || hosts.length > prompts.length || hosts.includes("")) {
+    status.textContent = "1–16 prompts · 1–4 SSH hosts · prompts ≥ hosts";
+    return;
+  }
+  const abort = new AbortController();
+  stop.onclick = () => abort.abort();
+  const controls = ["batchDevice", "batchHosts", "batchCount", "batchPrompts", "batchRun"];
+  controls.forEach(id => $(id).disabled = true);
+  stop.disabled = false;
+  output.replaceChildren();
+  const rows = prompts.map((_, index) => {
+    const row = document.createElement("section");
+    const label = document.createElement("strong"), text = document.createElement("pre");
+    label.textContent = "#" + (index + 1) + " · " + (hosts[index % hosts.length] || "CPU");
+    text.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere";
+    row.append(label, text);
+    output.append(row);
+    return {text, label, title:label.textContent};
+  });
+  let finished = 0, errors = 0;
+  status.textContent = "0 / " + prompts.length;
+  try {
+    const response = await fetch("/api/generate-stream", {method:"POST", headers:{"x-kalmar-key":key},
+      signal:abort.signal, body:JSON.stringify({hosts, prompts, count})});
+    if (!response.ok) throw Error(await response.text());
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = "";
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      const lines = (pending + value).split("\n");
+      pending = lines.pop();
+      for (const line of lines) {
+        const event = JSON.parse(line);
+        if (event.index === undefined) throw Error(event.error);
+        const row = rows[event.index];
+        row.text.textContent = event.error || event.text;
+        if (event.error) errors++;
+        row.label.textContent = row.title + (event.error ? " · ⚠" :
+          " · " + event.ids.length + "/" + count + " tokens · " + Math.round(event.elapsedMs) + " ms");
+        if (event.done) finished++;
+        status.textContent = finished + " / " + prompts.length + (errors ? " · ⚠ " + errors : "");
+      }
+    }
+    if (finished !== prompts.length) throw Error(translateUi("Lote incompleto"));
+  } catch (error) {
+    status.textContent = abort.signal.aborted ? translateUi("Lote interrompido") : error.message;
+  } finally {
+    stop.disabled = true;
+    stop.onclick = null;
+    controls.forEach(id => $(id).disabled = false);
+  }
+}

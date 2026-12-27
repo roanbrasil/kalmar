@@ -655,6 +655,21 @@
       <div id="decoderMetrics" style="overflow:auto"></div>
       <pre id="decoderText" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
     </details>
+    <details id="batchPanel">
+      <summary>Geração em lote</summary>
+      <p>Um prompt por linha. Até 16 prompts, com saídas em blocos de 16 tokens.</p>
+      <label>Backend <select id="batchDevice" onchange="$('batchRemote').hidden=this.value!=='cuda'"><option>CPU</option><option value="cuda">CUDA · SSH</option></select></label>
+      <label>Tokens <input id="batchCount" type="number" min="1" max="128" value="64" required></label>
+      <div id="batchRemote" hidden>
+        <label>Hosts SSH <input id="batchHosts" autocomplete="off" style="width:100%;box-sizing:border-box"></label>
+        <p>Separe até quatro hosts por vírgulas. Cada host recebe os pesos e os tokens dos prompts atribuídos a ele.</p>
+      </div>
+      <label>Prompts<textarea id="batchPrompts" rows="4" style="display:block;width:100%;box-sizing:border-box"></textarea></label>
+      <button id="batchRun" onclick="runDecoderBatch()">Executar lote</button>
+      <button id="batchStop" disabled>Interromper lote</button>
+      <p id="batchStatus" role="status"></p>
+      <div id="batchRows"></div>
+    </details>
     <h3>Destino dos prompts</h3>
     <p>
       Escolha um servidor de inferência para as células @chat. O kernel Rust

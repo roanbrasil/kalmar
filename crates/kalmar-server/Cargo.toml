@@ -6,6 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+futures-util = { version = "0.3", default-features = false }
 kalmar-kernel = { path = "../kalmar-kernel" }
 axum = "0.8"
 tokio = { version="1",features=["rt-multi-thread","macros","net","time","sync"] }
