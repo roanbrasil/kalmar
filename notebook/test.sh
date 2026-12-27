@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 if ! command -v cargo >/dev/null; then . "$HOME/.cargo/env"; fi
 cargo test --locked --workspace
+python3 -B notebook/tests/warp_compare.py --cpu-only
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo build --locked -p kalmar-server
 dir=$(mktemp -d)

@@ -263,6 +263,14 @@ Keep the original `decoder-v3` pair in place. Build the candidate as above and p
 python3 -B notebook/tests/warp_compare.py HOST
 ```
 
-The test uses synthetic weights and IDs. It checks 128-token sequences at warp and cache boundaries for one, two and four heads in FP32 and BF16. It reports the median launch-to-result time over 15 cache hits at each vocabulary size. This timing excludes SSH. Parallel reduction changes floating-point addition order, so inspect any token differences before replacing a working kernel.
+The Rust CPU reference generates the exact input bytes sent to both workers. Each worker must independently reproduce all 128 CPU token IDs in each of 56 cases. The test uses synthetic weights and IDs. It checks 128-token sequences at warp and cache boundaries for one, two and four heads in FP32 and BF16. It reports the median launch-to-result time over 15 cache hits at each vocabulary size. This timing excludes SSH. Parallel reduction changes floating-point addition order, so inspect any token differences before replacing a working kernel.
 
 For a CPU check, run `cargo test --locked -p kalmar-server warp_attention_matches_online_softmax`. This simulates shuffle exchanges across 32 threads and compares the projected result with the sequential reference.
+
+Run the reference without SSH or CUDA with `python3 -B notebook/tests/warp_compare.py --cpu-only`. This runs as part of `bash notebook/test.sh --cpu`. It generates 128 tokens per case and checks five positions per sequence by rebuilding the retained window. This checks CPU cache consistency. Only the host-based command exercises GPU code.
+
+To test a connection failure in Chrome, use a saved synthetic ABCD session with SSH enabled and a trusted, currently unreachable alias. The test verifies that CUDA stays selected until the user explicitly chooses CPU, then checks local generation.
+
+```bash
+python3 -B notebook/tests/decoder_offline.py .kalmar/SESSION.url OFFLINE_HOST ABCD
+```
