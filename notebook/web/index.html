@@ -644,7 +644,13 @@
         <textarea id="decoderPrompt" rows="3" maxlength="4096" style="display:block;width:100%;box-sizing:border-box"></textarea>
       </label>
       <label>Tokens <input type="number" id="decoderCount" min="1" max="128" value="16"></label>
-      <select id="decoderBackend" aria-label="Backend" onchange="decoderDevice()"><option>CPU</option><option value="cuda">CUDA · SSH</option></select>
+      <select id="decoderBackend" aria-label="Backend" onchange="decoderDevice()"><option>CPU</option><option value="cuda">CUDA · SSH</option><option value="tensor">Tensor parallel · NCCL</option></select>
+      <div id="decoderTensor" hidden>
+        <label>Nós SSH e interfaces de rede
+          <textarea id="tensorNodes" rows="3" placeholder="host interface" style="width:100%;box-sizing:border-box" spellcheck="false"></textarea>
+        </label>
+        <small>Uma linha por GPU. De 2 a 4 nós dividem o vocabulário e recebem os tokens do prompt e os pesos compartilhados.</small>
+      </div>
       <label id="decoderRemote" hidden>Host SSH <input id="decoderHost" maxlength="253" autocomplete="off">
         <span>O host recebe pesos e tokens do prompt.</span>
       </label>

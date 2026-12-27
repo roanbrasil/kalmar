@@ -235,7 +235,7 @@ Inference reads the checkpoint without changing the saved optimizer or step coun
 
 #### Generate on a remote CUDA device
 
-Build the current `rank` and `decoder.ptx` as described above. For compact generation, install both files in `~/.local/lib/kalmar/decoder-v4/` on the selected host. Build from the workspace or keep `stream.rs`, `decoder.rs` and `nccl.rs` together when compiling on another architecture. If the v4 executable is absent, the coordinator uses `decoder-v3` with full requests. Training still uses the versioned directories described above. Keep the NCCL runtime in the sibling `nccl-v1` directory. Start the coordinator with `KALMAR_SPARK_CHECKS=1` and reopen the session that holds the checkpoint.
+Build the current `rank` and `decoder.ptx` as described above. For compact generation, install both files in `~/.local/lib/kalmar/decoder-v4/` on the selected host. Build from the workspace or keep `stream.rs`, `tensor.rs`, `decoder.rs` and `nccl.rs` together when compiling on another architecture. If the v4 executable is absent, the coordinator uses `decoder-v3` with full requests. Training still uses the versioned directories described above. Keep the NCCL runtime in the sibling `nccl-v1` directory. Start the coordinator with `KALMAR_SPARK_CHECKS=1` and reopen the session that holds the checkpoint.
 
 In **Generate text**, choose **CUDA · SSH** and enter a trusted SSH alias, hostname or IPv4 address. The first request sends model weights, model configuration, prompt length and up to 128 token IDs to that host. The kernel keeps the KV cache on the first visible GPU during generation and returns token IDs. A failed remote request displays an error. Select CPU explicitly to retry locally.
 
@@ -263,6 +263,18 @@ To compare 128 generated IDs with CPU in Chrome, use a synthetic ABCD checkpoint
 ```bash
 python3 -B notebook/tests/decoder_cuda.py .kalmar/SESSION.url HOST ABCD
 ```
+
+### Generate one sequence with vocabulary parallelism
+
+In **Generate text**, select **Tensor parallel · NCCL**. Enter two to four trusted SSH hosts, one per line, each followed by a space and its network interface. Use the interfaces that connect the nodes to each other. Enter a prompt and choose **Compare CPU and CUDA**. The panel displays each host's inclusive token ID range and weight count. It compares the generated IDs with a CPU run using the same 128-token window.
+
+Install the current `rank` and `decoder.ptx` together in `~/.local/lib/kalmar/tensor-v1/` on each host using the build steps above. Keep the NCCL runtime in `nccl-v1`. Start the coordinator with `KALMAR_SPARK_CHECKS=1` and a saved checkpoint. The coordinator opens a new NCCL group per request and uses GPU 0 on each host. Each host receives prompt IDs and shared weights. NCCL uses direct sockets on the selected interfaces.
+
+The decoder ties its input embedding to its output projection. Each rank stores only its own contiguous rows of this matrix and all 96 parameters of the attention and feed-forward projections. Every step performs two NCCL sums. The first combines embedding lookups. The second combines disjoint vocabulary scores before all ranks choose the same next token. The server rejects disagreement and leaves the checkpoint unchanged.
+
+This educational decoder supports up to 288 vocabulary entries. The full checkpoint remains on the coordinator. Each rank keeps its own KV cache during the request. For 124 entries and two ranks, each GPU holds 344 model parameters instead of the 592 in a full replica. These counts exclude activations, CUDA allocations and communication buffers. Startup and collective communication can dominate latency.
+
+The authenticated `POST /api/tensor-generate` endpoint accepts `nodes` as an array of host and interface pairs, `prompt` as text and `count` from 1 to 128. The response describes each shard with a zero-based start and an exclusive end. To test on two GPUs, set `KALMAR_TEST_NODES` to the same two lines as the panel and run `python3 -B notebook/tests/tensor_parallel.py`. The test trains disposable checkpoints, checks FP32 and BF16 against the CPU and verifies the panel in Chrome.
 
 ### Stream a batch across hosts
 

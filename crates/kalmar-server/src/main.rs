@@ -198,6 +198,7 @@ async fn api(
             "lsp" | "debug" => return tooling::run(&op,&body).map(Json).map_err(bad),
             "gpucheck" => return gpu::verify(&body).map(Json).map_err(bad),
             "cluster" => return cluster::train(&body,&app.file).map(Json).map_err(bad),
+            "tensor-generate" => return cluster::parallel::generate(&body,&app.file).map(Json).map_err(bad),
             "generate" => return cluster::generate(&body,&app.file).map(Json).map_err(bad),
             "node-metrics" => return cluster::metrics(&body).map(Json).map_err(bad),
             "metrics" => {

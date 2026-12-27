@@ -68,3 +68,9 @@ DABC
 ```
 
 Click **Run batch**. Each row reports progress at 16, 32, 48, 64 and 65 tokens. With two hosts, rows 1 and 3 share one GPU and rows 2 and 4 share the other.
+
+## Split a vocabulary across two GPUs
+
+1. Save a UTF-8 file containing exactly `ABCDEFGHIJKLMNOPQ` without a trailing newline. Train the distributed decoder with two heads and BF16. Select **Create or replace checkpoint** in a dedicated session.
+2. Under **Generate text**, select [Tensor parallel · NCCL](../notebook/README.md#generate-one-sequence-with-vocabulary-parallelism). Enter the same two hosts and interfaces as for training.
+3. Enter `QA`, request 128 tokens and click **Compare CPU and CUDA**. The panel should report IDs 0–7 on the first GPU and 8–16 on the second. The two ranks store 128 and 132 model parameters respectively.

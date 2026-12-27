@@ -1,6 +1,7 @@
 //! Only the selected token windows and model state cross SSH.
 pub(super) mod batch;
 mod corpus;
+pub(super) mod parallel;
 use corpus::Corpus;
 #[path = "../../kalmar-compute/device/decoder.rs"]
 mod decoder;
@@ -43,24 +44,7 @@ impl Job {
         if !(1..=4).contains(&job.nodes.len()) || !(1..=128).contains(&job.steps) {
             return Err("Expected 1–4 nodes and 1–128 steps".into());
         }
-        for (i, (name, nic)) in job.nodes.iter().enumerate() {
-            super::gpu::target(name.as_bytes())?;
-            if name.trim() != name
-                || job.nodes[..i]
-                    .iter()
-                    .any(|(h, _)| h.eq_ignore_ascii_case(name))
-            {
-                return Err("Use distinct SSH hosts".into());
-            }
-            if nic.is_empty()
-                || nic.len() > 15
-                || !nic
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-            {
-                return Err("Invalid network interface".into());
-            }
-        }
+        validate_nodes(&job.nodes)?;
         if !matches!(job.context, 4 | 16)
             || !matches!(job.heads.unwrap_or(1), 1 | 2 | 4)
             || !matches!(job.checkpoint.as_str(), "" | "save" | "resume")
@@ -180,96 +164,38 @@ pub fn train(body: &[u8], session: &str) -> Result<Value, String> {
     let vocab = saved.corpus.pieces.len();
     let start = saved.step;
     let started = std::time::Instant::now();
-    let mut workers = Vec::new();
-    let mut id = [0; 128];
     let size = nodes.len();
-    for (rank, (host, nic)) in nodes.iter().enumerate() {
-        let (folder, mode) = if context == 16 {
-            ("decoder-v3", "decoder16")
-        } else {
-            ("decoder-v2", "decoder")
-        };
-        let command=format!("NCCL_SOCKET_IFNAME={nic} NCCL_IB_DISABLE=1 NCCL_BUFFSIZE=1048576 NCCL_MAX_NCHANNELS=2 timeout 60 ~/.local/lib/kalmar/{folder}/rank {mode} {rank} {size} {steps}");
-        let child = Command::new("timeout")
-            .args([
-                "-k",
-                "2",
-                "75",
-                "ssh",
-                "-T",
-                "-oBatchMode=yes",
-                "-oConnectTimeout=8",
-                "-oClearAllForwardings=yes",
-                "--",
-                host,
-                &command,
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        let mut worker = Rank(child);
-        if rank == 0 {
-            worker
-                .0
-                .stdout
-                .as_mut()
-                .unwrap()
-                .read_exact(&mut id)
-                .map_err(|_| format!("{host}: check SSH and decoder-v1 installation"))?;
-        } else {
-            worker
-                .0
-                .stdin
-                .as_mut()
-                .unwrap()
-                .write_all(&id)
-                .map_err(|_| format!("{host}: handshake failed"))?;
-        }
-        let mut packet = Vec::new();
-        for v in [
-            vocab as f32,
-            heads as f32,
-            u8::from(bf16) as f32,
-            start as f32,
-        ]
-        .into_iter()
-        .chain(saved.state.iter().copied())
-        .chain(
-            (start..start + steps).flat_map(|step| saved.corpus.window(step, rank, size, context)),
-        ) {
-            packet.extend(v.to_le_bytes());
-        }
-        worker
-            .0
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(&packet)
-            .map_err(|_| format!("{host}: failed to send training state"))?;
-        workers.push(worker);
-    }
-    let mut result = None;
-    for (i, mut worker) in workers.into_iter().enumerate() {
-        let mut bytes = vec![0; 4 * (decoder::STATE + steps)];
-        let output = worker.0.stdout.as_mut().unwrap();
-        if output.read_exact(&mut bytes).is_err()
-            || output.read(&mut [0]).ok() != Some(0)
-            || !worker.0.wait().is_ok_and(|s| s.success())
-        {
-            return Err(format!(
-                "{}: check CUDA, NCCL and network interfaces",
-                nodes[i].0
-            ));
-        }
-        if result.as_ref().is_some_and(|prior| prior != &bytes) {
-            return Err("NCCL replicas disagree".into());
-        }
-        result = Some(bytes);
-    }
+    let (folder, mode) = if context == 16 {
+        ("decoder-v3", "decoder16")
+    } else {
+        ("decoder-v2", "decoder")
+    };
+    let result = distributed(
+        &nodes,
+        folder,
+        mode,
+        steps,
+        decoder::STATE + steps,
+        |rank| {
+            let mut packet = Vec::new();
+            for v in [
+                vocab as f32,
+                heads as f32,
+                u8::from(bf16) as f32,
+                start as f32,
+            ]
+            .into_iter()
+            .chain(saved.state.iter().copied())
+            .chain(
+                (start..start + steps)
+                    .flat_map(|step| saved.corpus.window(step, rank, size, context)),
+            ) {
+                packet.extend(v.to_le_bytes());
+            }
+            packet
+        },
+    )?;
     let values: Vec<_> = result
-        .unwrap()
         .as_chunks::<4>()
         .0
         .iter()
@@ -664,4 +590,104 @@ fn prompt_ids(s: &Snapshot, prompt: &str) -> Result<Vec<usize>, String> {
         context = s.corpus.ids[..s.context.min(s.corpus.ids.len())].to_vec();
     }
     Ok(context)
+}
+
+fn validate_nodes(nodes: &[(String, String)]) -> Result<(), String> {
+    for (i, (name, nic)) in nodes.iter().enumerate() {
+        super::gpu::target(name.as_bytes())?;
+        if name.trim() != name || nodes[..i].iter().any(|(h, _)| h.eq_ignore_ascii_case(name)) {
+            return Err("Use distinct SSH hosts".into());
+        }
+        if nic.is_empty()
+            || nic.len() > 15
+            || !nic
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        {
+            return Err("Invalid network interface".into());
+        }
+    }
+
+    Ok(())
+}
+fn distributed(
+    nodes: &[(String, String)],
+    folder: &str,
+    mode: &str,
+    steps: usize,
+    words: usize,
+    packet_for: impl Fn(usize) -> Vec<u8>,
+) -> Result<Vec<u8>, String> {
+    let mut workers = Vec::new();
+    let mut id = [0; 128];
+    let size = nodes.len();
+    for (rank, (host, nic)) in nodes.iter().enumerate() {
+        let command=format!("NCCL_SOCKET_IFNAME={nic} NCCL_IB_DISABLE=1 NCCL_BUFFSIZE=1048576 NCCL_MAX_NCHANNELS=2 timeout 60 ~/.local/lib/kalmar/{folder}/rank {mode} {rank} {size} {steps}");
+        let child = Command::new("timeout")
+            .args([
+                "-k",
+                "2",
+                "75",
+                "ssh",
+                "-T",
+                "-oBatchMode=yes",
+                "-oConnectTimeout=8",
+                "-oClearAllForwardings=yes",
+                "--",
+                host,
+                &command,
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let mut worker = Rank(child);
+        if rank == 0 {
+            worker
+                .0
+                .stdout
+                .as_mut()
+                .unwrap()
+                .read_exact(&mut id)
+                .map_err(|_| format!("{host}: check SSH and {folder} installation"))?;
+        } else {
+            worker
+                .0
+                .stdin
+                .as_mut()
+                .unwrap()
+                .write_all(&id)
+                .map_err(|_| format!("{host}: handshake failed"))?;
+        }
+        let packet = packet_for(rank);
+        worker
+            .0
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(&packet)
+            .map_err(|_| format!("{host}: failed to send decoder input"))?;
+        workers.push(worker);
+    }
+    let mut result = None;
+    for (i, mut worker) in workers.into_iter().enumerate() {
+        let mut bytes = vec![0; 4 * words];
+        let output = worker.0.stdout.as_mut().unwrap();
+        if output.read_exact(&mut bytes).is_err()
+            || output.read(&mut [0]).ok() != Some(0)
+            || !worker.0.wait().is_ok_and(|s| s.success())
+        {
+            return Err(format!(
+                "{}: check CUDA, NCCL and network interfaces",
+                nodes[i].0
+            ));
+        }
+        if result.as_ref().is_some_and(|prior| prior != &bytes) {
+            return Err("NCCL replicas disagree".into());
+        }
+        result = Some(bytes);
+    }
+
+    result.ok_or_else(|| "No ranks".into())
 }

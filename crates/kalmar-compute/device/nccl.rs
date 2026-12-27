@@ -37,10 +37,11 @@ fn main() -> std::io::Result<()> {
     if matches!(mode.as_deref(), Some("generate" | "stream")) {
         return unsafe { generate(mode.as_deref() == Some("stream")) };
     }
+    let tensor = mode.as_deref() == Some("tensor");
     let long = std::env::args().nth(1).as_deref() == Some("decoder16");
     let training = long || std::env::args().nth(1).as_deref() == Some("decoder");
     let mut args = std::env::args()
-        .skip(if training { 2 } else { 1 })
+        .skip(if training || tensor { 2 } else { 1 })
         .map(|s| s.parse::<i32>().expect("integer"));
     let (rank, size, count) = (
         args.next().unwrap(),
@@ -64,6 +65,10 @@ fn main() -> std::io::Result<()> {
             output.flush()?;
         } else {
             input.read_exact(&mut id.0)?;
+        }
+        if tensor {
+            assert!((2..=4).contains(&size) && count <= 128);
+            return tensor_decode(input, output, id, rank, size, count as usize);
         }
         if !training {
             input.read_exact(&mut values)?;
@@ -325,5 +330,118 @@ unsafe fn generate(compact: bool) -> std::io::Result<()> {
     }
     assert_eq!(cuModuleUnload(module), 0);
     assert_eq!(cudaFree(p), 0);
+    Ok(())
+}
+
+// Each collective and kernel uses the default stream. One lookup reduction
+// and one score reduction per token; no model weights cross the communicator.
+unsafe fn tensor_decode(
+    mut input: impl Read,
+    mut output: impl Write,
+    id: Id,
+    rank: i32,
+    size: i32,
+    count: usize,
+) -> std::io::Result<()> {
+    use decoder::tensor::*;
+    let mut packet = Vec::new();
+    input
+        .by_ref()
+        .take(((ROWS + 4 * 288) * 4 + 1) as u64)
+        .read_to_end(&mut packet)?;
+    assert!(packet.len() >= ROWS * 4 && packet.len() % 4 == 0);
+    let data: Vec<_> = packet
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|v| f32::from_le_bytes(*v))
+        .collect();
+    assert!(data.iter().all(|v| v.is_finite()));
+    let vocab = data[2] as usize;
+    let len = data[3] as usize;
+    assert!([1., 2., 4.].contains(&data[0]) && [0., 1.].contains(&data[1]));
+    assert!((size as usize..=288).contains(&vocab) && (1..=4096).contains(&len));
+    let owned = range(vocab, rank as usize, size as usize);
+    assert_eq!(&data[4..6], &[owned.start as f32, owned.end as f32]);
+    assert_eq!(data.len(), ROWS + 4 * owned.len());
+    assert!(data[INPUT..SHARED]
+        .iter()
+        .all(|&v| v >= 0. && v < vocab as f32 && v.fract() == 0.));
+    let mut comm = null_mut();
+    assert_eq!(ncclCommInitRank(&mut comm, size, id, rank), 0);
+    let mut p = null_mut();
+    assert_eq!(cudaMalloc(&mut p, (PACKET + data.len()) * 4), 0);
+    let state = p.cast::<f32>();
+    assert_eq!(
+        cudaMemcpy(
+            state.add(PACKET).cast(),
+            data.as_ptr().cast(),
+            packet.len(),
+            1
+        ),
+        0
+    );
+    let mut module = null_mut();
+    let path = std::env::current_exe()?.with_file_name("decoder.ptx");
+    let path = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+    assert_eq!(cuModuleLoad(&mut module, path.as_ptr().cast()), 0);
+    let mut kernels = [null_mut(); 3];
+    for (f, name) in kernels
+        .iter_mut()
+        .zip([c"tp_embed", c"tp_scores", c"tp_pick"])
+    {
+        assert_eq!(cuModuleGetFunction(f, module, name.as_ptr().cast()), 0);
+    }
+    for mut step in 0..count as u32 {
+        let n = if step == 0 { len.min(128) } else { 1 };
+        let mut args = [
+            (&mut p as *mut Handle).cast(),
+            (&mut step as *mut u32).cast(),
+        ];
+        for (i, f) in kernels.iter().enumerate() {
+            assert_eq!(
+                cuLaunchKernel(
+                    *f,
+                    1,
+                    1,
+                    1,
+                    128,
+                    1,
+                    1,
+                    0,
+                    null_mut(),
+                    args.as_mut_ptr(),
+                    null_mut()
+                ),
+                0
+            );
+            if i < 2 {
+                let (offset, words) = if i == 0 {
+                    (EMBED, 4 * n)
+                } else {
+                    (SCORES, vocab)
+                };
+                let ptr = state.add(offset).cast();
+                assert_eq!(ncclAllReduce(ptr, ptr, words, 7, 0, comm, null_mut()), 0);
+            }
+        }
+    }
+    let mut ids = vec![0f32; count];
+    assert_eq!(
+        cudaMemcpy(
+            ids.as_mut_ptr().cast(),
+            state.add(OUTPUT).cast(),
+            count * 4,
+            2
+        ),
+        0
+    );
+    assert_eq!(ncclCommDestroy(comm), 0);
+    assert_eq!(cuModuleUnload(module), 0);
+    assert_eq!(cudaFree(p), 0);
+    for id in ids {
+        assert!(id >= 0. && id < vocab as f32 && id.fract() == 0.);
+        output.write_all(&(id as u32).to_le_bytes())?;
+    }
     Ok(())
 }

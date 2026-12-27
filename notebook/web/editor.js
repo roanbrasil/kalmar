@@ -629,10 +629,13 @@ async function clusterMetrics() {
 
 function decoderDevice() {
   const remote = $("decoderBackend").value === "cuda";
-  $("decoderRemote").hidden = $("decoderCompare").hidden = !remote;
+  const tensor = $("decoderBackend").value === "tensor";
+  $("decoderRemote").hidden = !remote;
+  $("decoderTensor").hidden = !tensor;
+  $("decoderCompare").hidden = !(remote || tensor);
   $("decoderHost").required = remote;
-  $("decoderExtended").disabled = remote;
-  if (remote) $("decoderExtended").checked = true;
+  $("decoderExtended").disabled = remote || tensor;
+  if (remote || tensor) $("decoderExtended").checked = true;
 }
 
 function decoderMetrics(results) {
@@ -664,9 +667,29 @@ async function generateText(button, compare = false) {
   const host = remote ? $("decoderHost").value.trim() : undefined;
   output.textContent = "";
   $("decoderMetrics").replaceChildren();
-  const controls = [count, prompt, $("decoderRun"), $("decoderCompare"), $("decoderBackend"), $("decoderHost"), $("decoderExtended")];
+  const controls = [count, prompt, $("tensorNodes"), $("decoderRun"), $("decoderCompare"), $("decoderBackend"), $("decoderHost"), $("decoderExtended")];
   controls.forEach(control => control.disabled = true);
   try {
+    if ($("decoderBackend").value === "tensor") {
+      summary.textContent = "CUDA · NCCL…";
+      const nodes = $("tensorNodes").value.trim().split(/\n/).map(line => line.trim().split(/\s+/));
+      const input = {prompt:prompt.value, count:Number(count.value)};
+      const r = await api("tensor-generate", JSON.stringify({...input, nodes}));
+      output.textContent = r.text;
+      summary.textContent = r.shards.length + " GPUs · NCCL · " + r.ids.length + " tokens · " + r.latencyMs.toFixed(1) + " ms";
+      for (const shard of r.shards) {
+        const line = document.createElement("div");
+        line.textContent = shard.host + " · IDs " + shard.start + "–" + (shard.end - 1) +
+          " · " + translateUi("Parâmetros") + " " + shard.parameters;
+        $("decoderMetrics").append(line);
+      }
+      if (compare) {
+        const cpu = await api("generate", JSON.stringify({...input, extended:true}));
+        const matches = r.ids.filter((id, i) => cpu.ids[i] === id).length;
+        summary.textContent += " · CPU " + cpu.latencyMs.toFixed(1) + " ms · " + translateUi("IDs iguais") + " " + matches + "/" + r.ids.length;
+      }
+      return;
+    }
     const results = [];
     for (const target of compare ? [undefined, host, host] : [host]) {
       summary.textContent = target === undefined ? "CPU…" : "CUDA · SSH…";

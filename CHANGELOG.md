@@ -4,6 +4,8 @@ All crates in this repository share one version number.
 
 ## Unreleased
 
+- Tensor parallel inference splits the tied embedding and output projection across NCCL ranks for one generated sequence. Rustbook reports each rank’s row range and parameter count.
+
 - Batch generation streams up to 16 prompts on CPU or across up to four SSH CUDA hosts, with per-row errors and cancellation.
 
 - Rustbook keeps up to four SSH decoder connections and shows request sizes. Optional decoder-v4 workers reuse weights and accept one-byte repeat requests.

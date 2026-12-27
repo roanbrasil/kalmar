@@ -612,3 +612,7 @@ fn warp_attention_matches_online_softmax() {
         }
     });
 }
+
+#[path = "tensor.rs"]
+#[allow(dead_code)]
+pub mod tensor;

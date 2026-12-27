@@ -2,6 +2,8 @@
 const translateUi = (() => {
   const labels = new Map();
   for (const row of `
+Uma linha por GPU. De 2 a 4 nós dividem o vocabulário e recebem os tokens do prompt e os pesos compartilhados.|One line per GPU. Two to four nodes split the vocabulary and receive prompt tokens and shared weights.|Une ligne par GPU. Deux à quatre nœuds se partagent le vocabulaire et reçoivent les jetons et les poids communs.|Una línea por GPU. De dos a cuatro nodos dividen el vocabulario y reciben los tokens del prompt y los pesos compartidos.
+Parâmetros|Parameters|Paramètres|Parámetros
 Geração em lote|Batch generation|Génération par lot|Generación por lotes
 Um prompt por linha. Até 16 prompts, com saídas em blocos de 16 tokens.|One prompt per line. Up to 16 prompts, with output in blocks of 16 tokens.|Une requête par ligne. Jusqu’à 16 requêtes, par blocs de 16 jetons.|Un prompt por línea. Hasta 16 prompts, con resultados en bloques de 16 tokens.
 Separe até quatro hosts por vírgulas. Cada host recebe os pesos e os tokens dos prompts atribuídos a ele.|Separate up to four hosts with commas. Each host receives weights and token IDs for its assigned prompts.|Séparez jusqu’à quatre hôtes par des virgules. Chaque hôte reçoit les poids et les jetons de ses requêtes.|Separa hasta cuatro hosts con comas. Cada host recibe los pesos y los tokens de sus prompts asignados.
