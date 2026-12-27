@@ -265,6 +265,20 @@ python3 -B notebook/tests/warp_compare.py HOST
 
 The Rust CPU reference generates the exact input bytes sent to both workers. Each worker must independently reproduce all 128 CPU token IDs in each of 56 cases. The test uses synthetic weights and IDs. It checks 128-token sequences at warp and cache boundaries for one, two and four heads in FP32 and BF16. It reports the median launch-to-result time over 15 cache hits at each vocabulary size. This timing excludes SSH. Parallel reduction changes floating-point addition order, so inspect any token differences before replacing a working kernel.
 
+After installing the candidate in `decoder-v3`, use `python3 -B notebook/tests/warp_compare.py HOST --installed` to compare the backup in `decoder-v3-before-warp` with the active kernel. Preserve the original worker and PTX together before upgrading.
+
+#### GB10 measurements on December 27, 2026
+
+Both kernels reproduced all 56 CPU sequences on each GB10. The table shows median microseconds for **128 generated tokens** with a 128-token prompt, two heads, FP32 and a warm cache. Each cell covers 15 requests. Only the PTX changed between runs.
+
+| Vocabulary size | GB10 A original | GB10 A warp | GB10 B original | GB10 B warp |
+|---:|---:|---:|---:|---:|
+| 4 | 11,132 | 672 | 11,107 | 659 |
+| 124 | 11,207 | 737 | 11,180 | 728 |
+| 288 | 11,306 | 869 | 11,278 | 856 |
+
+These measurements include the GPU launch and the copy of output IDs to the host. They exclude SSH and notebook overhead. Use **Compare CPU and CUDA** to measure latency from the coordinator with your own checkpoint.
+
 For a CPU check, run `cargo test --locked -p kalmar-server warp_attention_matches_online_softmax`. This simulates shuffle exchanges across 32 threads and compares the projected result with the sequential reference.
 
 Run the reference without SSH or CUDA with `python3 -B notebook/tests/warp_compare.py --cpu-only`. This runs as part of `bash notebook/test.sh --cpu`. It generates 128 tokens per case and checks five positions per sequence by rebuilding the retained window. This checks CPU cache consistency. Only the host-based command exercises GPU code.

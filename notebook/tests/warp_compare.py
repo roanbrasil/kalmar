@@ -71,12 +71,17 @@ if __name__ == "__main__":
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("host", nargs="?")
     target.add_argument("--cpu-only", action="store_true")
+    parser.add_argument("--installed", action="store_true",
+                        help="compare decoder-v3-before-warp with the active decoder-v3")
     args = parser.parse_args()
+    if args.installed and args.cpu_only:
+        parser.error("--installed requires a host")
     reference = cpu_reference()
     print(len(reference), "CPU sequences checked against cache replay", flush=True)
     if args.cpu_only:
         raise SystemExit(0)
-    for folder in ("decoder-v3", "warp-check"):
+    folders = ("decoder-v3-before-warp", "decoder-v3") if args.installed else ("decoder-v3", "warp-check")
+    for folder in folders:
         try:
             results = benchmark(args.host, folder, reference)
         except (OSError, RuntimeError) as error:
