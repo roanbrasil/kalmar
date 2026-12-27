@@ -1,6 +1,8 @@
 //! Single-shot sum or resident decoder rank. Compile on the target architecture with rustc.
 #[allow(dead_code)]
 mod decoder;
+#[allow(dead_code)]
+mod stream;
 use std::{
     ffi::c_void,
     io::{Read, Write},
@@ -31,8 +33,9 @@ extern "C" {
     fn cudaFree(p: *mut c_void) -> i32;
 }
 fn main() -> std::io::Result<()> {
-    if std::env::args().nth(1).as_deref() == Some("generate") {
-        return unsafe { generate() };
+    let mode = std::env::args().nth(1);
+    if matches!(mode.as_deref(), Some("generate" | "stream")) {
+        return unsafe { generate(mode.as_deref() == Some("stream")) };
     }
     let long = std::env::args().nth(1).as_deref() == Some("decoder16");
     let training = long || std::env::args().nth(1).as_deref() == Some("decoder");
@@ -225,7 +228,7 @@ unsafe fn run_decoder(
 }
 
 // Keep the prompt projections in device memory for this SSH stream.
-unsafe fn generate() -> std::io::Result<()> {
+unsafe fn generate(compact: bool) -> std::io::Result<()> {
     let mut p = null_mut();
     let bytes = decoder::WORDS * 4;
     assert_eq!(cudaMalloc(&mut p, bytes), 0);
@@ -243,11 +246,9 @@ unsafe fn generate() -> std::io::Result<()> {
     let mut input = std::io::stdin().lock();
     let mut output = std::io::stdout().lock();
     loop {
-        let mut packet = vec![0u8; decoder::OUTPUT * 4];
-        if input.read(&mut packet[..1])? == 0 {
+        let Some(packet) = stream::read(&mut input, if compact { &previous } else { &[] })? else {
             break;
-        }
-        input.read_exact(&mut packet[1..])?;
+        };
         let data: Vec<_> = packet
             .as_chunks::<4>()
             .0
@@ -312,12 +313,14 @@ unsafe fn generate() -> std::io::Result<()> {
         let micros = started.elapsed().as_micros() as u64;
         let (mut free, mut total) = (0, 0);
         assert_eq!(cudaMemGetInfo(&mut free, &mut total), 0);
+        let mut response = Vec::with_capacity(40 + count * 4);
         for value in [hit as u64, micros, free as u64, total as u64, bytes as u64] {
-            output.write_all(&value.to_le_bytes())?;
+            response.extend(value.to_le_bytes());
         }
         for id in ids {
-            output.write_all(&(id as u32).to_le_bytes())?;
+            response.extend((id as u32).to_le_bytes());
         }
+        output.write_all(&response)?;
         output.flush()?;
     }
     assert_eq!(cuModuleUnload(module), 0);

@@ -3,6 +3,9 @@ mod corpus;
 use corpus::Corpus;
 #[path = "../../kalmar-compute/device/decoder.rs"]
 mod decoder;
+#[path = "../../kalmar-compute/device/stream.rs"]
+#[allow(dead_code)]
+mod stream;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -379,6 +382,14 @@ struct Prompt {
     count: usize,
 }
 
+struct Connection {
+    key: String,
+    since: std::time::Instant,
+    rank: Rank,
+    compact: bool,
+    previous: Vec<u8>,
+}
+
 fn cuda_tokens(
     session: &str,
     host: &str,
@@ -404,25 +415,23 @@ fn cuda_tokens(
             .map(|&id| id as f32),
     );
     packet.resize(decoder::OUTPUT, 0.);
-    // A server process owns a single notebook. Never share its stream across
-    // sessions or hosts. Bound SSH lifetime even if a peer stops responding.
-    static STREAM: Mutex<Option<(String, std::time::Instant, Rank)>> = Mutex::new(None);
-    let mut slot = STREAM
+    // Least recently used first. Keep a separate protocol history per session and host.
+    static POOL: Mutex<Vec<Connection>> = Mutex::new(Vec::new());
+    let mut pool = POOL
         .try_lock()
         .map_err(|_| "Another CUDA generation is running")?;
     let key = format!("{session}@{host}");
-    let mut existing = slot
-        .take()
-        .filter(|(name, since, _)| name == &key && since.elapsed().as_secs() < 90);
-    if existing
-        .as_mut()
-        .is_some_and(|(_, _, r)| !matches!(r.0.try_wait(), Ok(None)))
-    {
-        existing = None;
-    }
-    let (since, mut rank) = if let Some((_, since, rank)) = existing {
-        (since, rank)
+    pool.retain_mut(|c| {
+        c.since.elapsed().as_secs() < 90 && matches!(c.rank.0.try_wait(), Ok(None))
+    });
+    let index = pool.iter().position(|c| c.key == key);
+    let reused = index.is_some();
+    let mut connection = if let Some(i) = index {
+        pool.remove(i)
     } else {
+        if pool.len() == 4 {
+            pool.remove(0);
+        }
         let child = Command::new("timeout")
             .args([
                 "-k",
@@ -435,36 +444,56 @@ fn cuda_tokens(
                 "-oConnectTimeout=4",
                 "--",
                 host,
-                "timeout 120 ~/.local/lib/kalmar/decoder-v3/rank generate",
+                "if test -x ~/.local/lib/kalmar/decoder-v4/rank; then printf 4; exec timeout 120 ~/.local/lib/kalmar/decoder-v4/rank stream; else printf 3; exec timeout 120 ~/.local/lib/kalmar/decoder-v3/rank generate; fi",
             ])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .map_err(|_| "Cannot start SSH")?;
-        (std::time::Instant::now(), Rank(child))
+        Connection {
+            key,
+            since: std::time::Instant::now(),
+            rank: Rank(child),
+            compact: false,
+            previous: Vec::new(),
+        }
     };
+    let packet = packet
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect::<Vec<_>>();
+    let bytes = if connection.compact {
+        stream::encode(&connection.previous, &packet, count)
+    } else {
+        packet.clone()
+    };
+    let sent = bytes.len();
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     std::thread::spawn(move || {
-        let mut output = vec![0u8; 40 + 4 * count];
-        let bytes = packet
-            .into_iter()
-            .flat_map(f32::to_le_bytes)
-            .collect::<Vec<_>>();
-        if rank.0.stdin.as_mut().unwrap().write_all(&bytes).is_ok()
-            && rank
-                .0
-                .stdout
-                .as_mut()
-                .unwrap()
-                .read_exact(&mut output)
-                .is_ok()
-        {
-            let _ = tx.send((rank, output));
+        let mut output = vec![0; 40 + 4 * count];
+        let child = &mut connection.rank.0;
+        if child.stdin.as_mut().unwrap().write_all(&bytes).is_err() {
+            return;
+        }
+        let stdout = child.stdout.as_mut().unwrap();
+        if !reused {
+            let mut version = [0];
+            if stdout.read_exact(&mut version).is_err() {
+                return;
+            }
+            connection.compact = match version[0] {
+                b'4' => true,
+                b'3' => false,
+                _ => return,
+            };
+        }
+        if stdout.read_exact(&mut output).is_ok() {
+            let _ = tx.send((connection, output));
         }
     });
-    let (rank, output) = rx
+    let (mut connection, output) = rx
         .recv_timeout(std::time::Duration::from_secs(30))
-        .map_err(|_| "CUDA generation failed. Check SSH and decoder-v3 installation")?;
+        .map_err(|_| "CUDA generation failed. Check SSH and decoder worker installation")?;
     let metrics: Vec<_> = output[..40]
         .as_chunks::<8>()
         .0
@@ -485,10 +514,13 @@ fn cuda_tokens(
                 .ok_or_else(|| "Invalid CUDA token".to_string())
         })
         .collect::<Result<Vec<_>, _>>()?;
-    *slot = Some((key, since, rank));
+    if connection.compact {
+        connection.previous = packet;
+    }
+    pool.push(connection);
     Ok((
         tokens,
-        json!({"cacheHit":metrics[0]==1,"deviceMicros":metrics[1],"freeBytes":metrics[2],"totalBytes":metrics[3],"bufferBytes":metrics[4]}),
+        json!({"requestBytes":sent,"connectionReused":reused,"cacheHit":metrics[0]==1,"deviceMicros":metrics[1],"freeBytes":metrics[2],"totalBytes":metrics[3],"bufferBytes":metrics[4]}),
     ))
 }
 /// Read a completed snapshot without changing training state.

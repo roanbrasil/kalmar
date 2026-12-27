@@ -235,11 +235,20 @@ Inference reads the checkpoint without changing the saved optimizer or step coun
 
 #### Generate on a remote CUDA device
 
-Build the current `rank` and `decoder.ptx` as described above. Copy both into `~/.local/lib/kalmar/decoder-v3/` on the selected host. Keep the NCCL runtime in the sibling `nccl-v1` directory. Start the coordinator with `KALMAR_SPARK_CHECKS=1` and reopen the session that holds the checkpoint.
+Build the current `rank` and `decoder.ptx` as described above. For compact generation, install both files in `~/.local/lib/kalmar/decoder-v4/` on the selected host. Build from the workspace or keep `stream.rs`, `decoder.rs` and `nccl.rs` together when compiling on another architecture. If the v4 executable is absent, the coordinator uses `decoder-v3` with full requests. Training still uses the versioned directories described above. Keep the NCCL runtime in the sibling `nccl-v1` directory. Start the coordinator with `KALMAR_SPARK_CHECKS=1` and reopen the session that holds the checkpoint.
 
-In **Generate text**, choose **CUDA · SSH** and enter a trusted SSH alias, hostname or IPv4 address. Each request sends model weights, model configuration, prompt length and the last 128 token IDs to that host. The kernel keeps the KV cache on the first visible GPU during generation and returns token IDs. A failed remote request displays an error. Select CPU explicitly to retry locally.
+In **Generate text**, choose **CUDA · SSH** and enter a trusted SSH alias, hostname or IPv4 address. The first request sends model weights, model configuration, prompt length and up to 128 token IDs to that host. The kernel keeps the KV cache on the first visible GPU during generation and returns token IDs. A failed remote request displays an error. Select CPU explicitly to retry locally.
 
-The kernel uses one 128-thread block per request. Four warps project prompt positions and score vocabulary entries in parallel. Each warp computes one attention output channel. Its 32 lanes divide up to 128 positions and exchange partial maxima, softmax denominators and weighted sums. Each token still depends on the previous prediction. The server reuses one SSH worker for up to 90 seconds from launch. The remote process has a hard 120-second lifetime. Switching CUDA hosts replaces the worker. Reuse requires identical weights, configuration, prompt length and retained token IDs. You can change the requested output length. The cache stores the prompt projections, so every request starts from its own prompt.
+The kernel uses one 128-thread block per request. Four warps project prompt positions and score vocabulary entries in parallel. Each warp computes one attention output channel. Its 32 lanes divide up to 128 positions and exchange partial maxima, softmax denominators and weighted sums. Each token still depends on the previous prediction. The coordinator keeps up to four SSH workers per notebook process. Requests run sequentially. Switching hosts retains each connection and its model for up to 90 seconds from launch. A fifth host displaces the least recently used worker. The remote process exits after at most 120 seconds. Reuse requires identical weights, configuration, prompt length and retained token IDs. You can change the requested output length. The cache stores the prompt projections, so every request starts from its own prompt.
+
+The **SSH** column shows whether the connection was reused and the request payload size before SSH framing. It excludes replies. Each worker keeps only the latest request. The coordinator compares the serialized model and input bytes before it selects a compact request. Every request still runs GPU inference.
+
+| Request | v4 payload |
+|---|---:|
+| New connection | 5,524 bytes |
+| Same model and input, any valid output length | 1 byte |
+| Same weights, different retained input or configuration | 533 bytes |
+| Different weights on a reused connection | 5,525 bytes |
 
 Choose **Compare CPU and CUDA** to execute the same 128-token context on CPU and twice on the selected GPU. The second GPU call normally reuses the cache. The first GPU call can also reuse a prior request. The panel counts matching token IDs across all three runs.
 

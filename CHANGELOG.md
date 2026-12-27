@@ -4,6 +4,8 @@ All crates in this repository share one version number.
 
 ## Unreleased
 
+- Rustbook keeps up to four SSH decoder connections and shows request sizes. Optional decoder-v4 workers reuse weights and accept one-byte repeat requests.
+
 - CUDA decoding now splits attention over four warps. The worker protocol is unchanged. Rebuild the PTX to use the new reduction.
 
 - Rustbook can train with 16-token windows and compare local CPU generation with two CUDA runs on a selected SSH host.

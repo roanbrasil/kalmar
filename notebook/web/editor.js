@@ -641,13 +641,14 @@ function decoderMetrics(results) {
     const line = table.insertRow();
     for (const value of values) line.insertCell().textContent = value;
   }
-  row(["Backend", translateUi("Latência"), "tok/s", "CUDA", "KV", translateUi("Memória livre / total")]);
+  row(["Backend", translateUi("Latência"), "tok/s", "CUDA", "KV", "SSH", translateUi("Memória livre / total")]);
   for (const r of results) {
     const g = r.cuda;
     const gib = bytes => (bytes / 2 ** 30).toFixed(1);
     row([g ? "CUDA · " + r.host : "CPU", r.latencyMs.toFixed(2) + " ms", r.tokensPerSecond.toFixed(1),
       g ? (g.deviceMicros / 1000).toFixed(2) + " ms" : "—",
       g ? translateUi(g.cacheHit ? "Reutilizado" : "Novo") : "—",
+      g ? translateUi(g.connectionReused ? "Reutilizado" : "Novo") + " · " + g.requestBytes + " B" : "—",
       g ? gib(g.freeBytes) + " / " + gib(g.totalBytes) + " GiB" : "—"]);
   }
   $("decoderMetrics").replaceChildren(table);

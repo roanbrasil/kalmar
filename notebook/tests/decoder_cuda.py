@@ -49,12 +49,17 @@ with sync_playwright() as pw:
             expect(page.locator("#decoderMetrics tr")).to_have_count(4)
             assert len(samples) == 3
             assert samples[0].json()["cuda"] is None
-            assert samples[-1].json()["cuda"]["cacheHit"]
+            gpu = samples[-1].json()["cuda"]
+            assert gpu["cacheHit"] and gpu["connectionReused"]
+            assert gpu["requestBytes"] in (1, 5524)
+            expect(page.locator("#decoderMetrics")).to_contain_text(str(gpu["requestBytes"]) + " B")
             page.remove_listener("response", record)
             page.fill("#decoderPrompt", prompt + prompt)
             with page.expect_response("**/api/generate", timeout=45000) as changed:
                 page.click("#decoderRun")
-            assert not changed.value.json()["cuda"]["cacheHit"]
+            refreshed = changed.value.json()["cuda"]
+            assert not refreshed["cacheHit"]
+            assert refreshed["requestBytes"] == (533 if gpu["requestBytes"] == 1 else 5524)
         else:
             reference = result["ids"]
     assert not errors, errors
