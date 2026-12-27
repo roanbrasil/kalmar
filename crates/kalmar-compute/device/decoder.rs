@@ -63,6 +63,15 @@ fn plus(mut a: Row, b: Row) -> Row {
     }
     a
 }
+fn finish(z: Row, w: &[Dual; 96]) -> Row {
+    let mut hidden = project(z, w, 3);
+    for v in &mut hidden {
+        if v.0 < 0. {
+            *v = ZERO;
+        }
+    }
+    project(plus(z, project(hidden, w, 4)), w, 5)
+}
 pub const PARAMS: usize = 96 + 288 * 4;
 pub const STATE: usize = 3 * PARAMS;
 #[allow(dead_code)]
@@ -163,13 +172,7 @@ impl Model<'_> {
                 z[d & 3] = z[d & 3] + out[d & 3] * inv;
             }
         }
-        let mut hidden = project(z, &w, 3);
-        for v in &mut hidden {
-            if v.0 < 0. {
-                *v = ZERO;
-            }
-        }
-        project(plus(z, project(hidden, &w, 4)), &w, 5)
+        finish(z, &w)
     }
     fn loss(&self, tokens: &[f32]) -> Dual {
         let mut keys = [[ZERO; 4]; 16];
@@ -365,6 +368,72 @@ fn derivative() {
 // Wire layout: weights, heads, BF16, vocabulary, prompt length, count,
 // last 128 input IDs, then space for 128 output IDs.
 pub const OUTPUT: usize = PARAMS + 5 + 128;
+// One warp produces one output channel. Every lane participates in every
+// shuffle, even for short prompts where most lanes have no valid key.
+#[cfg(target_arch = "nvptx64")]
+#[inline(always)]
+unsafe fn exchange(value: f32, mask: u32) -> f32 {
+    let other: f32;
+    asm!("shfl.sync.bfly.b32 {0}, {1}, {2}, 31, 0xffffffff;",out(reg32)other,in(reg32)value,in(reg32)mask);
+    other
+}
+
+#[cfg(any(test, target_arch = "nvptx64"))]
+#[inline(always)]
+unsafe fn attention_channel(
+    work: *const Row,
+    q: Row,
+    heads: usize,
+    t: usize,
+    lane: usize,
+    exchange: impl Fn(f32, u32) -> f32,
+) -> f32 {
+    let channel = lane / 32;
+    let (width, scale) = match heads {
+        1 => (4, 0.5),
+        2 => (2, core::f32::consts::FRAC_1_SQRT_2),
+        _ => (1, 1.),
+    };
+    let base = channel / width * width;
+    let mut logits = [f32::NEG_INFINITY; 4];
+    let mut values = [0.; 4];
+    let mut peak = f32::NEG_INFINITY;
+    for k in 0..4 {
+        let j = (lane & 31) + 32 * k;
+        if j <= t {
+            let slot = ((t + 1).saturating_sub(128) + j) & 127;
+            let key = *work.add(slot);
+            let mut score = 0.;
+            for d in base..base + width {
+                score += q[d & 3].0 * key[d & 3].0 * scale;
+            }
+            logits[k] = score;
+            values[k] = (*work.add(128 + slot))[channel & 3].0;
+            if score > peak {
+                peak = score;
+            }
+        }
+    }
+    for mask in [16, 8, 4, 2, 1] {
+        let other = exchange(peak, mask);
+        if other > peak {
+            peak = other;
+        }
+    }
+    let mut sum = 0.;
+    let mut weighted = 0.;
+    for k in 0..4 {
+        let p = exp(Dual(logits[k] - peak, 0.)).0;
+        sum += p;
+        weighted += p * values[k];
+    }
+    for mask in [16, 8, 4, 2, 1] {
+        sum += exchange(sum, mask);
+        weighted += exchange(weighted, mask);
+    }
+    weighted * (1. / sum)
+}
+
 // One block per stream. Four warps project independent prompt positions,
 // then score the vocabulary in parallel at each autoregressive step.
 // Layout after output: hit flag, hidden row, 288 logits, four warp winners,
@@ -408,18 +477,32 @@ pub unsafe extern "ptx-kernel" fn generate(state: *mut f32) {
     }
     asm!("bar.sync 0;");
     for i in 0..count {
+        let t = len + i - 1;
+        let token = if i == 0 {
+            *cfg.add(4 + n)
+        } else {
+            *state.add(OUTPUT + i - 1)
+        };
+        let mut x = model.embedding(token as usize);
+        x[t & 3].0 += 0.05;
+        let w = core::array::from_fn(|j| model.param(j));
+        let q = project(x, &w, 0);
+        if lane == 0 && i > 0 {
+            *work.add(t & 127) = project(x, &w, 1);
+            *work.add(128 + (t & 127)) = project(x, &w, 2);
+        }
+        asm!("bar.sync 0;");
+        let value = attention_channel(work, q, model.heads, t, lane, |v, m| exchange(v, m));
+        // The vocabulary score buffer is free until the output projection.
+        if lane & 31 == 0 {
+            *scores.add(lane / 32) = value;
+        }
+        asm!("bar.sync 0;");
         if lane == 0 {
-            let token = if i == 0 {
-                *cfg.add(4 + n)
-            } else {
-                *state.add(OUTPUT + i - 1)
-            };
-            *hidden = model.step(
-                token as usize,
-                len + i - 1,
-                &mut *work.cast::<[Row; 128]>(),
-                &mut *work.add(128).cast::<[Row; 128]>(),
-            );
+            for d in 0..4 {
+                x[d].0 += *scores.add(d);
+            }
+            *hidden = finish(x, &w);
         }
         asm!("bar.sync 0;");
         let mut j = lane;
@@ -455,4 +538,77 @@ pub unsafe extern "ptx-kernel" fn generate(state: *mut f32) {
         }
         asm!("bar.sync 0;");
     }
+}
+
+#[test]
+fn warp_attention_matches_online_softmax() {
+    // Simulate a full warp. Synchronize both sides of every XOR exchange
+    // so a faster lane cannot overwrite another lane's input.
+    use std::sync::{
+        atomic::{AtomicU32, Ordering::Relaxed},
+        Barrier,
+    };
+    let sync = Barrier::new(32);
+    let registers = [const { AtomicU32::new(0) }; 32];
+    let weights = initial();
+    std::thread::scope(|scope| {
+        let mut workers = Vec::new();
+        for lane in 0..32 {
+            let (sync, registers, weights) = (&sync, &registers, &weights);
+            workers.push(scope.spawn(move || {
+                let exchange = |v: f32, mask: u32| {
+                    registers[lane].store(v.to_bits(), Relaxed);
+                    sync.wait();
+                    let bits = registers[lane ^ mask as usize].load(Relaxed);
+                    sync.wait();
+                    f32::from_bits(bits)
+                };
+                let mut results = Vec::new();
+                for heads in [1, 2, 4] {
+                    let model = Model {
+                        weights,
+                        lane: PARAMS,
+                        heads,
+                        bf: false,
+                        vocab: 11,
+                    };
+                    let w = core::array::from_fn(|j| model.param(j));
+                    let mut keys = [[ZERO; 4]; 128];
+                    let mut values = keys;
+                    for t in 0..=130 {
+                        let token = (t * 7) % 11;
+                        let expected = model.step(token, t, &mut keys, &mut values);
+                        if !matches!(t, 0 | 30 | 31 | 32 | 127 | 128 | 130) {
+                            continue;
+                        }
+                        let work = [keys, values];
+                        let mut x = model.embedding(token);
+                        x[t & 3].0 += 0.05;
+                        let q = project(x, &w, 0);
+                        for (c, v) in x.iter_mut().enumerate() {
+                            v.0 += unsafe {
+                                attention_channel(
+                                    work.as_ptr().cast(),
+                                    q,
+                                    heads,
+                                    t,
+                                    c * 32 + lane,
+                                    exchange,
+                                )
+                            };
+                        }
+                        results.push((finish(x, &w), expected));
+                    }
+                }
+                results
+            }));
+        }
+        for worker in workers {
+            for (actual, expected) in worker.join().unwrap() {
+                for (x, y) in actual.iter().zip(expected) {
+                    assert!((x.0 - y.0).abs() < 1e-6);
+                }
+            }
+        }
+    });
 }

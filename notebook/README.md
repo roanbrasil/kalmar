@@ -239,7 +239,7 @@ Build the current `rank` and `decoder.ptx` as described above. Copy both into `~
 
 In **Generate text**, choose **CUDA · SSH** and enter a trusted SSH alias, hostname or IPv4 address. Each request sends model weights, model configuration, prompt length and the last 128 token IDs to that host. The kernel keeps the KV cache on the first visible GPU during generation and returns token IDs. A failed remote request displays an error. Select CPU explicitly to retry locally.
 
-The kernel uses one 128-thread block per request. Four warps project prompt positions and score vocabulary entries in parallel. Attention for each generated token still runs in one lane. The server reuses one SSH worker for up to 90 seconds from launch. The remote process has a hard 120-second lifetime. Switching CUDA hosts replaces the worker. Reuse requires identical weights, configuration, prompt length and retained token IDs. You can change the requested output length. The cache stores the prompt projections, so every request starts from its own prompt.
+The kernel uses one 128-thread block per request. Four warps project prompt positions and score vocabulary entries in parallel. Each warp computes one attention output channel. Its 32 lanes divide up to 128 positions and exchange partial maxima, softmax denominators and weighted sums. Each token still depends on the previous prediction. The server reuses one SSH worker for up to 90 seconds from launch. The remote process has a hard 120-second lifetime. Switching CUDA hosts replaces the worker. Reuse requires identical weights, configuration, prompt length and retained token IDs. You can change the requested output length. The cache stores the prompt projections, so every request starts from its own prompt.
 
 Choose **Compare CPU and CUDA** to execute the same 128-token context on CPU and twice on the selected GPU. The second GPU call normally reuses the cache. The first GPU call can also reuse a prior request. The panel counts matching token IDs across all three runs.
 
@@ -254,3 +254,15 @@ To compare 128 generated IDs with CPU in Chrome, use a synthetic ABCD checkpoint
 ```bash
 python3 -B notebook/tests/decoder_cuda.py .kalmar/SESSION.url HOST ABCD
 ```
+
+### Compare decoder kernels
+
+Keep the original `decoder-v3` pair in place. Build the candidate as above and place its `rank` and `decoder.ptx` in `~/.local/lib/kalmar/warp-check/` on the same host. Both workers must speak the decoder-v3 protocol.
+
+```bash
+python3 -B notebook/tests/warp_compare.py HOST
+```
+
+The test uses synthetic weights and IDs. It checks 128-token sequences at warp and cache boundaries for one, two and four heads in FP32 and BF16. It reports the median launch-to-result time over 15 cache hits at each vocabulary size. This timing excludes SSH. Parallel reduction changes floating-point addition order, so inspect any token differences before replacing a working kernel.
+
+For a CPU check, run `cargo test --locked -p kalmar-server warp_attention_matches_online_softmax`. This simulates shuffle exchanges across 32 threads and compares the projected result with the sequential reference.
