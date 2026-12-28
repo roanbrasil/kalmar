@@ -16,6 +16,7 @@ members = [
     "crates/kalmar-opt",
     "crates/kalmar-track",
     "crates/kalmar-tensor",
+    "crates/kalmar-llm",
     "crates/kalmar-ml",
     "crates/kalmar-io",
     "crates/kalmar-text",
@@ -30,3 +31,6 @@ version = "0.3.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/roanbrasil/kalmar"
+
+[profile.dev.package.kalmar-llm]
+opt-level = 3

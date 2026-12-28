@@ -1,6 +1,7 @@
 mod cluster;
 mod editor;
 mod gpu;
+mod local_llm;
 mod metrics;
 mod models;
 mod tooling;
@@ -141,6 +142,22 @@ type Error = (StatusCode, String);
 fn bad(e: impl ToString) -> Error {
     (StatusCode::BAD_REQUEST, e.to_string())
 }
+fn ndjson(rx: tokio::sync::mpsc::Receiver<Value>) -> axum::response::Response {
+    use axum::{body::Body, response::IntoResponse};
+    let records = futures_util::stream::unfold(rx, |mut rx| async move {
+        let event = rx.recv().await?;
+        Some((Ok::<_, std::convert::Infallible>(format!("{event}\n")), rx))
+    });
+    (
+        [
+            ("content-type", "application/x-ndjson"),
+            ("cache-control", "no-store"),
+        ],
+        Body::from_stream(records),
+    )
+        .into_response()
+}
+
 async fn read_file(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
@@ -511,6 +528,7 @@ async fn main() -> std::io::Result<()> {
         )
         .route("/api/readfile", post(read_file))
         .route("/api/generate-stream", post(cluster::batch::handler))
+        .route("/api/local-complete", post(local_llm::handler))
         .route("/api/{op}", post(api))
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
         .with_state(app);

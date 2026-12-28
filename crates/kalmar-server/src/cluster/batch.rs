@@ -2,10 +2,10 @@
 use super::{cuda_tokens, decoder, load_snapshot, prompt_ids, Snapshot};
 use crate::{bad, App, Error};
 use axum::{
-    body::{Body, Bytes},
+    body::Bytes,
     extract::State,
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::Response,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -66,18 +66,7 @@ pub(crate) async fn handler(
             let _ = tx.blocking_send(json!({"error":error}));
         }
     });
-    let records = futures_util::stream::unfold(rx, |mut rx| async move {
-        let event = rx.recv().await?;
-        Some((Ok::<_, std::convert::Infallible>(format!("{event}\n")), rx))
-    });
-    Ok((
-        [
-            ("content-type", "application/x-ndjson"),
-            ("cache-control", "no-store"),
-        ],
-        Body::from_stream(records),
-    )
-        .into_response())
+    Ok(crate::ndjson(rx))
 }
 
 fn run(session: &str, batch: Batch, tx: &mpsc::Sender<Value>) -> Result<(), String> {

@@ -3,6 +3,10 @@ const translateUi = (() => {
   const labels = new Map();
   for (const row of `
 Uma linha por GPU. De 2 a 4 nós dividem o vocabulário e as colunas das projeções. Todos recebem os tokens do prompt.|One line per GPU. Two to four nodes split vocabulary rows and projection columns. All receive the prompt tokens.|Une ligne par GPU. Deux à quatre nœuds se partagent le vocabulaire et les colonnes des projections. Tous reçoivent les jetons.|Una línea por GPU. De dos a cuatro nodos dividen el vocabulario y las columnas de proyección. Todos reciben los tokens.
+LLM local · Rust CPU|Local LLM · Rust CPU|LLM local · Rust CPU|LLM local · Rust CPU
+Interromper geração|Stop generation|Arrêter la génération|Detener generación
+Geração interrompida|Generation stopped|Génération arrêtée|Generación detenida
+Carregando modelo local…|Loading local model…|Chargement du modèle local…|Cargando modelo local…
 Colunas|Columns|Colonnes|Columnas
 Usar checkpoint|Use checkpoint|Utiliser la sauvegarde|Usar checkpoint
 Exportar pesos|Export weights|Exporter les poids|Exportar pesos

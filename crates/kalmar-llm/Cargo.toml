@@ -1,0 +1,13 @@
+[package]
+name = "kalmar-llm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+safetensors = "0.6.2"
+half = "2.7"
+tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-regex"] }

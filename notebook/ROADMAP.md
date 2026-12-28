@@ -27,6 +27,7 @@ Kalmar 0.3.0 uses `.irstnb` for native notebook files. The final column lists pl
 | 6 | Vocabulary-parallel decoding over NCCL | Compare FP32 and BF16 with CPU, including uneven row counts |
 | 7 | Projection sharding over NCCL | Reconstruct all six weight matrices from rank packets |
 | 8 | Portable decoder weights and header inspection | Check SafeTensors interoperability and imported inference |
+| 9 | Local Llama and Qwen CPU completion | Compare logits and greedy tokens with Transformers and interrupt generation in Chrome |
 
 ## Functional references
 

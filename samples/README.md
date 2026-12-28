@@ -88,3 +88,11 @@ with safe_open("kalmar-decoder.safetensors", framework="numpy") as model:
     for name in model.keys():
         print(name, model.get_tensor(name).shape)
 ```
+
+## Local text completion
+
+Point `KALMAR_LLM_DIR` at a [supported model directory](../notebook/README.md#local-llm-completion-on-cpu). Run from the workspace root to print JSON with token IDs, text, elapsed time and bytes read.
+
+```bash
+cargo run --locked -p kalmar-llm --example complete -- "$KALMAR_LLM_DIR" "Rust is a programming language" 8
+```

@@ -637,6 +637,16 @@
       </details>
       <pre id="sparkReport" style="white-space:pre-wrap" aria-live="polite"></pre>
     </div>
+    <details id="localLlm">
+      <summary>LLM local · Rust CPU</summary>
+      <p>Llama, Qwen2, Qwen3 · SafeTensors · KALMAR_LLM_DIR</p>
+      <label>Prompt<textarea id="localPrompt" rows="3" maxlength="8192" required placeholder="The capital of France is" style="width:100%;box-sizing:border-box"></textarea></label>
+      <label>Tokens <input id="localCount" type="number" required min="1" max="64" value="8"></label>
+      <button id="localRun" onclick="completeLocal()">Gerar continuação</button>
+      <button id="localStop" disabled>Interromper geração</button>
+      <p id="localProgress" role="status"></p>
+      <pre id="localText" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+    </details>
     <details id="decoderPanel">
       <summary>Gerar texto</summary>
       <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">

@@ -845,3 +845,50 @@ async function exportWeights() {
     $("weightStatus").textContent = error.message;
   }
 }
+
+async function completeLocal() {
+  const prompt = $("localPrompt"), count = $("localCount"), run = $("localRun");
+  const stop = $("localStop"), status = $("localProgress"), output = $("localText");
+  if (!prompt.reportValidity() || !count.reportValidity()) return;
+  const abort = new AbortController();
+  stop.onclick = () => abort.abort();
+  stop.disabled = false;
+  run.disabled = prompt.disabled = count.disabled = true;
+  output.textContent = "";
+  status.textContent = translateUi("Carregando modelo local…");
+  try {
+    const response = await fetch("/api/local-complete", {
+      method:"POST", signal:abort.signal, headers:{"x-kalmar-key":key},
+      body:JSON.stringify({prompt:prompt.value, count:Number(count.value)})
+    });
+    if (!response.ok) throw Error(await response.text());
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = "";
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) throw Error("Incomplete model response");
+      const lines = (pending + value).split("\n");
+      pending = lines.pop();
+      for (const line of lines) {
+        const event = JSON.parse(line);
+        if (event.error) throw Error(event.error);
+        if (event.done) {
+          const r = event.result;
+          output.textContent = r.text;
+          status.textContent = r.model + " · CPU · " + r.input + " → " + r.ids.length +
+            " tokens · " + (r.elapsed_ms / 1000).toFixed(2) + " s · " +
+            (1000 * r.ids.length / r.elapsed_ms).toFixed(2) + " tok/s";
+          return;
+        }
+        status.textContent = "CPU · " + event.tokens + "/" + count.value + " tokens";
+        output.textContent = event.text;
+      }
+    }
+  } catch (error) {
+    status.textContent = abort.signal.aborted ? translateUi("Geração interrompida") : error.message;
+  } finally {
+    stop.onclick = null;
+    stop.disabled = true;
+    run.disabled = prompt.disabled = count.disabled = false;
+  }
+}

@@ -268,7 +268,7 @@ python3 -B notebook/tests/decoder_cuda.py .kalmar/SESSION.url HOST ABCD
 
 Open **Generate text** and click **Export weights** to download the current session decoder. Select a compatible `.safetensors` file, supply a nonempty prompt and run inference on CPU, CUDA over SSH or Tensor parallel over NCCL. **Use checkpoint** clears the file selection. A selected file applies only to this panel. Training and batch generation still use the session checkpoint.
 
-The browser reads up to 16 MiB of header data and previews the first 100 tensor names, types and shapes. Large files and files without Kalmar metadata remain local for inspection. This preview checks offsets and displays declared shapes. It does not load parameters or validate a model architecture. Generic Hugging Face checkpoints require a separate model implementation.
+The browser reads up to 16 MiB of header data and previews the first 100 tensor names, types and shapes. Large files and files without Kalmar metadata remain local for inspection. This preview checks offsets and displays declared shapes. It does not load parameters or validate a model architecture. For supported Hugging Face checkpoints, use the Local LLM panel described below.
 
 The portable decoder profile accepts files up to 64 KiB. The coordinator validates all seven tensors before inference. The profile uses row-major `[input, output]` matrices.
 
@@ -342,4 +342,27 @@ To test a connection failure in Chrome, use a saved synthetic ABCD session with 
 
 ```bash
 python3 -B notebook/tests/decoder_offline.py .kalmar/SESSION.url OFFLINE_HOST ABCD
+```
+
+## Local LLM completion on CPU
+
+Use a trusted local directory with `config.json`, `tokenizer.json` and either `model.safetensors` or `model.safetensors.index.json` with all referenced shards. The server reads the path at startup. To change models, start a fresh session on a free port.
+
+```bash
+cargo build --locked -p kalmar-server
+export KALMAR_LLM_DIR=/absolute/path/to/model
+KALMAR_SESSION=local-model KALMAR_PORT=18931 bash notebook/open.sh --cpu
+```
+
+Click the runtime indicator, expand **Local LLM · Rust CPU**, enter a prompt and generate a continuation. The panel streams text and reports end-to-end throughput. Stop keeps partial text. The server checks for disconnection between tokens. One generation can run per server. The notebook device selector does not change this panel's CPU backend.
+
+The Rust decoder supports dense Llama, Qwen2 (including Qwen2.5) and Qwen3 with full, unscaled RoPE, RMSNorm, SwiGLU and grouped-query attention. It reads F32, F16 or BF16 weights in blocks and computes in F32. Each request has a private KV cache capped at 512 MiB. Rereading weights for each token reduces resident memory at the cost of I/O. MoE, quantized weights, sliding attention and scaled RoPE are unsupported.
+
+Use plain text up to 8192 bytes. The tokenizer adds no special tokens or chat template. Greedy decoding honors EOS and repetition penalty settings from optional `generation_config.json`. Request 1–64 output tokens within 512 total tokens and the model's context limit.
+
+With PyTorch and Transformers installed, compare tiny sharded models offline. The optional directory adds two greedy completion checks. The Chrome test uses Playwright and expects Qwen2.5-0.5B-Instruct in the running session.
+
+```bash
+HF_HUB_OFFLINE=1 python3 notebook/tests/llm_reference.py "$KALMAR_LLM_DIR"
+python3 notebook/tests/local_llm.py .kalmar/local-model.url
 ```

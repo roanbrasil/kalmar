@@ -4,6 +4,8 @@ All crates in this repository share one version number.
 
 ## Unreleased
 
+- Rustbook streams local dense Llama, Qwen2 and Qwen3 completions with a Rust CPU decoder, incremental SafeTensors reads and cancellation.
+
 - The tensor-v2 worker distributes all six projection matrices and tied vocabulary weights. Rustbook exports portable Kalmar SafeTensors weights, imports F32, F16 and BF16, and previews headers locally.
 
 - Tensor parallel inference splits the tied embedding and output projection across NCCL ranks for one generated sequence. Rustbook reports each rank’s row range and parameter count.
