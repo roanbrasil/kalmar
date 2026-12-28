@@ -951,6 +951,88 @@ impl Tensor {
         Ok(chunks)
     }
 
+    /// Tiles the flattened tensor `reps` times.
+    pub fn tile(&self, reps: usize) -> Self {
+        let mut data = Vec::with_capacity(self.data.len() * reps);
+        for _ in 0..reps {
+            data.extend_from_slice(&self.data);
+        }
+        Self {
+            shape: vec![data.len()],
+            data,
+        }
+    }
+
+    /// Gathers elements from the flattened tensor at the given `indices`.
+    pub fn take(&self, indices: &[usize]) -> Result<Self> {
+        let mut data = Vec::with_capacity(indices.len());
+        for &idx in indices {
+            let &v = self.data.get(idx).ok_or_else(|| KalmarError::InvalidParameter {
+                name: "indices",
+                reason: format!("index {idx} out of bounds for len {}", self.data.len()),
+            })?;
+            data.push(v);
+        }
+        Ok(Self {
+            shape: vec![indices.len()],
+            data,
+        })
+    }
+
+    /// Returns a copy with `values[k]` added at flattened position `indices[k]`.
+    pub fn scatter_add(&self, indices: &[usize], values: &[f64]) -> Result<Self> {
+        if indices.len() != values.len() {
+            return Err(KalmarError::LengthMismatch {
+                expected: indices.len(),
+                got: values.len(),
+            });
+        }
+        let mut data = self.data.clone();
+        for (&idx, &val) in indices.iter().zip(values) {
+            let slot = data.get_mut(idx).ok_or_else(|| KalmarError::InvalidParameter {
+                name: "indices",
+                reason: format!("index {idx} out of bounds for len {}", self.data.len()),
+            })?;
+            *slot += val;
+        }
+        Ok(Self {
+            shape: self.shape.clone(),
+            data,
+        })
+    }
+
+    /// Computes the L2 (Frobenius) norm over all elements.
+    pub fn norm(&self) -> f64 {
+        self.data.iter().map(|&v| v * v).sum::<f64>().sqrt()
+    }
+
+    /// Clips the tensor's L2 norm in-place style, returning a scaled copy if `norm > max_norm`.
+    pub fn clip_norm(&self, max_norm: f64) -> Result<Self> {
+        if max_norm <= 0.0 || !max_norm.is_finite() {
+            return Err(KalmarError::InvalidParameter {
+                name: "max_norm",
+                reason: "must be finite and > 0".into(),
+            });
+        }
+        let n = self.norm();
+        if n > max_norm {
+            Ok(self.scale(max_norm / n))
+        } else {
+            Ok(self.clone())
+        }
+    }
+
+    /// Elementwise approximate equality check matching `numpy.allclose` semantics (`|a-b| <= atol + rtol*|b|`).
+    pub fn allclose(&self, other: &Self, rtol: f64, atol: f64) -> bool {
+        if self.shape != other.shape {
+            return false;
+        }
+        self.data
+            .iter()
+            .zip(&other.data)
+            .all(|(&a, &b)| (a - b).abs() <= atol + rtol * b.abs())
+    }
+
     /// L2-normalizes tensor fibers along `axis` (equivalent to `torch.nn.functional.normalize`).
     pub fn normalize(&self, axis: usize, eps: f64) -> Result<Self> {
         if axis >= self.shape.len() {
@@ -1148,6 +1230,23 @@ mod tests {
         assert_eq!(parts.len(), 2);
         assert_eq!(parts[0].shape(), &[2, 2]);
         assert_eq!(parts[1].shape(), &[2, 1]);
+    }
+
+    #[test]
+    fn batch7_tile_take_scatter_norm_and_allclose() {
+        let t = Tensor::from_vec(vec![3], vec![1.0, 2.0, 3.0]).unwrap();
+        assert_eq!(t.tile(2).data(), &[1.0, 2.0, 3.0, 1.0, 2.0, 3.0]);
+        assert_eq!(t.take(&[2, 0, 2]).unwrap().data(), &[3.0, 1.0, 3.0]);
+        assert_eq!(
+            t.scatter_add(&[0, 2, 2], &[10.0, 5.0, 5.0]).unwrap().data(),
+            &[11.0, 2.0, 13.0]
+        );
+
+        let v = Tensor::from_vec(vec![2], vec![3.0, 4.0]).unwrap();
+        assert!((v.norm() - 5.0).abs() < 1e-12);
+        let clipped = v.clip_norm(2.5).unwrap();
+        assert!((clipped.norm() - 2.5).abs() < 1e-12);
+        assert!(v.allclose(&Tensor::from_vec(vec![2], vec![3.0, 4.0001]).unwrap(), 1e-3, 1e-3));
     }
 
     #[test]
