@@ -355,6 +355,125 @@ pub fn cosine_lr_schedule(base_lr: f64, min_lr: f64, step: usize, total_steps: u
     min_lr + 0.5 * (base_lr - min_lr) * (1.0 + (std::f64::consts::PI * progress).cos())
 }
 
+/// Linear warmup followed by cosine decay learning rate schedule.
+pub fn warmup_cosine_lr_schedule(
+    base_lr: f64,
+    min_lr: f64,
+    step: usize,
+    warmup_steps: usize,
+    total_steps: usize,
+) -> f64 {
+    if step < warmup_steps && warmup_steps > 0 {
+        return base_lr * (step + 1) as f64 / warmup_steps as f64;
+    }
+    cosine_lr_schedule(
+        base_lr,
+        min_lr,
+        step.saturating_sub(warmup_steps),
+        total_steps.saturating_sub(warmup_steps),
+    )
+}
+
+/// Stateful SGD optimizer with classical momentum.
+#[derive(Debug, Clone)]
+pub struct SgdMomentum {
+    pub lr: f64,
+    pub momentum: f64,
+    velocity: Vec<f64>,
+}
+
+impl SgdMomentum {
+    pub fn new(num_params: usize, lr: f64, momentum: f64) -> Self {
+        Self {
+            lr,
+            momentum,
+            velocity: vec![0.0; num_params],
+        }
+    }
+
+    pub fn step(&mut self, params: &mut [f64], grads: &[f64]) -> Result<()> {
+        if params.len() != grads.len() || params.len() != self.velocity.len() {
+            return Err(KalmarError::LengthMismatch {
+                expected: self.velocity.len(),
+                got: grads.len(),
+            });
+        }
+        for i in 0..params.len() {
+            self.velocity[i] = self.momentum * self.velocity[i] + grads[i];
+            params[i] -= self.lr * self.velocity[i];
+        }
+        Ok(())
+    }
+}
+
+/// Stateful RMSprop optimizer.
+#[derive(Debug, Clone)]
+pub struct RMSprop {
+    pub lr: f64,
+    pub alpha: f64,
+    pub eps: f64,
+    sq_avg: Vec<f64>,
+}
+
+impl RMSprop {
+    pub fn new(num_params: usize, lr: f64) -> Self {
+        Self {
+            lr,
+            alpha: 0.99,
+            eps: 1e-8,
+            sq_avg: vec![0.0; num_params],
+        }
+    }
+
+    pub fn step(&mut self, params: &mut [f64], grads: &[f64]) -> Result<()> {
+        if params.len() != grads.len() || params.len() != self.sq_avg.len() {
+            return Err(KalmarError::LengthMismatch {
+                expected: self.sq_avg.len(),
+                got: grads.len(),
+            });
+        }
+        for i in 0..params.len() {
+            let g = grads[i];
+            self.sq_avg[i] = self.alpha * self.sq_avg[i] + (1.0 - self.alpha) * g * g;
+            params[i] -= self.lr * g / (self.sq_avg[i].sqrt() + self.eps);
+        }
+        Ok(())
+    }
+}
+
+/// Stateful Adagrad optimizer.
+#[derive(Debug, Clone)]
+pub struct Adagrad {
+    pub lr: f64,
+    pub eps: f64,
+    acc: Vec<f64>,
+}
+
+impl Adagrad {
+    pub fn new(num_params: usize, lr: f64) -> Self {
+        Self {
+            lr,
+            eps: 1e-10,
+            acc: vec![0.0; num_params],
+        }
+    }
+
+    pub fn step(&mut self, params: &mut [f64], grads: &[f64]) -> Result<()> {
+        if params.len() != grads.len() || params.len() != self.acc.len() {
+            return Err(KalmarError::LengthMismatch {
+                expected: self.acc.len(),
+                got: grads.len(),
+            });
+        }
+        for i in 0..params.len() {
+            let g = grads[i];
+            self.acc[i] += g * g;
+            params[i] -= self.lr * g / (self.acc[i].sqrt() + self.eps);
+        }
+        Ok(())
+    }
+}
+
 /// In-place SGD parameter update: `params[i] -= lr * grads[i]`.
 pub fn sgd_step(params: &mut [f64], grads: &[f64], lr: f64) -> Result<()> {
     if params.len() != grads.len() {
@@ -658,6 +777,30 @@ mod tests {
         assert!(mse_loss(&[1.0, 2.0], &[1.0, 4.0]).unwrap() - 2.0 < 1e-12);
         assert!(gelu(1.0) > 0.8);
         assert!(silu(1.0) > 0.7);
+    }
+
+    #[test]
+    fn extra_optimizers_and_warmup_cosine() {
+        assert!((warmup_cosine_lr_schedule(0.1, 0.0, 0, 2, 10) - 0.05).abs() < 1e-12);
+        assert!((warmup_cosine_lr_schedule(0.1, 0.0, 1, 2, 10) - 0.1).abs() < 1e-12);
+
+        let mut p1 = vec![0.0];
+        let mut sgd = SgdMomentum::new(1, 0.1, 0.9);
+        let mut p2 = vec![0.0];
+        let mut rms = RMSprop::new(1, 0.1);
+        let mut p3 = vec![0.0];
+        let mut ada = Adagrad::new(1, 0.5);
+        for _ in 0..60 {
+            let g1 = 2.0 * (p1[0] - 3.0);
+            sgd.step(&mut p1, &[g1]).unwrap();
+            let g2 = 2.0 * (p2[0] - 3.0);
+            rms.step(&mut p2, &[g2]).unwrap();
+            let g3 = 2.0 * (p3[0] - 3.0);
+            ada.step(&mut p3, &[g3]).unwrap();
+        }
+        assert!((p1[0] - 3.0).abs() < 0.5);
+        assert!((p2[0] - 3.0).abs() < 0.5);
+        assert!((p3[0] - 3.0).abs() < 0.5);
     }
 
     #[test]
