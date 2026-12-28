@@ -605,6 +605,219 @@ impl Tensor {
         self.data.iter().all(|v| v.is_finite())
     }
 
+    /// Returns the mean along `axis`, removing that dimension.
+    pub fn mean_axis(&self, axis: usize) -> Result<Self> {
+        if axis >= self.shape.len() {
+            return Err(KalmarError::InvalidParameter {
+                name: "axis",
+                reason: format!("axis {axis} out of bounds for rank {}", self.shape.len()),
+            });
+        }
+        let n = self.shape[axis];
+        if n == 0 {
+            return Err(KalmarError::EmptyInput("axis"));
+        }
+        let s = self.sum_axis(axis)?;
+        Ok(s.scale(1.0 / n as f64))
+    }
+
+    /// Returns the population variance along `axis`, removing that dimension.
+    pub fn var_axis(&self, axis: usize) -> Result<Self> {
+        if axis >= self.shape.len() {
+            return Err(KalmarError::InvalidParameter {
+                name: "axis",
+                reason: format!("axis {axis} out of bounds for rank {}", self.shape.len()),
+            });
+        }
+        let axis_len = self.shape[axis];
+        if axis_len == 0 {
+            return Err(KalmarError::EmptyInput("axis"));
+        }
+        let outer: usize = self.shape[..axis].iter().product();
+        let inner: usize = self.shape[axis + 1..].iter().product();
+        let mut out_shape = self.shape.clone();
+        out_shape.remove(axis);
+        let mut out = vec![0.0; outer * inner];
+
+        for o in 0..outer {
+            let base = o * axis_len * inner;
+            for j in 0..inner {
+                let mut sum = 0.0;
+                for i in 0..axis_len {
+                    sum += self.data[base + i * inner + j];
+                }
+                let mean = sum / axis_len as f64;
+                let mut sq = 0.0;
+                for i in 0..axis_len {
+                    let d = self.data[base + i * inner + j] - mean;
+                    sq += d * d;
+                }
+                out[o * inner + j] = sq / axis_len as f64;
+            }
+        }
+        Ok(Self {
+            shape: out_shape,
+            data: out,
+        })
+    }
+
+    /// Returns the population standard deviation along `axis`, removing that dimension.
+    pub fn std_axis(&self, axis: usize) -> Result<Self> {
+        Ok(self.var_axis(axis)?.sqrt())
+    }
+
+    /// Returns the minimum value along `axis`, removing that dimension.
+    pub fn min_axis(&self, axis: usize) -> Result<Self> {
+        if axis >= self.shape.len() {
+            return Err(KalmarError::InvalidParameter {
+                name: "axis",
+                reason: format!("axis {axis} out of bounds for rank {}", self.shape.len()),
+            });
+        }
+        let axis_len = self.shape[axis];
+        if axis_len == 0 {
+            return Err(KalmarError::EmptyInput("axis"));
+        }
+        let outer: usize = self.shape[..axis].iter().product();
+        let inner: usize = self.shape[axis + 1..].iter().product();
+        let mut out_shape = self.shape.clone();
+        out_shape.remove(axis);
+        let mut out = vec![0.0; outer * inner];
+
+        for o in 0..outer {
+            let base = o * axis_len * inner;
+            for j in 0..inner {
+                let mut best = self.data[base + j];
+                for i in 1..axis_len {
+                    let v = self.data[base + i * inner + j];
+                    if v < best {
+                        best = v;
+                    }
+                }
+                out[o * inner + j] = best;
+            }
+        }
+        Ok(Self {
+            shape: out_shape,
+            data: out,
+        })
+    }
+
+    /// Returns the maximum value along `axis`, removing that dimension.
+    pub fn max_axis(&self, axis: usize) -> Result<Self> {
+        if axis >= self.shape.len() {
+            return Err(KalmarError::InvalidParameter {
+                name: "axis",
+                reason: format!("axis {axis} out of bounds for rank {}", self.shape.len()),
+            });
+        }
+        let axis_len = self.shape[axis];
+        if axis_len == 0 {
+            return Err(KalmarError::EmptyInput("axis"));
+        }
+        let outer: usize = self.shape[..axis].iter().product();
+        let inner: usize = self.shape[axis + 1..].iter().product();
+        let mut out_shape = self.shape.clone();
+        out_shape.remove(axis);
+        let mut out = vec![0.0; outer * inner];
+
+        for o in 0..outer {
+            let base = o * axis_len * inner;
+            for j in 0..inner {
+                let mut best = self.data[base + j];
+                for i in 1..axis_len {
+                    let v = self.data[base + i * inner + j];
+                    if v > best {
+                        best = v;
+                    }
+                }
+                out[o * inner + j] = best;
+            }
+        }
+        Ok(Self {
+            shape: out_shape,
+            data: out,
+        })
+    }
+
+    /// Reverses elements along `axis`.
+    pub fn flip(&self, axis: usize) -> Result<Self> {
+        if axis >= self.shape.len() {
+            return Err(KalmarError::InvalidParameter {
+                name: "axis",
+                reason: format!("axis {axis} out of bounds for rank {}", self.shape.len()),
+            });
+        }
+        let axis_len = self.shape[axis];
+        if self.data.is_empty() || axis_len <= 1 {
+            return Ok(self.clone());
+        }
+        let outer: usize = self.shape[..axis].iter().product();
+        let inner: usize = self.shape[axis + 1..].iter().product();
+        let mut out = vec![0.0; self.data.len()];
+
+        for o in 0..outer {
+            let base = o * axis_len * inner;
+            for i in 0..axis_len {
+                let src = base + i * inner;
+                let dst = base + (axis_len - 1 - i) * inner;
+                out[dst..dst + inner].copy_from_slice(&self.data[src..src + inner]);
+            }
+        }
+        Ok(Self {
+            shape: self.shape.clone(),
+            data: out,
+        })
+    }
+
+    /// Pads `axis` with `before` and `after` copies of `value`.
+    pub fn pad(&self, axis: usize, before: usize, after: usize, value: f64) -> Result<Self> {
+        if axis >= self.shape.len() {
+            return Err(KalmarError::InvalidParameter {
+                name: "axis",
+                reason: format!("axis {axis} out of bounds for rank {}", self.shape.len()),
+            });
+        }
+        let axis_len = self.shape[axis];
+        let new_axis_len = axis_len + before + after;
+        let outer: usize = self.shape[..axis].iter().product();
+        let inner: usize = self.shape[axis + 1..].iter().product();
+        let mut out_shape = self.shape.clone();
+        out_shape[axis] = new_axis_len;
+        let mut out = vec![value; outer * new_axis_len * inner];
+
+        for o in 0..outer {
+            let src_base = o * axis_len * inner;
+            let dst_base = o * new_axis_len * inner + before * inner;
+            let span = axis_len * inner;
+            out[dst_base..dst_base + span].copy_from_slice(&self.data[src_base..src_base + span]);
+        }
+        Ok(Self {
+            shape: out_shape,
+            data: out,
+        })
+    }
+
+    /// Replaces elements where `mask[i]` is `true` with `value`.
+    pub fn masked_fill(&self, mask: &[bool], value: f64) -> Result<Self> {
+        if mask.len() != self.data.len() {
+            return Err(KalmarError::LengthMismatch {
+                expected: self.data.len(),
+                got: mask.len(),
+            });
+        }
+        let data = self
+            .data
+            .iter()
+            .zip(mask)
+            .map(|(&v, &m)| if m { value } else { v })
+            .collect();
+        Ok(Self {
+            shape: self.shape.clone(),
+            data,
+        })
+    }
+
     /// L2-normalizes tensor fibers along `axis` (equivalent to `torch.nn.functional.normalize`).
     pub fn normalize(&self, axis: usize, eps: f64) -> Result<Self> {
         if axis >= self.shape.len() {
@@ -761,6 +974,29 @@ mod tests {
         let other = Tensor::zeros(vec![4]);
         let selected = v.where_cond(&[true, false, true, false], &other).unwrap();
         assert_eq!(selected.data(), &[1.0, 0.0, 3.0, 0.0]);
+    }
+
+    #[test]
+    fn batch5_axis_stats_flip_pad_and_masked_fill() {
+        let m = Tensor::from_vec(vec![2, 3], vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();
+        assert_eq!(m.mean_axis(1).unwrap().data(), &[2.0, 5.0]);
+        assert!((m.var_axis(1).unwrap().data()[0] - (2.0 / 3.0)).abs() < 1e-12);
+        assert!((m.std_axis(1).unwrap().data()[0] - (2.0_f64 / 3.0).sqrt()).abs() < 1e-12);
+        assert_eq!(m.min_axis(0).unwrap().data(), &[1.0, 2.0, 3.0]);
+        assert_eq!(m.max_axis(0).unwrap().data(), &[4.0, 5.0, 6.0]);
+
+        assert_eq!(m.flip(1).unwrap().data(), &[3.0, 2.0, 1.0, 6.0, 5.0, 4.0]);
+        let padded = Tensor::from_vec(vec![2], vec![1.0, 2.0])
+            .unwrap()
+            .pad(0, 1, 2, -1.0)
+            .unwrap();
+        assert_eq!(padded.data(), &[-1.0, 1.0, 2.0, -1.0, -1.0]);
+
+        let filled = Tensor::from_vec(vec![3], vec![1.0, 2.0, 3.0])
+            .unwrap()
+            .masked_fill(&[false, true, false], 0.0)
+            .unwrap();
+        assert_eq!(filled.data(), &[1.0, 0.0, 3.0]);
     }
 
     #[test]
