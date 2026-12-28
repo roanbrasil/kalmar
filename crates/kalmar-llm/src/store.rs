@@ -33,6 +33,8 @@ struct Weight {
     dtype: Dtype,
 }
 pub struct Store {
+    #[cfg(feature = "cuda")]
+    pub gpu: Option<crate::cuda::Gpu>,
     files: Vec<File>,
     weights: HashMap<String, Weight>,
     buffer: Vec<u8>,
@@ -103,6 +105,8 @@ impl Store {
         Ok(Self {
             files,
             weights,
+            #[cfg(feature = "cuda")]
+            gpu: None,
             bytes_read: 0,
             buffer: vec![0; 1 << 20],
         })
@@ -179,6 +183,16 @@ impl Store {
     }
     pub fn linear(&mut self, key: &str, x: &[f32], cols: usize, rows: usize) -> Result<Vec<f32>> {
         self.check(key, &[rows, cols])?;
+        #[cfg(feature = "cuda")]
+        if let Some(gpu) = &self.gpu {
+            if !gpu.weights.contains_key(key) {
+                let mut data = Vec::new();
+                data.try_reserve_exact(rows * cols)?;
+                self.rows(key, 0, rows, cols, |_, row| data.extend_from_slice(row))?;
+                self.gpu.as_mut().unwrap().upload(key, &data)?;
+            }
+            return self.gpu.as_ref().unwrap().linear(key, x, cols, rows);
+        }
         let mut out = vec![0.; x.len() / cols * rows];
         self.rows(key, 0, rows, cols, |i, w| {
             for (input, output) in x.chunks_exact(cols).zip(out.chunks_exact_mut(rows)) {

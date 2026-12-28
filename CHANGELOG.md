@@ -4,6 +4,8 @@ All crates in this repository share one version number.
 
 ## Unreleased
 
+- Optional CUDA 13 support in kalmar-llm keeps FP32 projection weights on one GPU and runs linear layers with cuBLAS.
+
 - Rustbook streams local dense Llama, Qwen2 and Qwen3 completions with a Rust CPU decoder, incremental SafeTensors reads and cancellation.
 
 - The tensor-v2 worker distributes all six projection matrices and tied vocabulary weights. Rustbook exports portable Kalmar SafeTensors weights, imports F32, F16 and BF16, and previews headers locally.

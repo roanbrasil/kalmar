@@ -1,4 +1,6 @@
 //! Bounded CPU inference for dense Llama, Qwen2 and Qwen3 SafeTensors.
+#[cfg(feature = "cuda")]
+mod cuda;
 mod store;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -174,6 +176,12 @@ impl Decoder {
             theta,
         })
     }
+    /// Retain FP32 projection weights on a selected CUDA device until drop.
+    #[cfg(feature = "cuda")]
+    pub fn use_cuda(&mut self, index: usize) -> Result<()> {
+        self.store.gpu = Some(cuda::Gpu::new(index)?);
+        Ok(())
+    }
     fn forward(&mut self, ids: &[usize], cache: &mut [Cache], base: usize) -> Result<Vec<f32>> {
         let c = &self.config;
         let h = c.hidden_size;
@@ -347,6 +355,16 @@ pub fn stream(
     dir: &Path,
     prompt: &str,
     count: usize,
+    progress: impl FnMut(&str, usize) -> bool,
+) -> Result<Generation> {
+    stream_on(dir, prompt, count, None, progress)
+}
+
+pub fn stream_on(
+    dir: &Path,
+    prompt: &str,
+    count: usize,
+    device: Option<usize>,
     mut progress: impl FnMut(&str, usize) -> bool,
 ) -> Result<Generation> {
     let start = std::time::Instant::now();
@@ -354,6 +372,12 @@ pub fn stream(
         return Err("Prompt exceeds 8192 bytes".into());
     }
     let mut decoder = Decoder::open(dir)?;
+    if let Some(index) = device {
+        #[cfg(feature = "cuda")]
+        decoder.use_cuda(index)?;
+        #[cfg(not(feature = "cuda"))]
+        return Err(format!("CUDA device {index} requires the cuda feature").into());
+    }
     let mut tokenizer = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json"))?;
     tokenizer.with_truncation(None)?.with_padding(None);
     let mut penalty = 1.;

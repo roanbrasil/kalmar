@@ -96,3 +96,15 @@ Point `KALMAR_LLM_DIR` at a [supported model directory](../notebook/README.md#lo
 ```bash
 cargo run --locked -p kalmar-llm --example complete -- "$KALMAR_LLM_DIR" "Rust is a programming language" 8
 ```
+
+### CUDA projections for local completion
+
+On a CUDA 13 host with cuBLAS, append the device ordinal to select a GPU explicitly.
+
+```bash
+cargo run --locked -p kalmar-llm --features cuda --example complete -- "$KALMAR_LLM_DIR" "Rust is a programming language" 8 0
+```
+
+The final `0` selects the first visible CUDA device. Omit it for CPU. Each decoder retains its linear projection matrices in FP32 on that device until dropped. Budget four bytes per matrix element plus temporary buffers and cuBLAS workspace. The host stages one matrix at a time. Attention, normalization, embeddings, the KV cache and sampling remain on CPU. The Rustbook local model panel still uses CPU.
+
+For a GPU regression test with PyTorch and Transformers installed, run `KALMAR_TEST_CUDA=0 HF_HUB_OFFLINE=1 python3 notebook/tests/llm_reference.py`. It compares sharded Llama, Qwen2 and Qwen3 models against the same reference on CPU and CUDA.

@@ -1,6 +1,7 @@
 """Offline CPU reference checks. Run from the Kalmar workspace root."""
 import json
 import sys
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -10,7 +11,9 @@ from transformers import (LlamaConfig, LlamaForCausalLM, Qwen2Config, Qwen2ForCa
 
 torch.set_num_threads(2)
 torch.manual_seed(137)
-subprocess.run(["cargo", "build", "--locked", "-p", "kalmar-llm", "--example", "logits"], check=True)
+device = os.environ.get("KALMAR_TEST_CUDA")
+features = ["--features", "cuda"] if device is not None else []
+subprocess.run(["cargo", "build", "--locked", "-p", "kalmar-llm", "--example", "logits", *features], check=True)
 for config, cls in [(LlamaConfig, LlamaForCausalLM), (Qwen2Config, Qwen2ForCausalLM),
                     (Qwen3Config, Qwen3ForCausalLM)]:
     with tempfile.TemporaryDirectory() as folder, torch.no_grad():
@@ -33,6 +36,11 @@ for config, cls in [(LlamaConfig, LlamaForCausalLM), (Qwen2Config, Qwen2ForCausa
         print(cfg.model_type, "max error", (got - expected).abs().max().item(), result["ids"], flush=True)
         torch.testing.assert_close(got, expected, atol=1e-5, rtol=1e-5)
         assert result["ids"] == prompt[0, 5:].tolist()
+        if device is not None:
+            gpu = json.loads(subprocess.check_output(["target/debug/examples/logits", folder, device]))
+            torch.testing.assert_close(torch.tensor(gpu["logits"]), expected, atol=1e-5, rtol=1e-5)
+            assert gpu["ids"] == result["ids"]
+            print(cfg.model_type, "CUDA projections matched on device", device)
 
 if len(sys.argv) > 1:
     from transformers import AutoModelForCausalLM, AutoTokenizer

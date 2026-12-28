@@ -1348,6 +1348,7 @@ dependencies = [
 name = "kalmar-llm"
 version = "0.3.0"
 dependencies = [
+ "cudarc",
  "half",
  "safetensors",
  "serde",
