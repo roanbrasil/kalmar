@@ -346,6 +346,100 @@ impl Mlp {
     }
 }
 
+/// Huber loss (smooth L1 loss with transition threshold `delta`).
+pub fn huber_loss(preds: &[f64], targets: &[f64], delta: f64) -> Result<f64> {
+    if preds.is_empty() {
+        return Err(KalmarError::EmptyInput("preds"));
+    }
+    if preds.len() != targets.len() {
+        return Err(KalmarError::LengthMismatch {
+            expected: preds.len(),
+            got: targets.len(),
+        });
+    }
+    if delta <= 0.0 || !delta.is_finite() {
+        return Err(KalmarError::InvalidParameter {
+            name: "delta",
+            reason: "must be finite and > 0".into(),
+        });
+    }
+    let total: f64 = preds
+        .iter()
+        .zip(targets)
+        .map(|(&p, &t)| {
+            let abs = (p - t).abs();
+            if abs <= delta {
+                0.5 * abs * abs
+            } else {
+                delta * (abs - 0.5 * delta)
+            }
+        })
+        .sum();
+    Ok(total / preds.len() as f64)
+}
+
+/// Numerically stable Binary Cross-Entropy with logits (`torch.nn.functional.binary_cross_entropy_with_logits`).
+pub fn bce_with_logits_loss(logits: &[f64], targets: &[f64]) -> Result<f64> {
+    if logits.is_empty() {
+        return Err(KalmarError::EmptyInput("logits"));
+    }
+    if logits.len() != targets.len() {
+        return Err(KalmarError::LengthMismatch {
+            expected: logits.len(),
+            got: targets.len(),
+        });
+    }
+    let total: f64 = logits
+        .iter()
+        .zip(targets)
+        .map(|(&z, &y)| z.max(0.0) - z * y + (1.0 + (-z.abs()).exp()).ln())
+        .sum();
+    Ok(total / logits.len() as f64)
+}
+
+/// Kullback-Leibler divergence `KL(p || q) = sum(p_i * ln(p_i / q_i))`.
+pub fn kl_div_loss(p: &[f64], q: &[f64], eps: f64) -> Result<f64> {
+    if p.is_empty() {
+        return Err(KalmarError::EmptyInput("p"));
+    }
+    if p.len() != q.len() {
+        return Err(KalmarError::LengthMismatch {
+            expected: p.len(),
+            got: q.len(),
+        });
+    }
+    Ok(p.iter()
+        .zip(q)
+        .map(|(&pi, &qi)| {
+            let pi_c = pi.max(0.0);
+            if pi_c == 0.0 {
+                0.0
+            } else {
+                pi_c * (pi_c / qi.max(eps)).ln()
+            }
+        })
+        .sum())
+}
+
+/// Clips a gradient slice in-place so its L2 norm does not exceed `max_norm`.
+/// Returns the original L2 norm before clipping.
+pub fn clip_grad_norm(grads: &mut [f64], max_norm: f64) -> Result<f64> {
+    if max_norm <= 0.0 || !max_norm.is_finite() {
+        return Err(KalmarError::InvalidParameter {
+            name: "max_norm",
+            reason: "must be finite and > 0".into(),
+        });
+    }
+    let norm = grads.iter().map(|&g| g * g).sum::<f64>().sqrt();
+    if norm > max_norm {
+        let scale = max_norm / norm;
+        for g in grads.iter_mut() {
+            *g *= scale;
+        }
+    }
+    Ok(norm)
+}
+
 /// Cosine annealing learning rate schedule (`torch.optim.lr_scheduler.CosineAnnealingLR`).
 pub fn cosine_lr_schedule(base_lr: f64, min_lr: f64, step: usize, total_steps: usize) -> f64 {
     if total_steps == 0 || step >= total_steps {
@@ -777,6 +871,24 @@ mod tests {
         assert!(mse_loss(&[1.0, 2.0], &[1.0, 4.0]).unwrap() - 2.0 < 1e-12);
         assert!(gelu(1.0) > 0.8);
         assert!(silu(1.0) > 0.7);
+    }
+
+    #[test]
+    fn extra_losses_and_clip_grad_norm() {
+        let hl = huber_loss(&[0.0, 10.0], &[0.0, 0.0], 1.0).unwrap();
+        assert!((hl - 4.75).abs() < 1e-12);
+
+        let bce = bce_with_logits_loss(&[10.0, -10.0], &[1.0, 0.0]).unwrap();
+        assert!(bce < 1e-3);
+
+        let kl_same = kl_div_loss(&[0.5, 0.5], &[0.5, 0.5], 1e-12).unwrap();
+        assert!(kl_same.abs() < 1e-12);
+
+        let mut g = vec![3.0, 4.0];
+        let orig = clip_grad_norm(&mut g, 2.5).unwrap();
+        assert!((orig - 5.0).abs() < 1e-12);
+        let new_norm = (g[0] * g[0] + g[1] * g[1]).sqrt();
+        assert!((new_norm - 2.5).abs() < 1e-12);
     }
 
     #[test]
