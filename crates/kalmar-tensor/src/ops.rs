@@ -818,6 +818,139 @@ impl Tensor {
         })
     }
 
+    /// Returns the index of the maximum element along `axis`, removing that dimension.
+    pub fn argmax_axis(&self, axis: usize) -> Result<Vec<usize>> {
+        if axis >= self.shape.len() {
+            return Err(KalmarError::InvalidParameter {
+                name: "axis",
+                reason: format!("axis {axis} out of bounds for rank {}", self.shape.len()),
+            });
+        }
+        let axis_len = self.shape[axis];
+        if axis_len == 0 {
+            return Err(KalmarError::EmptyInput("axis"));
+        }
+        let outer: usize = self.shape[..axis].iter().product();
+        let inner: usize = self.shape[axis + 1..].iter().product();
+        let mut out = Vec::with_capacity(outer * inner);
+        for o in 0..outer {
+            let base = o * axis_len * inner;
+            for j in 0..inner {
+                let mut best_i = 0;
+                let mut best_v = self.data[base + j];
+                for i in 1..axis_len {
+                    let v = self.data[base + i * inner + j];
+                    if v > best_v {
+                        best_v = v;
+                        best_i = i;
+                    }
+                }
+                out.push(best_i);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Returns the index of the minimum element along `axis`, removing that dimension.
+    pub fn argmin_axis(&self, axis: usize) -> Result<Vec<usize>> {
+        if axis >= self.shape.len() {
+            return Err(KalmarError::InvalidParameter {
+                name: "axis",
+                reason: format!("axis {axis} out of bounds for rank {}", self.shape.len()),
+            });
+        }
+        let axis_len = self.shape[axis];
+        if axis_len == 0 {
+            return Err(KalmarError::EmptyInput("axis"));
+        }
+        let outer: usize = self.shape[..axis].iter().product();
+        let inner: usize = self.shape[axis + 1..].iter().product();
+        let mut out = Vec::with_capacity(outer * inner);
+        for o in 0..outer {
+            let base = o * axis_len * inner;
+            for j in 0..inner {
+                let mut best_i = 0;
+                let mut best_v = self.data[base + j];
+                for i in 1..axis_len {
+                    let v = self.data[base + i * inner + j];
+                    if v < best_v {
+                        best_v = v;
+                        best_i = i;
+                    }
+                }
+                out.push(best_i);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Repeats each slice along `axis` `repeats` times.
+    pub fn repeat(&self, axis: usize, repeats: usize) -> Result<Self> {
+        if axis >= self.shape.len() {
+            return Err(KalmarError::InvalidParameter {
+                name: "axis",
+                reason: format!("axis {axis} out of bounds for rank {}", self.shape.len()),
+            });
+        }
+        let axis_len = self.shape[axis];
+        let outer: usize = self.shape[..axis].iter().product();
+        let inner: usize = self.shape[axis + 1..].iter().product();
+        let mut out_shape = self.shape.clone();
+        out_shape[axis] = axis_len * repeats;
+        let mut out = Vec::with_capacity(self.data.len() * repeats);
+        for o in 0..outer {
+            let base = o * axis_len * inner;
+            for i in 0..axis_len {
+                let slice = &self.data[base + i * inner..base + (i + 1) * inner];
+                for _ in 0..repeats {
+                    out.extend_from_slice(slice);
+                }
+            }
+        }
+        Ok(Self {
+            shape: out_shape,
+            data: out,
+        })
+    }
+
+    /// Splits a tensor into chunks of size `chunk_size` along `axis`.
+    pub fn split(&self, axis: usize, chunk_size: usize) -> Result<Vec<Self>> {
+        if axis >= self.shape.len() {
+            return Err(KalmarError::InvalidParameter {
+                name: "axis",
+                reason: format!("axis {axis} out of bounds for rank {}", self.shape.len()),
+            });
+        }
+        if chunk_size == 0 {
+            return Err(KalmarError::InvalidParameter {
+                name: "chunk_size",
+                reason: "must be >= 1".into(),
+            });
+        }
+        let axis_len = self.shape[axis];
+        let outer: usize = self.shape[..axis].iter().product();
+        let inner: usize = self.shape[axis + 1..].iter().product();
+        let mut chunks = Vec::new();
+        let mut start_i = 0;
+        while start_i < axis_len {
+            let len_i = chunk_size.min(axis_len - start_i);
+            let mut out_shape = self.shape.clone();
+            out_shape[axis] = len_i;
+            let mut data = Vec::with_capacity(outer * len_i * inner);
+            for o in 0..outer {
+                let base = o * axis_len * inner;
+                let s = base + start_i * inner;
+                data.extend_from_slice(&self.data[s..s + len_i * inner]);
+            }
+            chunks.push(Self {
+                shape: out_shape,
+                data,
+            });
+            start_i += len_i;
+        }
+        Ok(chunks)
+    }
+
     /// L2-normalizes tensor fibers along `axis` (equivalent to `torch.nn.functional.normalize`).
     pub fn normalize(&self, axis: usize, eps: f64) -> Result<Self> {
         if axis >= self.shape.len() {
@@ -997,6 +1130,24 @@ mod tests {
             .masked_fill(&[false, true, false], 0.0)
             .unwrap();
         assert_eq!(filled.data(), &[1.0, 0.0, 3.0]);
+    }
+
+    #[test]
+    fn batch6_argmax_argmin_repeat_and_split() {
+        let t = Tensor::from_vec(vec![2, 3], vec![1.0, 5.0, 3.0, 6.0, 2.0, 4.0]).unwrap();
+        assert_eq!(t.argmax_axis(1).unwrap(), vec![1, 0]);
+        assert_eq!(t.argmin_axis(1).unwrap(), vec![0, 1]);
+
+        let rep = Tensor::from_vec(vec![2], vec![1.0, 2.0])
+            .unwrap()
+            .repeat(0, 3)
+            .unwrap();
+        assert_eq!(rep.data(), &[1.0, 1.0, 1.0, 2.0, 2.0, 2.0]);
+
+        let parts = t.split(1, 2).unwrap();
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0].shape(), &[2, 2]);
+        assert_eq!(parts[1].shape(), &[2, 1]);
     }
 
     #[test]
