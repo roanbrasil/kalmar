@@ -92,6 +92,165 @@ impl Tensor {
         })
     }
 
+    /// Splits a tensor into a vector of tensors along `axis`, removing that dimension
+    /// (equivalent to `torch.unbind`).
+    pub fn unbind(&self, axis: usize) -> Result<Vec<Self>> {
+        if axis >= self.shape.len() {
+            return Err(KalmarError::InvalidParameter {
+                name: "axis",
+                reason: format!("axis {axis} out of bounds for rank {}", self.shape.len()),
+            });
+        }
+        let axis_len = self.shape[axis];
+        let mut out_shape = self.shape.clone();
+        out_shape.remove(axis);
+        let outer: usize = self.shape[..axis].iter().product();
+        let inner: usize = self.shape[axis + 1..].iter().product();
+        let mut outputs = Vec::with_capacity(axis_len);
+
+        for i in 0..axis_len {
+            let mut data = Vec::with_capacity(outer * inner);
+            for o in 0..outer {
+                let start = (o * axis_len + i) * inner;
+                data.extend_from_slice(&self.data[start..start + inner]);
+            }
+            outputs.push(Self {
+                shape: out_shape.clone(),
+                data,
+            });
+        }
+        Ok(outputs)
+    }
+
+    /// Concatenates tensors along an existing `axis` (equivalent to `torch.cat` / `np.concatenate`).
+    pub fn concat(tensors: &[&Tensor], axis: usize) -> Result<Self> {
+        let Some(&first) = tensors.first() else {
+            return Err(KalmarError::EmptyInput("tensors"));
+        };
+        let rank = first.shape.len();
+        if axis >= rank {
+            return Err(KalmarError::InvalidParameter {
+                name: "axis",
+                reason: format!("axis {axis} out of bounds for concat on rank {rank}"),
+            });
+        }
+        let mut total_axis = 0usize;
+        for t in tensors {
+            if t.shape.len() != rank {
+                return Err(KalmarError::InvalidParameter {
+                    name: "shape",
+                    reason: format!("rank mismatch in concat: expected {rank}, got {}", t.shape.len()),
+                });
+            }
+            for d in 0..rank {
+                if d != axis && t.shape[d] != first.shape[d] {
+                    return Err(KalmarError::InvalidParameter {
+                        name: "shape",
+                        reason: format!("dimension {d} mismatch in concat"),
+                    });
+                }
+            }
+            total_axis += t.shape[axis];
+        }
+        let mut out_shape = first.shape.clone();
+        out_shape[axis] = total_axis;
+        let outer: usize = first.shape[..axis].iter().product();
+        let inner: usize = first.shape[axis + 1..].iter().product();
+        let mut out = Vec::with_capacity(outer * total_axis * inner);
+
+        for o in 0..outer {
+            for t in tensors {
+                let span = t.shape[axis] * inner;
+                let start = o * span;
+                out.extend_from_slice(&t.data[start..start + span]);
+            }
+        }
+        Ok(Self {
+            shape: out_shape,
+            data: out,
+        })
+    }
+
+    /// Elementwise clamp into `[min, max]`.
+    pub fn clamp(&self, min: f64, max: f64) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| v.clamp(min, max)).collect(),
+        }
+    }
+
+    /// Elementwise absolute value.
+    pub fn abs(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| v.abs()).collect(),
+        }
+    }
+
+    /// Elementwise natural exponential.
+    pub fn exp(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| v.exp()).collect(),
+        }
+    }
+
+    /// Elementwise natural logarithm.
+    pub fn ln(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| v.ln()).collect(),
+        }
+    }
+
+    /// Elementwise square root.
+    pub fn sqrt(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| v.sqrt()).collect(),
+        }
+    }
+
+    /// Creates a 1D tensor of `steps` evenly spaced values in `[start, end]`.
+    pub fn linspace(start: f64, end: f64, steps: usize) -> Self {
+        if steps == 0 {
+            return Self {
+                shape: vec![0],
+                data: Vec::new(),
+            };
+        }
+        if steps == 1 {
+            return Self {
+                shape: vec![1],
+                data: vec![start],
+            };
+        }
+        let step = (end - start) / (steps - 1) as f64;
+        let data = (0..steps).map(|i| start + step * i as f64).collect();
+        Self {
+            shape: vec![steps],
+            data,
+        }
+    }
+
+    /// Returns the flat index of the maximum element.
+    pub fn argmax(&self) -> Option<usize> {
+        self.data
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map(|(i, _)| i)
+    }
+
+    /// Returns the flat index of the minimum element.
+    pub fn argmin(&self) -> Option<usize> {
+        self.data
+            .iter()
+            .enumerate()
+            .min_by(|a, b| a.1.total_cmp(b.1))
+            .map(|(i, _)| i)
+    }
+
     /// L2-normalizes tensor fibers along `axis` (equivalent to `torch.nn.functional.normalize`).
     pub fn normalize(&self, axis: usize, eps: f64) -> Result<Self> {
         if axis >= self.shape.len() {
@@ -161,6 +320,31 @@ mod tests {
         let s_first = Tensor::stack(&[&a, &b], 0).unwrap();
         assert_eq!(s_first.shape(), &[2, 2, 2]);
         assert_eq!(s_first.data(), &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
+    }
+
+    #[test]
+    fn unbind_concat_math_and_linspace() {
+        let t = Tensor::from_vec(vec![2, 3], vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();
+        let parts = t.unbind(1).unwrap();
+        assert_eq!(parts.len(), 3);
+        assert_eq!(parts[0].data(), &[1.0, 4.0]);
+
+        let rejoined = Tensor::stack(&[&parts[0], &parts[1], &parts[2]], 1).unwrap();
+        assert_eq!(rejoined, t);
+
+        let a = Tensor::from_vec(vec![2, 2], vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+        let b = Tensor::from_vec(vec![1, 2], vec![5.0, 6.0]).unwrap();
+        let c = Tensor::concat(&[&a, &b], 0).unwrap();
+        assert_eq!(c.shape(), &[3, 2]);
+        assert_eq!(c.data(), &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+
+        let ls = Tensor::linspace(0.0, 1.0, 5);
+        assert_eq!(ls.data(), &[0.0, 0.25, 0.5, 0.75, 1.0]);
+        assert_eq!(ls.argmax(), Some(4));
+        assert_eq!(ls.argmin(), Some(0));
+
+        assert_eq!(Tensor::from_vec(vec![3], vec![-2.0, 0.5, 5.0]).unwrap().clamp(0.0, 1.0).data(), &[0.0, 0.5, 1.0]);
+        assert_eq!(Tensor::from_vec(vec![2], vec![-3.0, 4.0]).unwrap().abs().data(), &[3.0, 4.0]);
     }
 
     #[test]
