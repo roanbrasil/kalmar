@@ -251,6 +251,114 @@ impl Tensor {
             .map(|(i, _)| i)
     }
 
+    /// Creates a 1D tensor with values `[start, start + step, ...)` strictly before `end`
+    /// (for positive `step`) or strictly after `end` (for negative `step`).
+    pub fn arange(start: f64, end: f64, step: f64) -> Result<Self> {
+        if step == 0.0 || !step.is_finite() {
+            return Err(KalmarError::InvalidParameter {
+                name: "step",
+                reason: "must be finite and non-zero".into(),
+            });
+        }
+        let mut data = Vec::new();
+        let mut v = start;
+        if step > 0.0 {
+            while v < end {
+                data.push(v);
+                v += step;
+            }
+        } else {
+            while v > end {
+                data.push(v);
+                v += step;
+            }
+        }
+        Ok(Self {
+            shape: vec![data.len()],
+            data,
+        })
+    }
+
+    /// Creates an `n x n` identity matrix.
+    pub fn eye(n: usize) -> Self {
+        let mut data = vec![0.0; n * n];
+        for i in 0..n {
+            data[i * n + i] = 1.0;
+        }
+        Self {
+            shape: vec![n, n],
+            data,
+        }
+    }
+
+    /// Elementwise power `x^exp`.
+    pub fn powf(&self, exp: f64) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| v.powf(exp)).collect(),
+        }
+    }
+
+    /// Elementwise negation `-x`.
+    pub fn neg(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| -v).collect(),
+        }
+    }
+
+    /// Elementwise hyperbolic tangent.
+    pub fn tanh(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| v.tanh()).collect(),
+        }
+    }
+
+    /// Elementwise rounding to nearest integer.
+    pub fn round(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| v.round()).collect(),
+        }
+    }
+
+    /// Removes dimensions of size 1.
+    pub fn squeeze(&self) -> Self {
+        let shape: Vec<usize> = self.shape.iter().copied().filter(|&d| d != 1).collect();
+        Self {
+            shape,
+            data: self.data.clone(),
+        }
+    }
+
+    /// Inserts a dimension of size 1 at `axis`.
+    pub fn unsqueeze(&self, axis: usize) -> Result<Self> {
+        if axis > self.shape.len() {
+            return Err(KalmarError::InvalidParameter {
+                name: "axis",
+                reason: format!(
+                    "axis {axis} out of bounds for unsqueeze on rank {}",
+                    self.shape.len()
+                ),
+            });
+        }
+        let mut shape = self.shape.clone();
+        shape.insert(axis, 1);
+        Ok(Self {
+            shape,
+            data: self.data.clone(),
+        })
+    }
+
+    /// Returns a 1D flattened copy of the tensor.
+    pub fn flatten(&self) -> Self {
+        Self {
+            shape: vec![self.data.len()],
+            data: self.data.clone(),
+        }
+    }
+
     /// L2-normalizes tensor fibers along `axis` (equivalent to `torch.nn.functional.normalize`).
     pub fn normalize(&self, axis: usize, eps: f64) -> Result<Self> {
         if axis >= self.shape.len() {
@@ -345,6 +453,27 @@ mod tests {
 
         assert_eq!(Tensor::from_vec(vec![3], vec![-2.0, 0.5, 5.0]).unwrap().clamp(0.0, 1.0).data(), &[0.0, 0.5, 1.0]);
         assert_eq!(Tensor::from_vec(vec![2], vec![-3.0, 4.0]).unwrap().abs().data(), &[3.0, 4.0]);
+    }
+
+    #[test]
+    fn arange_eye_shape_and_elementwise_ops() {
+        let ar = Tensor::arange(0.0, 5.0, 1.0).unwrap();
+        assert_eq!(ar.data(), &[0.0, 1.0, 2.0, 3.0, 4.0]);
+
+        let id = Tensor::eye(2);
+        assert_eq!(id.shape(), &[2, 2]);
+        assert_eq!(id.data(), &[1.0, 0.0, 0.0, 1.0]);
+
+        let sq = id.unsqueeze(0).unwrap();
+        assert_eq!(sq.shape(), &[1, 2, 2]);
+        assert_eq!(sq.squeeze().shape(), &[2, 2]);
+        assert_eq!(id.flatten().shape(), &[4]);
+
+        let x = Tensor::from_vec(vec![2], vec![2.0, -3.0]).unwrap();
+        assert_eq!(x.powf(2.0).data(), &[4.0, 9.0]);
+        assert_eq!(x.neg().data(), &[-2.0, 3.0]);
+        assert_eq!(Tensor::from_vec(vec![2], vec![1.4, 1.6]).unwrap().round().data(), &[1.0, 2.0]);
+        assert!(x.tanh().data()[0] > 0.9);
     }
 
     #[test]
