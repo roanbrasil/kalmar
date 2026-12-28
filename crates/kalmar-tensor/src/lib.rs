@@ -6,6 +6,7 @@ pub mod backend;
 pub mod execution;
 pub mod nn;
 pub mod npy;
+pub mod ops;
 pub mod seq2seq;
 pub mod transformer;
 
