@@ -465,6 +465,146 @@ impl Tensor {
         Ok(self.data.iter().zip(&other.data).map(|(a, b)| a * b).sum())
     }
 
+    /// Population variance over all elements.
+    pub fn var(&self) -> Result<f64> {
+        let m = self.mean()?;
+        Ok(self.data.iter().map(|&v| (v - m).powi(2)).sum::<f64>() / self.data.len() as f64)
+    }
+
+    /// Population standard deviation over all elements.
+    pub fn std_dev(&self) -> Result<f64> {
+        Ok(self.var()?.sqrt())
+    }
+
+    /// Product of all elements.
+    pub fn prod(&self) -> f64 {
+        self.data.iter().product()
+    }
+
+    /// Cumulative sum over the flattened tensor.
+    pub fn cumsum(&self) -> Self {
+        let mut acc = 0.0;
+        let data = self
+            .data
+            .iter()
+            .map(|&v| {
+                acc += v;
+                acc
+            })
+            .collect();
+        Self {
+            shape: vec![self.data.len()],
+            data,
+        }
+    }
+
+    /// Cumulative product over the flattened tensor.
+    pub fn cumprod(&self) -> Self {
+        let mut acc = 1.0;
+        let data = self
+            .data
+            .iter()
+            .map(|&v| {
+                acc *= v;
+                acc
+            })
+            .collect();
+        Self {
+            shape: vec![self.data.len()],
+            data,
+        }
+    }
+
+    /// Returns the diagonal of a 2D tensor as a 1D tensor.
+    pub fn diag(&self) -> Result<Self> {
+        if self.shape.len() != 2 {
+            return Err(KalmarError::InvalidParameter {
+                name: "shape",
+                reason: "diag requires a 2D tensor".into(),
+            });
+        }
+        let n = self.shape[0].min(self.shape[1]);
+        let cols = self.shape[1];
+        let data = (0..n).map(|i| self.data[i * cols + i]).collect();
+        Ok(Self {
+            shape: vec![n],
+            data,
+        })
+    }
+
+    /// Returns the trace (sum of main diagonal) of a 2D tensor.
+    pub fn trace(&self) -> Result<f64> {
+        Ok(self.diag()?.sum())
+    }
+
+    /// Returns the lower triangular part of a 2D tensor (elements above the diagonal zeroed).
+    pub fn tril(&self) -> Result<Self> {
+        if self.shape.len() != 2 {
+            return Err(KalmarError::InvalidParameter {
+                name: "shape",
+                reason: "tril requires a 2D tensor".into(),
+            });
+        }
+        let (rows, cols) = (self.shape[0], self.shape[1]);
+        let mut data = vec![0.0; rows * cols];
+        for r in 0..rows {
+            for c in 0..=r.min(cols.saturating_sub(1)) {
+                data[r * cols + c] = self.data[r * cols + c];
+            }
+        }
+        Ok(Self {
+            shape: vec![rows, cols],
+            data,
+        })
+    }
+
+    /// Returns the upper triangular part of a 2D tensor (elements below the diagonal zeroed).
+    pub fn triu(&self) -> Result<Self> {
+        if self.shape.len() != 2 {
+            return Err(KalmarError::InvalidParameter {
+                name: "shape",
+                reason: "triu requires a 2D tensor".into(),
+            });
+        }
+        let (rows, cols) = (self.shape[0], self.shape[1]);
+        let mut data = vec![0.0; rows * cols];
+        for r in 0..rows {
+            for c in r..cols {
+                data[r * cols + c] = self.data[r * cols + c];
+            }
+        }
+        Ok(Self {
+            shape: vec![rows, cols],
+            data,
+        })
+    }
+
+    /// Elementwise conditional select: `if mask[i] { self[i] } else { other[i] }`.
+    pub fn where_cond(&self, mask: &[bool], other: &Self) -> Result<Self> {
+        if self.shape != other.shape || mask.len() != self.data.len() {
+            return Err(KalmarError::LengthMismatch {
+                expected: self.data.len(),
+                got: mask.len(),
+            });
+        }
+        let data = self
+            .data
+            .iter()
+            .zip(&other.data)
+            .zip(mask)
+            .map(|((&a, &b), &m)| if m { a } else { b })
+            .collect();
+        Ok(Self {
+            shape: self.shape.clone(),
+            data,
+        })
+    }
+
+    /// Returns `true` if every element is finite (not `NaN` or infinite).
+    pub fn all_finite(&self) -> bool {
+        self.data.iter().all(|v| v.is_finite())
+    }
+
     /// L2-normalizes tensor fibers along `axis` (equivalent to `torch.nn.functional.normalize`).
     pub fn normalize(&self, axis: usize, eps: f64) -> Result<Self> {
         if axis >= self.shape.len() {
@@ -600,6 +740,27 @@ mod tests {
         let a = Tensor::from_vec(vec![3], vec![1.0, 2.0, 3.0]).unwrap();
         let b = Tensor::from_vec(vec![3], vec![4.0, 5.0, 6.0]).unwrap();
         assert!((a.dot(&b).unwrap() - 32.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn batch4_stats_triangular_and_where() {
+        let v = Tensor::from_vec(vec![4], vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+        assert!((v.var().unwrap() - 1.25).abs() < 1e-12);
+        assert!((v.std_dev().unwrap() - 1.25_f64.sqrt()).abs() < 1e-12);
+        assert!((v.prod() - 24.0).abs() < 1e-12);
+        assert_eq!(v.cumsum().data(), &[1.0, 3.0, 6.0, 10.0]);
+        assert_eq!(v.cumprod().data(), &[1.0, 2.0, 6.0, 24.0]);
+        assert!(v.all_finite());
+
+        let m = Tensor::from_vec(vec![2, 2], vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+        assert_eq!(m.diag().unwrap().data(), &[1.0, 4.0]);
+        assert!((m.trace().unwrap() - 5.0).abs() < 1e-12);
+        assert_eq!(m.tril().unwrap().data(), &[1.0, 0.0, 3.0, 4.0]);
+        assert_eq!(m.triu().unwrap().data(), &[1.0, 2.0, 0.0, 4.0]);
+
+        let other = Tensor::zeros(vec![4]);
+        let selected = v.where_cond(&[true, false, true, false], &other).unwrap();
+        assert_eq!(selected.data(), &[1.0, 0.0, 3.0, 0.0]);
     }
 
     #[test]
