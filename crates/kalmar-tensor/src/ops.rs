@@ -359,6 +359,112 @@ impl Tensor {
         }
     }
 
+    /// Elementwise floor.
+    pub fn floor(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| v.floor()).collect(),
+        }
+    }
+
+    /// Elementwise ceiling.
+    pub fn ceil(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| v.ceil()).collect(),
+        }
+    }
+
+    /// Elementwise sine.
+    pub fn sin(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| v.sin()).collect(),
+        }
+    }
+
+    /// Elementwise cosine.
+    pub fn cos(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| v.cos()).collect(),
+        }
+    }
+
+    /// Elementwise sign (`-1.0`, `0.0`, or `1.0`).
+    pub fn sign(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self
+                .data
+                .iter()
+                .map(|&v| {
+                    if v > 0.0 {
+                        1.0
+                    } else if v < 0.0 {
+                        -1.0
+                    } else {
+                        0.0
+                    }
+                })
+                .collect(),
+        }
+    }
+
+    /// Elementwise reciprocal `1.0 / x`.
+    pub fn recip(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| 1.0 / v).collect(),
+        }
+    }
+
+    /// Creates a tensor of `shape` filled with `value`.
+    pub fn full(shape: Vec<usize>, value: f64) -> Self {
+        let len: usize = shape.iter().product();
+        Self {
+            shape,
+            data: vec![value; len],
+        }
+    }
+
+    /// Creates a tensor of zeros with the same shape as `self`.
+    pub fn zeros_like(&self) -> Self {
+        Self::zeros(self.shape.clone())
+    }
+
+    /// Creates a tensor of ones with the same shape as `self`.
+    pub fn ones_like(&self) -> Self {
+        Self::ones(self.shape.clone())
+    }
+
+    /// Returns the minimum element value, or `None` if empty.
+    pub fn min(&self) -> Option<f64> {
+        self.data.iter().copied().min_by(|a, b| a.total_cmp(b))
+    }
+
+    /// Returns the maximum element value, or `None` if empty.
+    pub fn max(&self) -> Option<f64> {
+        self.data.iter().copied().max_by(|a, b| a.total_cmp(b))
+    }
+
+    /// Dot product between two equal-length 1D tensors.
+    pub fn dot(&self, other: &Self) -> Result<f64> {
+        if self.shape.len() != 1 || other.shape.len() != 1 {
+            return Err(KalmarError::InvalidParameter {
+                name: "shape",
+                reason: "dot requires 1D tensors".into(),
+            });
+        }
+        if self.data.len() != other.data.len() {
+            return Err(KalmarError::LengthMismatch {
+                expected: self.data.len(),
+                got: other.data.len(),
+            });
+        }
+        Ok(self.data.iter().zip(&other.data).map(|(a, b)| a * b).sum())
+    }
+
     /// L2-normalizes tensor fibers along `axis` (equivalent to `torch.nn.functional.normalize`).
     pub fn normalize(&self, axis: usize, eps: f64) -> Result<Self> {
         if axis >= self.shape.len() {
@@ -474,6 +580,26 @@ mod tests {
         assert_eq!(x.neg().data(), &[-2.0, 3.0]);
         assert_eq!(Tensor::from_vec(vec![2], vec![1.4, 1.6]).unwrap().round().data(), &[1.0, 2.0]);
         assert!(x.tanh().data()[0] > 0.9);
+    }
+
+    #[test]
+    fn batch3_math_creation_and_dot() {
+        let t = Tensor::from_vec(vec![3], vec![-1.7, 0.0, 2.3]).unwrap();
+        assert_eq!(t.floor().data(), &[-2.0, 0.0, 2.0]);
+        assert_eq!(t.ceil().data(), &[-1.0, 0.0, 3.0]);
+        assert_eq!(t.sign().data(), &[-1.0, 0.0, 1.0]);
+        assert_eq!(t.min(), Some(-1.7));
+        assert_eq!(t.max(), Some(2.3));
+        assert_eq!(t.zeros_like().data(), &[0.0, 0.0, 0.0]);
+        assert_eq!(t.ones_like().data(), &[1.0, 1.0, 1.0]);
+        assert_eq!(Tensor::full(vec![2, 2], 7.0).data(), &[7.0, 7.0, 7.0, 7.0]);
+        assert_eq!(Tensor::from_vec(vec![2], vec![2.0, 4.0]).unwrap().recip().data(), &[0.5, 0.25]);
+        assert!((Tensor::from_vec(vec![1], vec![0.0]).unwrap().cos().data()[0] - 1.0).abs() < 1e-12);
+        assert!(Tensor::from_vec(vec![1], vec![0.0]).unwrap().sin().data()[0].abs() < 1e-12);
+
+        let a = Tensor::from_vec(vec![3], vec![1.0, 2.0, 3.0]).unwrap();
+        let b = Tensor::from_vec(vec![3], vec![4.0, 5.0, 6.0]).unwrap();
+        assert!((a.dot(&b).unwrap() - 32.0).abs() < 1e-12);
     }
 
     #[test]
