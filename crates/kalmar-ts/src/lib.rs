@@ -68,6 +68,76 @@ pub fn z_score_anomalies(xs: &[f64], threshold: f64) -> Result<Vec<usize>> {
         .collect())
 }
 
+/// First-order difference `xs[i] - xs[i - lag]`.
+pub fn diff(xs: &[f64], lag: usize) -> Result<Vec<f64>> {
+    if lag == 0 || lag >= xs.len() {
+        return Err(KalmarError::InvalidParameter {
+            name: "lag",
+            reason: "must be in 1..xs.len()".into(),
+        });
+    }
+    Ok((lag..xs.len()).map(|i| xs[i] - xs[i - lag]).collect())
+}
+
+/// Builds a lagged feature matrix of shape `[xs.len() - lags, lags]`.
+pub fn lag_features(xs: &[f64], lags: usize) -> Result<Vec<Vec<f64>>> {
+    if lags == 0 || lags >= xs.len() {
+        return Err(KalmarError::InvalidParameter {
+            name: "lags",
+            reason: "must be in 1..xs.len()".into(),
+        });
+    }
+    Ok((lags..xs.len())
+        .map(|i| (1..=lags).map(|l| xs[i - l]).collect())
+        .collect())
+}
+
+/// Rolling population standard deviation over a sliding window of size `window`.
+pub fn rolling_std(xs: &[f64], window: usize) -> Result<Vec<f64>> {
+    if window == 0 || window > xs.len() {
+        return Err(KalmarError::InvalidParameter {
+            name: "window",
+            reason: "must be in 1..=xs.len()".into(),
+        });
+    }
+    Ok(xs
+        .windows(window)
+        .map(|w| {
+            let m = w.iter().sum::<f64>() / window as f64;
+            let var = w.iter().map(|&v| (v - m).powi(2)).sum::<f64>() / window as f64;
+            var.sqrt()
+        })
+        .collect())
+}
+
+/// Flags indices outside `[Q1 - k * IQR, Q3 + k * IQR]`.
+pub fn iqr_anomalies(xs: &[f64], k: f64) -> Result<Vec<usize>> {
+    if xs.len() < 4 {
+        return Err(KalmarError::InvalidParameter {
+            name: "xs",
+            reason: "requires at least 4 observations".into(),
+        });
+    }
+    let mut sorted = xs.to_vec();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let q = |p: f64| {
+        let pos = p * (sorted.len() - 1) as f64;
+        let lo = pos.floor() as usize;
+        let hi = pos.ceil() as usize;
+        sorted[lo] + (pos - lo as f64) * (sorted[hi] - sorted[lo])
+    };
+    let q1 = q(0.25);
+    let q3 = q(0.75);
+    let iqr = q3 - q1;
+    let lo = q1 - k * iqr;
+    let hi = q3 + k * iqr;
+    Ok(xs
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &x)| (x < lo || x > hi).then_some(i))
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,5 +161,18 @@ mod tests {
     fn z_score_flags_spike() {
         let idxs = z_score_anomalies(&[1.0, 1.0, 1.0, 1.0, 1.0, 100.0], 1.5).unwrap();
         assert_eq!(idxs, vec![5]);
+    }
+
+    #[test]
+    fn diff_lags_rolling_std_and_iqr_anomalies() {
+        assert_eq!(diff(&[1.0, 3.0, 6.0, 10.0], 1).unwrap(), vec![2.0, 3.0, 4.0]);
+        assert_eq!(
+            lag_features(&[10.0, 20.0, 30.0, 40.0], 2).unwrap(),
+            vec![vec![20.0, 10.0], vec![30.0, 20.0]]
+        );
+        let rs = rolling_std(&[1.0, 1.0, 3.0, 3.0], 2).unwrap();
+        assert!((rs[0] - 0.0).abs() < 1e-12);
+        assert!((rs[1] - 1.0).abs() < 1e-12);
+        assert_eq!(iqr_anomalies(&[1.0, 2.0, 2.0, 3.0, 2.0, 50.0], 1.5).unwrap(), vec![5]);
     }
 }
