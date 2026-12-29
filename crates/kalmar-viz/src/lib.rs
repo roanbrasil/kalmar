@@ -94,6 +94,74 @@ pub fn confusion_matrix_spec(tp: usize, fp: usize, tn: usize, fn_: usize) -> Str
     )
 }
 
+/// Generates a Vega-Lite v5 line chart specification for a learning curve (step vs metric).
+pub fn learning_curve_spec(title: &str, steps: &[f64], values: &[f64], y_label: &str) -> Result<String> {
+    if steps.is_empty() {
+        return Err(KalmarError::EmptyInput("steps"));
+    }
+    if steps.len() != values.len() {
+        return Err(KalmarError::LengthMismatch {
+            expected: steps.len(),
+            got: values.len(),
+        });
+    }
+    let rows: Vec<String> = steps
+        .iter()
+        .zip(values)
+        .map(|(s, v)| format!(r#"{{"step":{s},"value":{v}}}"#))
+        .collect();
+    Ok(format!(
+        r#"{{"$schema":"{SCHEMA}","title":"{}","data":{{"values":[{}]}},"mark":"line","encoding":{{"x":{{"field":"step","type":"quantitative","title":"step"}},"y":{{"field":"value","type":"quantitative","title":"{}"}}}}}}"#,
+        esc(title),
+        rows.join(","),
+        esc(y_label)
+    ))
+}
+
+/// Generates a Vega-Lite v5 ROC curve line chart specification from `fpr` and `tpr` slices.
+pub fn roc_curve_spec(fpr: &[f64], tpr: &[f64]) -> Result<String> {
+    if fpr.is_empty() {
+        return Err(KalmarError::EmptyInput("fpr"));
+    }
+    if fpr.len() != tpr.len() {
+        return Err(KalmarError::LengthMismatch {
+            expected: fpr.len(),
+            got: tpr.len(),
+        });
+    }
+    let rows: Vec<String> = fpr
+        .iter()
+        .zip(tpr)
+        .map(|(f, t)| format!(r#"{{"fpr":{f},"tpr":{t}}}"#))
+        .collect();
+    Ok(format!(
+        r#"{{"$schema":"{SCHEMA}","title":"ROC Curve","data":{{"values":[{}]}},"mark":"line","encoding":{{"x":{{"field":"fpr","type":"quantitative","title":"False Positive Rate"}},"y":{{"field":"tpr","type":"quantitative","title":"True Positive Rate"}}}}}}"#,
+        rows.join(",")
+    ))
+}
+
+/// Wraps any Vega-Lite v5 JSON spec in a self-contained HTML page using `vega-embed`.
+pub fn to_standalone_html(title: &str, vega_lite_spec: &str) -> String {
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <title>{}</title>
+  <script src="https://cdn.jsdelivr.net/npm/vega@5"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-lite@5"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-embed@6"></script>
+</head>
+<body>
+  <div id="vis"></div>
+  <script>vegaEmbed('#vis', {vega_lite_spec});</script>
+</body>
+</html>
+"#,
+        esc(title)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,5 +191,15 @@ mod tests {
         let spec = confusion_matrix_spec(10, 2, 15, 3);
         assert!(spec.contains(r#""count":10"#));
         assert!(spec.contains(r#""count":15"#));
+    }
+
+    #[test]
+    fn learning_curve_roc_and_html_export() {
+        let lc = learning_curve_spec("Loss", &[1.0, 2.0], &[0.9, 0.4], "loss").unwrap();
+        assert!(lc.contains(r#""mark":"line""#));
+        let roc = roc_curve_spec(&[0.0, 0.5, 1.0], &[0.0, 0.8, 1.0]).unwrap();
+        assert!(roc.contains("ROC Curve"));
+        let html = to_standalone_html("Kalmar Plot", &roc);
+        assert!(html.contains("vegaEmbed"));
     }
 }
