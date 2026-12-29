@@ -123,6 +123,134 @@ impl StratifiedKFold {
     }
 }
 
+fn percentile_sorted(sorted: &[f64], q: f64) -> f64 {
+    let pos = q * (sorted.len() - 1) as f64;
+    let lo = pos.floor() as usize;
+    let hi = pos.ceil() as usize;
+    let frac = pos - lo as f64;
+    sorted[lo] + frac * (sorted[hi] - sorted[lo])
+}
+
+/// Scales features using the median and interquartile range (`sklearn.preprocessing.RobustScaler`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RobustScaler {
+    pub medians: Vec<f64>,
+    pub iqrs: Vec<f64>,
+}
+
+impl RobustScaler {
+    pub fn fit(x: &Matrix) -> Result<Self> {
+        if x.rows == 0 || x.cols == 0 {
+            return Err(KalmarError::EmptyInput("x"));
+        }
+        let mut medians = Vec::with_capacity(x.cols);
+        let mut iqrs = Vec::with_capacity(x.cols);
+        for c in 0..x.cols {
+            let mut col: Vec<f64> = (0..x.rows).map(|r| x.row(r)[c]).collect();
+            col.sort_by(|a, b| a.total_cmp(b));
+            let med = percentile_sorted(&col, 0.5);
+            let q1 = percentile_sorted(&col, 0.25);
+            let q3 = percentile_sorted(&col, 0.75);
+            medians.push(med);
+            iqrs.push(q3 - q1);
+        }
+        Ok(Self { medians, iqrs })
+    }
+
+    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
+        if x.cols != self.medians.len() {
+            return Err(KalmarError::LengthMismatch {
+                expected: self.medians.len(),
+                got: x.cols,
+            });
+        }
+        let mut data = Vec::with_capacity(x.data.len());
+        for r in 0..x.rows {
+            let row = x.row(r);
+            for c in 0..x.cols {
+                let scale = self.iqrs[c];
+                data.push(if scale == 0.0 {
+                    0.0
+                } else {
+                    (row[c] - self.medians[c]) / scale
+                });
+            }
+        }
+        Matrix::new(x.rows, x.cols, data)
+    }
+}
+
+/// Encodes integer categories as contiguous ordinal indices `0..n_categories`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrdinalEncoder {
+    pub categories: Vec<usize>,
+}
+
+impl OrdinalEncoder {
+    pub fn fit(labels: &[usize]) -> Result<Self> {
+        if labels.is_empty() {
+            return Err(KalmarError::EmptyInput("labels"));
+        }
+        let mut categories = labels.to_vec();
+        categories.sort_unstable();
+        categories.dedup();
+        Ok(Self { categories })
+    }
+
+    pub fn transform(&self, labels: &[usize]) -> Result<Vec<f64>> {
+        labels
+            .iter()
+            .map(|&lbl| {
+                self.categories
+                    .iter()
+                    .position(|&c| c == lbl)
+                    .map(|idx| idx as f64)
+                    .ok_or_else(|| KalmarError::InvalidParameter {
+                        name: "labels",
+                        reason: format!("unknown category {lbl}"),
+                    })
+            })
+            .collect()
+    }
+}
+
+/// Expanding-window time series cross-validation splitter (`sklearn.model_selection.TimeSeriesSplit`).
+#[derive(Debug, Clone, Copy)]
+pub struct TimeSeriesSplit {
+    pub n_splits: usize,
+}
+
+impl TimeSeriesSplit {
+    pub fn new(n_splits: usize) -> Result<Self> {
+        if n_splits == 0 {
+            return Err(KalmarError::InvalidParameter {
+                name: "n_splits",
+                reason: "must be >= 1".into(),
+            });
+        }
+        Ok(Self { n_splits })
+    }
+
+    pub fn split(&self, n_samples: usize) -> Result<Vec<(Vec<usize>, Vec<usize>)>> {
+        let test_size = n_samples / (self.n_splits + 1);
+        if test_size == 0 {
+            return Err(KalmarError::InvalidParameter {
+                name: "n_samples",
+                reason: "too few samples for requested n_splits".into(),
+            });
+        }
+        let mut out = Vec::with_capacity(self.n_splits);
+        for i in 0..self.n_splits {
+            let train_end = (i + 1) * test_size + (n_samples % (self.n_splits + 1));
+            let test_end = (train_end + test_size).min(n_samples);
+            let train: Vec<usize> = (0..train_end).collect();
+            let test: Vec<usize> = (train_end..test_end).collect();
+            out.push((train, test));
+        }
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,5 +283,22 @@ mod tests {
             assert_eq!(zeros, 2);
             assert_eq!(ones, 2);
         }
+    }
+
+    #[test]
+    fn robust_scaler_ordinal_encoder_and_timeseries_split() {
+        let m = Matrix::new(5, 1, vec![1.0, 2.0, 3.0, 4.0, 5.0]).unwrap();
+        let rs = RobustScaler::fit(&m).unwrap();
+        let scaled = rs.transform(&m).unwrap();
+        assert!((scaled.data[2] - 0.0).abs() < 1e-12);
+        assert!((scaled.data[4] - 1.0).abs() < 1e-12);
+
+        let enc = OrdinalEncoder::fit(&[10, 30, 10]).unwrap();
+        assert_eq!(enc.transform(&[30, 10]).unwrap(), vec![1.0, 0.0]);
+
+        let splits = TimeSeriesSplit::new(2).unwrap().split(6).unwrap();
+        assert_eq!(splits.len(), 2);
+        assert_eq!(splits[0], (vec![0, 1], vec![2, 3]));
+        assert_eq!(splits[1], (vec![0, 1, 2, 3], vec![4, 5]));
     }
 }
