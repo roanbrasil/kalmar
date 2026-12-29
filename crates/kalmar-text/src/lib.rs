@@ -118,6 +118,50 @@ impl Bm25Index {
     }
 }
 
+/// Reciprocal Rank Fusion (RRF) combining multiple ranked document lists for hybrid RAG.
+///
+/// Each entry in `rankings` is an ordered slice of document IDs (best first).
+/// Score formula: `sum(1.0 / (k + rank + 1))`.
+pub fn hybrid_rrf(rankings: &[&[usize]], k: usize) -> Vec<(usize, f64)> {
+    let mut scores: HashMap<usize, f64> = HashMap::new();
+    for list in rankings {
+        for (rank, &doc_id) in list.iter().enumerate() {
+            *scores.entry(doc_id).or_insert(0.0) += 1.0 / (k as f64 + rank as f64 + 1.0);
+        }
+    }
+    let mut out: Vec<(usize, f64)> = scores.into_iter().collect();
+    out.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    out
+}
+
+/// Returns top-`k` `(index, cosine_similarity)` pairs between `query` and each embedding vector.
+pub fn cosine_top_k(query: &[f64], embeddings: &[&[f64]], k: usize) -> Result<Vec<(usize, f64)>> {
+    if query.is_empty() {
+        return Err(KalmarError::EmptyInput("query"));
+    }
+    let q_norm = query.iter().map(|&v| v * v).sum::<f64>().sqrt();
+    let mut scored = Vec::with_capacity(embeddings.len());
+    for (idx, emb) in embeddings.iter().enumerate() {
+        if emb.len() != query.len() {
+            return Err(KalmarError::LengthMismatch {
+                expected: query.len(),
+                got: emb.len(),
+            });
+        }
+        let e_norm = emb.iter().map(|&v| v * v).sum::<f64>().sqrt();
+        let denom = q_norm * e_norm;
+        let sim = if denom == 0.0 {
+            0.0
+        } else {
+            query.iter().zip(*emb).map(|(a, b)| a * b).sum::<f64>() / denom
+        };
+        scored.push((idx, sim));
+    }
+    scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+    scored.truncate(k);
+    Ok(scored)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,5 +182,16 @@ mod tests {
     fn chunk_text_respects_size_and_overlap() {
         let chunks = chunk_text("abcdefghij", 4, 2).unwrap();
         assert_eq!(chunks, vec!["abcd", "cdef", "efgh", "ghij"]);
+    }
+
+    #[test]
+    fn hybrid_rrf_and_cosine_top_k() {
+        let rrf = hybrid_rrf(&[&[2, 0, 1], &[0, 2, 3]], 60);
+        assert!(rrf[0].0 == 0 || rrf[0].0 == 2);
+        assert!((rrf[0].1 - rrf[1].1).abs() < 1e-12);
+
+        let top = cosine_top_k(&[1.0, 0.0], &[&[0.0, 1.0], &[1.0, 0.0]], 1).unwrap();
+        assert_eq!(top[0].0, 1);
+        assert!((top[0].1 - 1.0).abs() < 1e-12);
     }
 }
