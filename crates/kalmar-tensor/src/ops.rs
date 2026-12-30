@@ -1033,6 +1033,142 @@ impl Tensor {
             .all(|(&a, &b)| (a - b).abs() <= atol + rtol * b.abs())
     }
 
+    /// Creates a 1D tensor of `steps` logarithmically spaced values (`10^start` to `10^end`).
+    pub fn logspace(start: f64, end: f64, steps: usize) -> Self {
+        let lin = Self::linspace(start, end, steps);
+        Self {
+            shape: lin.shape,
+            data: lin.data.into_iter().map(|v| 10.0_f64.powf(v)).collect(),
+        }
+    }
+
+    /// Creates a 1D tensor of `steps` geometrically spaced values in `[start, end]` (`start, end > 0`).
+    pub fn geomspace(start: f64, end: f64, steps: usize) -> Result<Self> {
+        if start <= 0.0 || end <= 0.0 {
+            return Err(KalmarError::InvalidParameter {
+                name: "start/end",
+                reason: "geomspace requires positive start and end".into(),
+            });
+        }
+        let lin = Self::linspace(start.ln(), end.ln(), steps);
+        Ok(Self {
+            shape: lin.shape,
+            data: lin.data.into_iter().map(|v| v.exp()).collect(),
+        })
+    }
+
+    /// Elementwise `exp(x) - 1`.
+    pub fn expm1(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| v.exp_m1()).collect(),
+        }
+    }
+
+    /// Elementwise `ln(1 + x)`.
+    pub fn ln_1p(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| v.ln_1p()).collect(),
+        }
+    }
+
+    /// Elementwise hyperbolic sine.
+    pub fn sinh(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| v.sinh()).collect(),
+        }
+    }
+
+    /// Elementwise hyperbolic cosine.
+    pub fn cosh(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| v.cosh()).collect(),
+        }
+    }
+
+    /// Elementwise arctangent.
+    pub fn atan(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self.data.iter().map(|&v| v.atan()).collect(),
+        }
+    }
+
+    /// Elementwise normalized sinc `sin(pi*x) / (pi*x)` with `sinc(0) = 1`.
+    pub fn sinc(&self) -> Self {
+        Self {
+            shape: self.shape.clone(),
+            data: self
+                .data
+                .iter()
+                .map(|&v| {
+                    if v == 0.0 {
+                        1.0
+                    } else {
+                        let px = std::f64::consts::PI * v;
+                        px.sin() / px
+                    }
+                })
+                .collect(),
+        }
+    }
+
+    /// Elementwise linear interpolation `self + t * (other - self)`.
+    pub fn lerp(&self, other: &Self, t: f64) -> Result<Self> {
+        if self.shape != other.shape {
+            return Err(KalmarError::InvalidParameter {
+                name: "shape",
+                reason: "lerp requires matching shapes".into(),
+            });
+        }
+        let data = self
+            .data
+            .iter()
+            .zip(&other.data)
+            .map(|(&a, &b)| a + t * (b - a))
+            .collect();
+        Ok(Self {
+            shape: self.shape.clone(),
+            data,
+        })
+    }
+
+    /// Replaces `NaN` with `nan_val`, `+inf` with `posinf`, and `-inf` with `neginf`.
+    pub fn nan_to_num(&self, nan_val: f64, posinf: f64, neginf: f64) -> Self {
+        let data = self
+            .data
+            .iter()
+            .map(|&v| {
+                if v.is_nan() {
+                    nan_val
+                } else if v == f64::INFINITY {
+                    posinf
+                } else if v == f64::NEG_INFINITY {
+                    neginf
+                } else {
+                    v
+                }
+            })
+            .collect();
+        Self {
+            shape: self.shape.clone(),
+            data,
+        }
+    }
+
+    /// Returns `true` if any element is `NaN`.
+    pub fn any_nan(&self) -> bool {
+        self.data.iter().any(|v| v.is_nan())
+    }
+
+    /// Returns `true` if any element is infinite.
+    pub fn any_inf(&self) -> bool {
+        self.data.iter().any(|v| v.is_infinite())
+    }
+
     /// L2-normalizes tensor fibers along `axis` (equivalent to `torch.nn.functional.normalize`).
     pub fn normalize(&self, axis: usize, eps: f64) -> Result<Self> {
         if axis >= self.shape.len() {
@@ -1247,6 +1383,32 @@ mod tests {
         let clipped = v.clip_norm(2.5).unwrap();
         assert!((clipped.norm() - 2.5).abs() < 1e-12);
         assert!(v.allclose(&Tensor::from_vec(vec![2], vec![3.0, 4.0001]).unwrap(), 1e-3, 1e-3));
+    }
+
+    #[test]
+    fn batch8_spaces_trig_lerp_and_nan_helpers() {
+        let lg = Tensor::logspace(0.0, 2.0, 3);
+        assert!((lg.data()[0] - 1.0).abs() < 1e-12);
+        assert!((lg.data()[2] - 100.0).abs() < 1e-12);
+
+        let gm = Tensor::geomspace(1.0, 16.0, 3).unwrap();
+        assert!((gm.data()[1] - 4.0).abs() < 1e-12);
+
+        let x = Tensor::from_vec(vec![2], vec![0.0, 1.0]).unwrap();
+        assert!(x.expm1().data()[0].abs() < 1e-12);
+        assert!(x.ln_1p().data()[0].abs() < 1e-12);
+        assert!((x.cosh().data()[0] - 1.0).abs() < 1e-12);
+        assert!(x.sinh().data()[0].abs() < 1e-12);
+        assert!(x.atan().data()[0].abs() < 1e-12);
+        assert!((x.sinc().data()[0] - 1.0).abs() < 1e-12);
+
+        let y = Tensor::from_vec(vec![2], vec![10.0, 11.0]).unwrap();
+        assert_eq!(x.lerp(&y, 0.5).unwrap().data(), &[5.0, 6.0]);
+
+        let messy = Tensor::from_vec(vec![3], vec![f64::NAN, f64::INFINITY, f64::NEG_INFINITY]).unwrap();
+        assert!(messy.any_nan());
+        assert!(messy.any_inf());
+        assert_eq!(messy.nan_to_num(0.0, 9.0, -9.0).data(), &[0.0, 9.0, -9.0]);
     }
 
     #[test]
