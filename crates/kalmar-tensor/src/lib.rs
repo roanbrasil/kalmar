@@ -5,6 +5,7 @@ pub mod autograd;
 mod axes;
 pub mod backend;
 pub mod execution;
+pub mod init;
 pub mod nn;
 pub mod npy;
 pub mod ops;
