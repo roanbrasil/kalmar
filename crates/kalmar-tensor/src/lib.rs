@@ -1,5 +1,6 @@
 //! Lightweight N-dimensional tensor primitives (NumPy / PyTorch-style foundation).
 
+pub mod activations;
 pub mod autograd;
 mod axes;
 pub mod backend;
