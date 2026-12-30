@@ -70,6 +70,106 @@ pub fn write_csv_str(headers: &[String], matrix: &Matrix) -> Result<String> {
     Ok(out)
 }
 
+/// Parses a numeric delimited string (e.g. TSV with `'\t'`) into `(headers, Matrix)`.
+pub fn read_delimited_str(
+    input: &str,
+    delimiter: char,
+    has_header: bool,
+) -> Result<(Vec<String>, Matrix)> {
+    let mut lines = input.lines().filter(|l| !l.trim().is_empty());
+    let headers = if has_header {
+        let first = lines.next().ok_or(KalmarError::EmptyInput("delimited"))?;
+        first.split(delimiter).map(|s| s.trim().to_string()).collect()
+    } else {
+        Vec::new()
+    };
+
+    let mut rows: Vec<Vec<f64>> = Vec::new();
+    let mut cols: Option<usize> = None;
+
+    for line in lines {
+        let vals: std::result::Result<Vec<f64>, _> = line
+            .split(delimiter)
+            .map(|s| s.trim().parse::<f64>())
+            .collect();
+        let row = vals.map_err(|e| KalmarError::InvalidParameter {
+            name: "delimited",
+            reason: format!("failed to parse float: {e}"),
+        })?;
+        match cols {
+            None => cols = Some(row.len()),
+            Some(c) if row.len() != c => {
+                return Err(KalmarError::LengthMismatch {
+                    expected: c,
+                    got: row.len(),
+                });
+            }
+            _ => {}
+        }
+        rows.push(row);
+    }
+
+    let n_rows = rows.len();
+    let n_cols = cols.ok_or(KalmarError::EmptyInput("delimited rows"))?;
+    let data: Vec<f64> = rows.into_iter().flatten().collect();
+    let matrix = Matrix::new(n_rows, n_cols, data)?;
+    let final_headers = if headers.is_empty() {
+        (0..n_cols).map(|i| format!("c{i}")).collect()
+    } else {
+        headers
+    };
+    Ok((final_headers, matrix))
+}
+
+/// Summary statistics for a single column (`pandas.DataFrame.describe` equivalent).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ColumnSummary {
+    pub count: usize,
+    pub mean: f64,
+    pub min: f64,
+    pub max: f64,
+}
+
+/// Computes per-column summary statistics (`count`, `mean`, `min`, `max`) ignoring `NaN`s.
+pub fn describe_columns(matrix: &Matrix) -> Vec<ColumnSummary> {
+    (0..matrix.cols)
+        .map(|c| {
+            let mut count = 0usize;
+            let mut sum = 0.0;
+            let mut min = f64::INFINITY;
+            let mut max = f64::NEG_INFINITY;
+            for r in 0..matrix.rows {
+                let v = matrix.row(r)[c];
+                if !v.is_nan() {
+                    count += 1;
+                    sum += v;
+                    if v < min {
+                        min = v;
+                    }
+                    if v > max {
+                        max = v;
+                    }
+                }
+            }
+            if count == 0 {
+                ColumnSummary {
+                    count: 0,
+                    mean: f64::NAN,
+                    min: f64::NAN,
+                    max: f64::NAN,
+                }
+            } else {
+                ColumnSummary {
+                    count,
+                    mean: sum / count as f64,
+                    min,
+                    max,
+                }
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,6 +184,18 @@ mod tests {
         let (h2, m2) = read_csv_str(&back, true).unwrap();
         assert_eq!(h2, headers);
         assert_eq!(m2, m);
+    }
+
+    #[test]
+    fn tsv_and_describe_columns() {
+        let (headers, m) = read_delimited_str("a\tb\n1.0\t10.0\n3.0\t20.0\n", '\t', true).unwrap();
+        assert_eq!(headers, vec!["a", "b"]);
+        let summary = describe_columns(&m);
+        assert_eq!(summary.len(), 2);
+        assert_eq!(summary[0].count, 2);
+        assert!((summary[0].mean - 2.0).abs() < 1e-12);
+        assert!((summary[1].min - 10.0).abs() < 1e-12);
+        assert!((summary[1].max - 20.0).abs() < 1e-12);
     }
 }
 
