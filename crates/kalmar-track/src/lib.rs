@@ -21,6 +21,13 @@ pub struct ModelVersion {
     pub stage: String,
 }
 
+/// Comparison result between two tracked runs (`metric_deltas = b - a`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunComparison {
+    pub metric_deltas: BTreeMap<String, f64>,
+    pub param_diffs: BTreeMap<String, (Option<String>, Option<String>)>,
+}
+
 /// In-memory local-first experiment tracker and model registry.
 #[derive(Debug, Default)]
 pub struct Tracker {
@@ -160,6 +167,37 @@ impl Tracker {
         }
         std::fs::write(path, self.to_jsonl())
     }
+
+    /// Compares two runs, returning metric deltas (`b - a`) and changed parameters.
+    pub fn compare_runs(&self, run_a: &str, run_b: &str) -> Option<RunComparison> {
+        let a = self.get_run(run_a)?;
+        let b = self.get_run(run_b)?;
+
+        let mut metric_deltas = BTreeMap::new();
+        for (k, &va) in &a.metrics {
+            if let Some(&vb) = b.metrics.get(k) {
+                metric_deltas.insert(k.clone(), vb - va);
+            }
+        }
+
+        let mut param_diffs = BTreeMap::new();
+        for (k, va) in &a.params {
+            let vb = b.params.get(k);
+            if vb != Some(va) {
+                param_diffs.insert(k.clone(), (Some(va.clone()), vb.cloned()));
+            }
+        }
+        for (k, vb) in &b.params {
+            if !a.params.contains_key(k) {
+                param_diffs.insert(k.clone(), (None, Some(vb.clone())));
+            }
+        }
+
+        Some(RunComparison {
+            metric_deltas,
+            param_diffs,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -206,5 +244,23 @@ mod tests {
         let jsonl = tracker.to_jsonl();
         assert!(jsonl.contains(r#""experiment":"churn""#));
         assert!(jsonl.contains(r#""auc":0.91"#));
+    }
+
+    #[test]
+    fn compares_two_runs_metrics_and_params() {
+        let mut tracker = Tracker::new();
+        let r1 = tracker.start_run("churn");
+        tracker.log_param(&r1, "lr", "0.01");
+        tracker.log_metric(&r1, "auc", 0.80);
+
+        let r2 = tracker.start_run("churn");
+        tracker.log_param(&r2, "lr", "0.005");
+        tracker.log_param(&r2, "wd", "0.01");
+        tracker.log_metric(&r2, "auc", 0.87);
+
+        let cmp = tracker.compare_runs(&r1, &r2).unwrap();
+        assert!((cmp.metric_deltas["auc"] - 0.07).abs() < 1e-12);
+        assert_eq!(cmp.param_diffs["lr"], (Some("0.01".into()), Some("0.005".into())));
+        assert_eq!(cmp.param_diffs["wd"], (None, Some("0.01".into())));
     }
 }
