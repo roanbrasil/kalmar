@@ -170,6 +170,42 @@ pub fn describe_columns(matrix: &Matrix) -> Vec<ColumnSummary> {
         .collect()
 }
 
+/// Drops any row containing a `NaN` value (`pandas.DataFrame.dropna` equivalent).
+pub fn dropna_rows(matrix: &Matrix) -> Result<Matrix> {
+    let mut data = Vec::with_capacity(matrix.data.len());
+    let mut kept = 0usize;
+    for r in 0..matrix.rows {
+        let row = matrix.row(r);
+        if row.iter().all(|v| !v.is_nan()) {
+            data.extend_from_slice(row);
+            kept += 1;
+        }
+    }
+    Matrix::new(kept, matrix.cols, data)
+}
+
+/// Serializes optional headers and a [`Matrix`] using a custom delimiter (e.g. `'\t'` for TSV).
+pub fn write_delimited_str(headers: &[String], matrix: &Matrix, delimiter: char) -> Result<String> {
+    if !headers.is_empty() && headers.len() != matrix.cols {
+        return Err(KalmarError::LengthMismatch {
+            expected: matrix.cols,
+            got: headers.len(),
+        });
+    }
+    let sep = delimiter.to_string();
+    let mut out = String::new();
+    if !headers.is_empty() {
+        out.push_str(&headers.join(&sep));
+        out.push('\n');
+    }
+    for r in 0..matrix.rows {
+        let line: Vec<String> = matrix.row(r).iter().map(|v| v.to_string()).collect();
+        out.push_str(&line.join(&sep));
+        out.push('\n');
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,6 +232,15 @@ mod tests {
         assert!((summary[0].mean - 2.0).abs() < 1e-12);
         assert!((summary[1].min - 10.0).abs() < 1e-12);
         assert!((summary[1].max - 20.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn dropna_and_write_delimited() {
+        let m = Matrix::new(3, 2, vec![1.0, 2.0, f64::NAN, 4.0, 5.0, 6.0]).unwrap();
+        let clean = dropna_rows(&m).unwrap();
+        assert_eq!(clean.shape(), (2, 2));
+        let tsv = write_delimited_str(&["a".into(), "b".into()], &clean, '\t').unwrap();
+        assert!(tsv.starts_with("a\tb\n1\t2\n5\t6\n"));
     }
 }
 
