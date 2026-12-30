@@ -174,6 +174,47 @@ impl KFold {
     }
 }
 
+/// Composable chain of fitted [`Transformer<Matrix, Output = Matrix>`] steps.
+#[derive(Default)]
+pub struct TransformPipeline {
+    steps: Vec<Box<dyn Transformer<Matrix, Output = Matrix>>>,
+}
+
+impl TransformPipeline {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Appends a fitted transformer step to the pipeline.
+    pub fn push<T>(mut self, step: T) -> Self
+    where
+        T: Transformer<Matrix, Output = Matrix> + 'static,
+    {
+        self.steps.push(Box::new(step));
+        self
+    }
+
+    pub fn len(&self) -> usize {
+        self.steps.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.steps.is_empty()
+    }
+}
+
+impl Transformer<Matrix> for TransformPipeline {
+    type Output = Matrix;
+
+    fn transform(&self, x: &Matrix) -> Result<Self::Output> {
+        let mut current = x.clone();
+        for step in &self.steps {
+            current = step.transform(&current)?;
+        }
+        Ok(current)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,5 +250,19 @@ mod tests {
         }
         seen.sort();
         assert_eq!(seen, (0..10).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn transform_pipeline_chains_steps() {
+        let m = Matrix::new(3, 1, vec![10.0, 20.0, 30.0]).unwrap();
+        let mm = MinMaxScaler.fit(&m, &()).unwrap();
+        let after_mm = mm.transform(&m).unwrap();
+        let std = StandardScaler.fit(&after_mm, &()).unwrap();
+
+        let pipe = TransformPipeline::new().push(mm).push(std);
+        assert_eq!(pipe.len(), 2);
+        let out = pipe.transform(&m).unwrap();
+        let mean = out.data.iter().sum::<f64>() / out.data.len() as f64;
+        assert!(mean.abs() < 1e-12);
     }
 }
