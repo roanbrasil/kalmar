@@ -138,6 +138,61 @@ pub fn iqr_anomalies(xs: &[f64], k: f64) -> Result<Vec<usize>> {
         .collect())
 }
 
+/// Simple moving average over a sliding window of length `window`.
+pub fn sma(series: &[f64], window: usize) -> Result<Vec<f64>> {
+    if window == 0 || window > series.len() {
+        return Err(KalmarError::InvalidParameter {
+            name: "window",
+            reason: "must be in 1..=series.len()".into(),
+        });
+    }
+    let mut out = Vec::with_capacity(series.len() - window + 1);
+    for w in series.windows(window) {
+        out.push(w.iter().sum::<f64>() / window as f64);
+    }
+    Ok(out)
+}
+
+/// Exponential moving average with smoothing factor `alpha` in `(0, 1]`.
+pub fn ema(series: &[f64], alpha: f64) -> Result<Vec<f64>> {
+    if series.is_empty() {
+        return Err(KalmarError::EmptyInput("series"));
+    }
+    if !(alpha > 0.0 && alpha <= 1.0) {
+        return Err(KalmarError::InvalidParameter {
+            name: "alpha",
+            reason: "must be in (0, 1]".into(),
+        });
+    }
+    let mut out = Vec::with_capacity(series.len());
+    let mut prev = series[0];
+    out.push(prev);
+    for &x in &series[1..] {
+        prev = alpha * x + (1.0 - alpha) * prev;
+        out.push(prev);
+    }
+    Ok(out)
+}
+
+/// Percentage change `(x[t] - x[t-1]) / x[t-1]` for each consecutive pair.
+pub fn pct_change(series: &[f64]) -> Result<Vec<f64>> {
+    if series.len() < 2 {
+        return Err(KalmarError::InvalidParameter {
+            name: "series",
+            reason: "requires at least 2 observations".into(),
+        });
+    }
+    let mut out = Vec::with_capacity(series.len() - 1);
+    for w in series.windows(2) {
+        if w[0] == 0.0 {
+            out.push(f64::NAN);
+        } else {
+            out.push((w[1] - w[0]) / w[0]);
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,5 +235,16 @@ mod tests {
             iqr_anomalies(&[1.0, 2.0, 2.0, 3.0, 2.0, 50.0], 1.5).unwrap(),
             vec![5]
         );
+    }
+
+    #[test]
+    fn sma_ema_and_pct_change() {
+        assert_eq!(sma(&[1.0, 2.0, 3.0, 4.0], 2).unwrap(), vec![1.5, 2.5, 3.5]);
+        let e = ema(&[10.0, 20.0], 0.5).unwrap();
+        assert!((e[0] - 10.0).abs() < 1e-12);
+        assert!((e[1] - 15.0).abs() < 1e-12);
+        let pct = pct_change(&[10.0, 15.0, 12.0]).unwrap();
+        assert!((pct[0] - 0.5).abs() < 1e-12);
+        assert!((pct[1] + 0.2).abs() < 1e-12);
     }
 }
