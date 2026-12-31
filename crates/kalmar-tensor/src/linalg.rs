@@ -227,6 +227,68 @@ pub fn inv(a: &[f64], n: usize) -> Result<Vec<f64>> {
     Ok(out)
 }
 
+/// Computes the thin QR decomposition `A = Q R` of an `m x n` (`m >= n`) row-major matrix
+/// using Modified Gram-Schmidt. Returns `(q, r)` with shapes `m x n` and `n x n`.
+///
+/// # Examples
+/// ```
+/// use kalmar_tensor::linalg::qr_decompose;
+/// let (q, r) = qr_decompose(&[1.0, 0.0, 0.0, 2.0], 2, 2).unwrap();
+/// assert!((q[0] - 1.0).abs() < 1e-12);
+/// assert!((r[3] - 2.0).abs() < 1e-12);
+/// ```
+pub fn qr_decompose(a: &[f64], m: usize, n: usize) -> Result<(Vec<f64>, Vec<f64>)> {
+    if a.len() != m * n {
+        return Err(KalmarError::LengthMismatch {
+            expected: m * n,
+            got: a.len(),
+        });
+    }
+    if m < n {
+        return Err(KalmarError::InvalidParameter {
+            name: "m/n",
+            reason: "thin QR requires rows >= cols".into(),
+        });
+    }
+    let mut q = vec![0.0; m * n];
+    let mut r = vec![0.0; n * n];
+    // Copy columns of A into Q
+    for i in 0..m {
+        for j in 0..n {
+            q[i * n + j] = a[i * n + j];
+        }
+    }
+    for j in 0..n {
+        let mut norm_sq = 0.0;
+        for i in 0..m {
+            let v = q[i * n + j];
+            norm_sq += v * v;
+        }
+        let norm = norm_sq.sqrt();
+        if norm < 1e-15 {
+            return Err(KalmarError::InvalidParameter {
+                name: "a",
+                reason: "matrix has linearly dependent columns".into(),
+            });
+        }
+        r[j * n + j] = norm;
+        for i in 0..m {
+            q[i * n + j] /= norm;
+        }
+        for k in (j + 1)..n {
+            let mut dot = 0.0;
+            for i in 0..m {
+                dot += q[i * n + j] * q[i * n + k];
+            }
+            r[j * n + k] = dot;
+            for i in 0..m {
+                q[i * n + k] -= dot * q[i * n + j];
+            }
+        }
+    }
+    Ok((q, r))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
