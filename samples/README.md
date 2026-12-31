@@ -7,6 +7,7 @@ Run commands from the workspace root. Both CPU examples use the local umbrella c
 | Example | Command or file | What to check |
 |---|---|---|
 | [Regression](end_to_end.rs) | `cargo run --locked -p kalmar --example end_to_end` | Near-zero RMSE, a JSON Lines record and a Vega-Lite chart |
+| [0.3.1 Showcase](../crates/kalmar/examples/showcase_031.rs) | `cargo run -p kalmar --example showcase_031` | `MaxAbsScaler`, `FrequencyEncoder`, `GroupKFold`, `TfidfVectorizer`, `Tracker::leaderboard` and `kernel_shap` |
 | [Training controls](../crates/kalmar/examples/training_controls.rs) | `cargo run --locked -p kalmar --example training_controls` | 20 updates, global gradient clipping and a lower final loss |
 | [Training notebook](../notebook/samples/training-controls.irstnb) | Open in Rustbook and run all cells | Learning rate and loss plots |
 | [Translation notebook](../notebook/samples/transformer.irstnb) | Open in a fresh CPU kernel | Inspect attention and translate two short Portuguese sentences into English |
