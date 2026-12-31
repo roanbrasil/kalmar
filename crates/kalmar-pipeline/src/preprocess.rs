@@ -299,7 +299,11 @@ impl TargetEncoder {
 }
 
 /// Deterministic train/test index split (`sklearn.model_selection.train_test_split`).
-pub fn train_test_split(n_samples: usize, test_ratio: f64, seed: u64) -> Result<(Vec<usize>, Vec<usize>)> {
+pub fn train_test_split(
+    n_samples: usize,
+    test_ratio: f64,
+    seed: u64,
+) -> Result<(Vec<usize>, Vec<usize>)> {
     if n_samples < 2 {
         return Err(KalmarError::InvalidParameter {
             name: "n_samples",

@@ -79,6 +79,74 @@ pub fn f1_score(y_true: &[bool], y_pred: &[bool]) -> Result<f64> {
     })
 }
 
+/// True negative rate (`TN / (TN + FP)`).
+pub fn specificity(y_true: &[bool], y_pred: &[bool]) -> Result<f64> {
+    let c = binary_confusion(y_true, y_pred)?;
+    let denom = c.tn + c.fp;
+    Ok(if denom == 0 {
+        0.0
+    } else {
+        c.tn as f64 / denom as f64
+    })
+}
+
+/// Balanced accuracy: mean of recall (TPR) and specificity (TNR).
+pub fn balanced_accuracy(y_true: &[bool], y_pred: &[bool]) -> Result<f64> {
+    Ok(0.5 * (recall(y_true, y_pred)? + specificity(y_true, y_pred)?))
+}
+
+/// Matthews correlation coefficient (MCC) in `[-1.0, 1.0]`.
+pub fn matthews_corrcoef(y_true: &[bool], y_pred: &[bool]) -> Result<f64> {
+    let c = binary_confusion(y_true, y_pred)?;
+    let tp = c.tp as f64;
+    let fp = c.fp as f64;
+    let tn = c.tn as f64;
+    let fn_ = c.fn_ as f64;
+    let denom = ((tp + fp) * (tp + fn_) * (tn + fp) * (tn + fn_)).sqrt();
+    Ok(if denom == 0.0 {
+        0.0
+    } else {
+        (tp * tn - fp * fn_) / denom
+    })
+}
+
+/// Mean Absolute Percentage Error (MAPE), skipping zero ground-truth entries via `eps` guard.
+pub fn mape(y_true: &[f64], y_pred: &[f64], eps: f64) -> Result<f64> {
+    check_same_non_empty(y_true, y_pred)?;
+    let sum: f64 = y_true
+        .iter()
+        .zip(y_pred)
+        .map(|(&t, &p)| (t - p).abs() / t.abs().max(eps))
+        .sum();
+    Ok(sum / y_true.len() as f64)
+}
+
+/// Symmetric Mean Absolute Percentage Error (sMAPE) in `[0.0, 2.0]`.
+pub fn smape(y_true: &[f64], y_pred: &[f64], eps: f64) -> Result<f64> {
+    check_same_non_empty(y_true, y_pred)?;
+    let sum: f64 = y_true
+        .iter()
+        .zip(y_pred)
+        .map(|(&t, &p)| 2.0 * (t - p).abs() / (t.abs() + p.abs()).max(eps))
+        .sum();
+    Ok(sum / y_true.len() as f64)
+}
+
+/// Explained variance score: `1 - var(y_true - y_pred) / var(y_true)`.
+pub fn explained_variance(y_true: &[f64], y_pred: &[f64]) -> Result<f64> {
+    check_same_non_empty(y_true, y_pred)?;
+    let n = y_true.len() as f64;
+    let yt_mean = y_true.iter().sum::<f64>() / n;
+    let var_y = y_true.iter().map(|&y| (y - yt_mean).powi(2)).sum::<f64>() / n;
+    if var_y == 0.0 {
+        return Ok(0.0);
+    }
+    let res: Vec<f64> = y_true.iter().zip(y_pred).map(|(&t, &p)| t - p).collect();
+    let res_mean = res.iter().sum::<f64>() / n;
+    let var_res = res.iter().map(|&r| (r - res_mean).powi(2)).sum::<f64>() / n;
+    Ok(1.0 - var_res / var_y)
+}
+
 /// Binary cross-entropy / log-loss with probability clipping.
 pub fn log_loss(y_true: &[bool], y_prob: &[f64]) -> Result<f64> {
     check_same_non_empty(y_true, y_prob)?;
@@ -494,5 +562,20 @@ mod tests {
         assert!((davies_bouldin_score(&x, &labels).unwrap() - 0.1226260253416609).abs() < 1e-12);
         assert!(silhouette_score(&x, &[1; 7]).is_err());
         assert!(davies_bouldin_score(&x, &[1, 2]).is_err());
+    }
+
+    #[test]
+    fn extended_classification_and_regression_metrics() {
+        let yt = [true, true, false, false];
+        let yp = [true, true, false, true];
+        assert!((specificity(&yt, &yp).unwrap() - 0.5).abs() < 1e-12);
+        assert!((balanced_accuracy(&yt, &yp).unwrap() - 0.75).abs() < 1e-12);
+        assert!(matthews_corrcoef(&yt, &yp).unwrap() > 0.5);
+
+        let y = [1.0, 2.0, 4.0];
+        let p = [1.0, 2.0, 4.0];
+        assert!(mape(&y, &p, 1e-12).unwrap().abs() < 1e-12);
+        assert!(smape(&y, &p, 1e-12).unwrap().abs() < 1e-12);
+        assert!((explained_variance(&y, &p).unwrap() - 1.0).abs() < 1e-12);
     }
 }

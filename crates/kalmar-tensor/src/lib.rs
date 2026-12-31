@@ -1,12 +1,16 @@
 //! Lightweight N-dimensional tensor primitives (NumPy / PyTorch-style foundation).
 
+pub mod activations;
 pub mod autograd;
 mod axes;
 pub mod backend;
 pub mod execution;
+pub mod init;
+pub mod losses;
 pub mod nn;
 pub mod npy;
 pub mod ops;
+pub mod schedulers;
 pub mod seq2seq;
 pub mod transformer;
 

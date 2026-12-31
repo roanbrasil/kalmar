@@ -82,14 +82,18 @@ pub fn parse_nvidia_smi_csv(csv: &str) -> Result<Vec<GpuInfo>> {
                 reason: format!("expected 3 comma-separated fields, got: {trimmed}"),
             });
         }
-        let total_mib = parts[1].parse::<u64>().map_err(|_| KalmarError::InvalidParameter {
-            name: "memory.total",
-            reason: format!("invalid MiB value: {}", parts[1]),
-        })?;
-        let free_mib = parts[2].parse::<u64>().map_err(|_| KalmarError::InvalidParameter {
-            name: "memory.free",
-            reason: format!("invalid MiB value: {}", parts[2]),
-        })?;
+        let total_mib = parts[1]
+            .parse::<u64>()
+            .map_err(|_| KalmarError::InvalidParameter {
+                name: "memory.total",
+                reason: format!("invalid MiB value: {}", parts[1]),
+            })?;
+        let free_mib = parts[2]
+            .parse::<u64>()
+            .map_err(|_| KalmarError::InvalidParameter {
+                name: "memory.free",
+                reason: format!("invalid MiB value: {}", parts[2]),
+            })?;
         gpus.push(GpuInfo {
             name: parts[0].to_string(),
             total_mib,
