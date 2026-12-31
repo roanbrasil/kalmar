@@ -15,6 +15,19 @@ fn check_same_non_empty<T, U>(y_true: &[T], y_pred: &[U]) -> Result<()> {
     Ok(())
 }
 
+fn check_probabilities(y_prob: &[f64]) -> Result<()> {
+    if y_prob
+        .iter()
+        .any(|p| !p.is_finite() || !(0.0..=1.0).contains(p))
+    {
+        return Err(KalmarError::InvalidParameter {
+            name: "y_prob",
+            reason: "probabilities must be finite and in 0.0..=1.0".into(),
+        });
+    }
+    Ok(())
+}
+
 /// Classification accuracy in `[0.0, 1.0]`.
 pub fn accuracy<T: PartialEq>(y_true: &[T], y_pred: &[T]) -> Result<f64> {
     check_same_non_empty(y_true, y_pred)?;
@@ -150,6 +163,7 @@ pub fn explained_variance(y_true: &[f64], y_pred: &[f64]) -> Result<f64> {
 /// Binary cross-entropy / log-loss with probability clipping.
 pub fn log_loss(y_true: &[bool], y_prob: &[f64]) -> Result<f64> {
     check_same_non_empty(y_true, y_prob)?;
+    check_probabilities(y_prob)?;
     let eps = 1e-15;
     let total: f64 = y_true
         .iter()
@@ -169,6 +183,7 @@ pub fn log_loss(y_true: &[bool], y_prob: &[f64]) -> Result<f64> {
 /// Brier score for binary probability calibration (lower is better).
 pub fn brier_score(y_true: &[bool], y_prob: &[f64]) -> Result<f64> {
     check_same_non_empty(y_true, y_prob)?;
+    check_probabilities(y_prob)?;
     let total: f64 = y_true
         .iter()
         .zip(y_prob.iter())
@@ -257,12 +272,7 @@ pub fn expected_calibration_error(y_true: &[bool], y_prob: &[f64], n_bins: usize
             reason: "must be >= 1".into(),
         });
     }
-    if y_prob.iter().any(|p| !(0.0..=1.0).contains(p)) {
-        return Err(KalmarError::InvalidParameter {
-            name: "y_prob",
-            reason: "probabilities must be in 0.0..=1.0".into(),
-        });
-    }
+    check_probabilities(y_prob)?;
     // Sum of (outcome - probability) per bin; the bin sizes cancel out in the weighted average.
     let mut gaps = vec![0.0; n_bins];
     for (&t, &p) in y_true.iter().zip(y_prob) {
@@ -577,5 +587,75 @@ mod tests {
         assert!(mape(&y, &p, 1e-12).unwrap().abs() < 1e-12);
         assert!(smape(&y, &p, 1e-12).unwrap().abs() < 1e-12);
         assert!((explained_variance(&y, &p).unwrap() - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn probability_metrics_reject_invalid_inputs() {
+        let invalid_values = [
+            -1e-12,
+            -1.0,
+            1.0 + 1e-12,
+            2.0,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ];
+
+        for invalid in invalid_values {
+            for (y_true, y_prob) in [
+                (&[true][..], &[invalid][..]),
+                (&[true, false][..], &[0.5, invalid][..]),
+            ] {
+                assert!(
+                    matches!(
+                        log_loss(y_true, y_prob),
+                        Err(KalmarError::InvalidParameter { name: "y_prob", .. })
+                    ),
+                    "log_loss should reject {invalid:?}"
+                );
+                assert!(
+                    matches!(
+                        brier_score(y_true, y_prob),
+                        Err(KalmarError::InvalidParameter { name: "y_prob", .. })
+                    ),
+                    "brier_score should reject {invalid:?}"
+                );
+                assert!(
+                    matches!(
+                        expected_calibration_error(y_true, y_prob, 10),
+                        Err(KalmarError::InvalidParameter { name: "y_prob", .. })
+                    ),
+                    "expected_calibration_error should reject {invalid:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn probability_metrics_accept_valid_endpoints() {
+        let eps = 1e-15_f64;
+
+        let perfect_y = [false, true];
+        let endpoints = [0.0, 1.0];
+        let ll_perfect = log_loss(&perfect_y, &endpoints).unwrap();
+        assert!(ll_perfect.is_finite());
+        assert!((ll_perfect - -(1.0 - eps).ln()).abs() < 1e-12);
+        assert!(brier_score(&perfect_y, &endpoints).unwrap().abs() < 1e-12);
+        assert!(
+            expected_calibration_error(&perfect_y, &endpoints, 10)
+                .unwrap()
+                .abs()
+                < 1e-12
+        );
+
+        let wrong_y = [true, false];
+        let ll_wrong = log_loss(&wrong_y, &endpoints).unwrap();
+        let expected_ll_wrong = (-eps.ln() + -(1.0 - (1.0 - eps)).ln()) / 2.0;
+        assert!(ll_wrong.is_finite());
+        assert!((ll_wrong - expected_ll_wrong).abs() < 1e-12);
+        assert!((brier_score(&wrong_y, &endpoints).unwrap() - 1.0).abs() < 1e-12);
+        assert!(
+            (expected_calibration_error(&wrong_y, &endpoints, 10).unwrap() - 1.0).abs() < 1e-12
+        );
     }
 }
