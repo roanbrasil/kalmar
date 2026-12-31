@@ -178,7 +178,11 @@ pub fn log_loss(y_true: &[bool], y_prob: &[f64]) -> Result<f64> {
         .zip(y_prob.iter())
         .map(|(&t, &p)| {
             let p = p.clamp(eps, 1.0 - eps);
-            if t { -p.ln() } else { -(1.0 - p).ln() }
+            if t {
+                -p.ln()
+            } else {
+                -(1.0 - p).ln()
+            }
         })
         .sum();
     Ok(total / y_true.len() as f64)
