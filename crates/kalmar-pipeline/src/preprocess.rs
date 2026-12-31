@@ -401,4 +401,147 @@ mod tests {
         assert_eq!(test.len(), 2);
         assert_eq!(train.len() + test.len(), 10);
     }
+
+    #[test]
+    fn max_abs_scaler_frequency_encoder_and_group_kfold() {
+        let m = Matrix::new(3, 2, vec![-2.0, 0.0, 1.0, 5.0, 2.0, -10.0]).unwrap();
+        let scaler = MaxAbsScaler::fit(&m).unwrap();
+        let s = scaler.transform(&m).unwrap();
+        assert!((s.data[0] + 1.0).abs() < 1e-12);
+        assert!((s.data[5] + 1.0).abs() < 1e-12);
+
+        let fe = FrequencyEncoder::fit(&[1, 1, 1, 2]).unwrap();
+        let fvals = fe.transform(&[1, 2, 99]);
+        assert!((fvals[0] - 0.75).abs() < 1e-12);
+        assert!((fvals[1] - 0.25).abs() < 1e-12);
+        assert!((fvals[2] - 0.0).abs() < 1e-12);
+
+        let groups = vec![0, 0, 1, 1, 2, 2];
+        let folds = GroupKFold::new(3).unwrap().split(&groups).unwrap();
+        assert_eq!(folds.len(), 3);
+        for (train, test) in folds {
+            assert_eq!(test.len(), 2);
+            assert_eq!(train.len(), 4);
+            assert!(test.iter().all(|t| !train.contains(t)));
+        }
+    }
+}
+
+/// Scales each feature by its maximum absolute value (`sklearn.preprocessing.MaxAbsScaler`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MaxAbsScaler {
+    pub max_abs: Vec<f64>,
+}
+
+impl MaxAbsScaler {
+    pub fn fit(x: &Matrix) -> Result<Self> {
+        if x.rows == 0 || x.cols == 0 {
+            return Err(KalmarError::EmptyInput("x"));
+        }
+        let mut max_abs = vec![0.0_f64; x.cols];
+        for r in 0..x.rows {
+            let row = x.row(r);
+            for (c, &v) in row.iter().enumerate() {
+                max_abs[c] = max_abs[c].max(v.abs());
+            }
+        }
+        Ok(Self { max_abs })
+    }
+
+    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
+        if x.cols != self.max_abs.len() {
+            return Err(KalmarError::LengthMismatch {
+                expected: self.max_abs.len(),
+                got: x.cols,
+            });
+        }
+        let mut data = x.data.clone();
+        for r in 0..x.rows {
+            for (c, &scale) in self.max_abs.iter().enumerate() {
+                let idx = r * x.cols + c;
+                if scale > 0.0 {
+                    data[idx] /= scale;
+                }
+            }
+        }
+        Matrix::new(x.rows, x.cols, data)
+    }
+}
+
+/// Encodes integer categories as their relative frequency in the training set.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FrequencyEncoder {
+    pub frequencies: BTreeMap<usize, f64>,
+}
+
+impl FrequencyEncoder {
+    pub fn fit(labels: &[usize]) -> Result<Self> {
+        if labels.is_empty() {
+            return Err(KalmarError::EmptyInput("labels"));
+        }
+        let mut counts: BTreeMap<usize, usize> = BTreeMap::new();
+        for &lbl in labels {
+            *counts.entry(lbl).or_insert(0) += 1;
+        }
+        let n = labels.len() as f64;
+        let frequencies = counts.into_iter().map(|(k, v)| (k, v as f64 / n)).collect();
+        Ok(Self { frequencies })
+    }
+
+    pub fn transform(&self, labels: &[usize]) -> Vec<f64> {
+        labels
+            .iter()
+            .map(|lbl| *self.frequencies.get(lbl).unwrap_or(&0.0))
+            .collect()
+    }
+}
+
+/// K-Fold iterator with non-overlapping groups (`sklearn.model_selection.GroupKFold`).
+#[derive(Debug, Clone, Copy)]
+pub struct GroupKFold {
+    pub n_splits: usize,
+}
+
+impl GroupKFold {
+    pub fn new(n_splits: usize) -> Result<Self> {
+        if n_splits < 2 {
+            return Err(KalmarError::InvalidParameter {
+                name: "n_splits",
+                reason: "must be >= 2".into(),
+            });
+        }
+        Ok(Self { n_splits })
+    }
+
+    pub fn split(&self, groups: &[usize]) -> Result<Vec<(Vec<usize>, Vec<usize>)>> {
+        let mut by_group: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (i, &g) in groups.iter().enumerate() {
+            by_group.entry(g).or_default().push(i);
+        }
+        if by_group.len() < self.n_splits {
+            return Err(KalmarError::InvalidParameter {
+                name: "groups",
+                reason: "number of unique groups must be >= n_splits".into(),
+            });
+        }
+        let mut group_order: Vec<(usize, Vec<usize>)> = by_group.into_iter().collect();
+        group_order.sort_by_key(|(_, idxs)| std::cmp::Reverse(idxs.len()));
+
+        let mut test_folds: Vec<Vec<usize>> = vec![Vec::new(); self.n_splits];
+        for (_, idxs) in group_order {
+            let target = test_folds
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, f)| f.len())
+                .map(|(i, _)| i)
+                .unwrap_or(0);
+            test_folds[target].extend(idxs);
+        }
+        let mut out = Vec::with_capacity(self.n_splits);
+        for test in test_folds {
+            let train: Vec<usize> = (0..groups.len()).filter(|i| !test.contains(i)).collect();
+            out.push((train, test));
+        }
+        Ok(out)
+    }
 }

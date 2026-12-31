@@ -200,6 +200,26 @@ impl Tracker {
     }
 }
 
+impl Tracker {
+    /// Returns all runs in `experiment` containing `metric`, sorted by `metric`.
+    pub fn leaderboard(&self, experiment: &str, metric: &str, descending: bool) -> Vec<&Run> {
+        let mut ranked: Vec<&Run> = self
+            .runs
+            .iter()
+            .filter(|r| r.experiment == experiment && r.metrics.contains_key(metric))
+            .collect();
+        ranked.sort_by(|a, b| {
+            let ord = a.metrics[metric].total_cmp(&b.metrics[metric]);
+            if descending {
+                ord.reverse()
+            } else {
+                ord
+            }
+        });
+        ranked
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -265,5 +285,23 @@ mod tests {
             (Some("0.01".into()), Some("0.005".into()))
         );
         assert_eq!(cmp.param_diffs["wd"], (None, Some("0.01".into())));
+    }
+
+    #[test]
+    fn leaderboard_sorts_runs_by_metric() {
+        let mut tracker = Tracker::new();
+        let r1 = tracker.start_run("exp");
+        tracker.log_metric(&r1, "loss", 0.5);
+        let r2 = tracker.start_run("exp");
+        tracker.log_metric(&r2, "loss", 0.2);
+        let r3 = tracker.start_run("exp");
+        tracker.log_metric(&r3, "loss", 0.8);
+
+        let asc = tracker.leaderboard("exp", "loss", false);
+        assert_eq!(asc[0].id, r2);
+        assert_eq!(asc[2].id, r3);
+
+        let desc = tracker.leaderboard("exp", "loss", true);
+        assert_eq!(desc[0].id, r3);
     }
 }
