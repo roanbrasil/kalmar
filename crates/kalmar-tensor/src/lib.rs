@@ -10,6 +10,7 @@ pub mod losses;
 pub mod nn;
 pub mod npy;
 pub mod ops;
+pub mod schedulers;
 pub mod seq2seq;
 pub mod transformer;
 

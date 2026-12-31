@@ -18,6 +18,7 @@ pub mod semi;
 pub mod supervised;
 pub mod trees;
 pub mod unsupervised;
+pub mod utils;
 
 pub use logistic::{FittedLogisticRegression, LogisticRegression};
 

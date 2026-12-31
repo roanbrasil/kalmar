@@ -1,5 +1,6 @@
 //! Descriptive statistics, correlation, time series, and distribution drift detection.
 
+pub mod distributions;
 pub mod hypothesis;
 pub mod math;
 mod special;
