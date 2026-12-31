@@ -210,6 +210,29 @@ where
     study
 }
 
+/// Successive Halving pruner (Hyperband/Optuna-style): given `(config_id, score)` pairs,
+/// keeps the top `ceil(n / eta)` highest-scoring configurations (minimum 1).
+///
+/// # Examples
+/// ```
+/// use kalmar_opt::successive_halving_select;
+/// let kept = successive_halving_select(&[(0, 0.2), (1, 0.9), (2, 0.5), (3, 0.8)], 2);
+/// assert_eq!(kept, vec![1, 3]);
+/// ```
+pub fn successive_halving_select(scores: &[(usize, f64)], eta: usize) -> Vec<usize> {
+    if scores.is_empty() || eta <= 1 {
+        return scores.iter().map(|(id, _)| *id).collect();
+    }
+    let mut ranked: Vec<(usize, f64)> = scores
+        .iter()
+        .copied()
+        .filter(|(_, s)| !s.is_nan())
+        .collect();
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let keep = ranked.len().div_ceil(eta).max(1);
+    ranked.into_iter().take(keep).map(|(id, _)| id).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

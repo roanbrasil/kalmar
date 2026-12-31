@@ -10,7 +10,7 @@ All crates in this repository share one version number.
 - `from_npy_bytes` loads arrays in Fortran order correctly. The values were in the wrong places before.
 - `StratifiedKFold` balances the sizes of the folds and returns an error when every class has fewer rows than folds. **Fold assignments change** for the same labels.
 - `StandardScaler` and `RobustScaler` only center a column without spread. New values in such a column are no longer 0 or huge.
-- `Tracker::best_run` ignores runs whose metric is `NaN`.
+- `Tracker::best_run` ignores runs whose metric is `NaN`, and `Tracker::leaderboard` lists them last.
 
 - Optional CUDA 13 support in kalmar-llm keeps FP32 projection weights on one GPU and runs linear layers with cuBLAS.
 
