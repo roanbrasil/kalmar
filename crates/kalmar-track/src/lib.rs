@@ -201,6 +201,42 @@ impl Tracker {
 }
 
 impl Tracker {
+    /// Parses runs from the JSON Lines format produced by [`Tracker::to_jsonl`].
+    ///
+    /// # Examples
+    /// ```
+    /// use kalmar_track::Tracker;
+    /// let mut tracker = Tracker::new();
+    /// let id = tracker.start_run("demo");
+    /// tracker.log_metric(&id, "acc", 0.95);
+    /// let restored = Tracker::from_jsonl(&tracker.to_jsonl());
+    /// assert_eq!(restored.runs().len(), 1);
+    /// assert_eq!(restored.runs()[0].metrics["acc"], 0.95);
+    /// ```
+    pub fn from_jsonl(jsonl: &str) -> Self {
+        let mut tracker = Self::new();
+        for line in jsonl.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            let Some(id) = extract_str_field(line, r#""id":""#) else {
+                continue;
+            };
+            let experiment = extract_str_field(line, r#""experiment":""#).unwrap_or_default();
+            let params = extract_str_map(line, r#""params":{"#);
+            let metrics = extract_num_map(line, r#""metrics":{"#);
+            let tags = extract_str_map(line, r#""tags":{"#);
+            if let Some(num) = id.strip_prefix("run-").and_then(|s| s.parse::<u64>().ok()) {
+                tracker.next_run_id = tracker.next_run_id.max(num);
+            }
+            tracker.runs.push(Run {
+                id,
+                experiment,
+                params,
+                metrics,
+                tags,
+            });
+        }
+        tracker
+    }
+
     /// Returns all runs in `experiment` containing `metric`, sorted by `metric`.
     pub fn leaderboard(&self, experiment: &str, metric: &str, descending: bool) -> Vec<&Run> {
         let mut ranked: Vec<&Run> = self
@@ -218,6 +254,66 @@ impl Tracker {
         });
         ranked
     }
+}
+
+fn unescape(s: &str) -> String {
+    s.replace(r#"\""#, r#"""#).replace(r#"\\"#, r#"\"#)
+}
+
+fn extract_str_field(line: &str, key: &str) -> Option<String> {
+    let start = line.find(key)? + key.len();
+    let rest = &line[start..];
+    let mut escaped = false;
+    for (i, ch) in rest.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' {
+            escaped = true;
+        } else if ch == '"' {
+            return Some(unescape(&rest[..i]));
+        }
+    }
+    None
+}
+
+fn extract_obj_body<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let start = line.find(key)? + key.len();
+    let rest = &line[start..];
+    let end = rest.find('}')?;
+    Some(&rest[..end])
+}
+
+fn extract_str_map(line: &str, key: &str) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    let Some(body) = extract_obj_body(line, key) else {
+        return map;
+    };
+    for pair in body.split(',').filter(|p| !p.trim().is_empty()) {
+        if let Some((k, v)) = pair.split_once(':') {
+            let k = unescape(k.trim().trim_matches('"'));
+            let v = unescape(v.trim().trim_matches('"'));
+            map.insert(k, v);
+        }
+    }
+    map
+}
+
+fn extract_num_map(line: &str, key: &str) -> BTreeMap<String, f64> {
+    let mut map = BTreeMap::new();
+    let Some(body) = extract_obj_body(line, key) else {
+        return map;
+    };
+    for pair in body.split(',').filter(|p| !p.trim().is_empty()) {
+        if let Some((k, v)) = pair.split_once(':') {
+            let k = unescape(k.trim().trim_matches('"'));
+            if let Ok(num) = v.trim().parse::<f64>() {
+                map.insert(k, num);
+            }
+        }
+    }
+    map
 }
 
 #[cfg(test)]
