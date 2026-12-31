@@ -4,7 +4,8 @@ pub mod preprocess;
 
 use kalmar_core::{Estimator, KalmarError, Matrix, Result, Transformer};
 
-/// Standardizes each feature column to zero mean and unit variance.
+/// Standardizes each feature column to zero mean and unit variance. A constant column is only
+/// centered.
 #[derive(Debug, Clone, Default)]
 pub struct StandardScaler;
 
@@ -40,8 +41,12 @@ impl Estimator<Matrix, ()> for StandardScaler {
                 stds[c] += d * d;
             }
         }
-        for s in &mut stds {
-            *s = (*s / x.rows as f64).sqrt();
+        let n = x.rows as f64;
+        for (s, mean) in stds.iter_mut().zip(&means) {
+            let var = *s / n;
+            // The rounding error that a constant column can show, as in scikit-learn.
+            let rounding = n * f64::EPSILON * var + (n * mean * f64::EPSILON).powi(2);
+            *s = if var <= rounding { 0.0 } else { var.sqrt() };
         }
         Ok(FittedStandardScaler { means, stds })
     }
@@ -61,12 +66,12 @@ impl Transformer<Matrix> for FittedStandardScaler {
         for r in 0..x.rows {
             let row = x.row(r);
             for c in 0..x.cols {
-                let s = self.stds[c];
-                out.push(if s == 0.0 {
-                    0.0
+                let s = if self.stds[c] == 0.0 {
+                    1.0
                 } else {
-                    (row[c] - self.means[c]) / s
-                });
+                    self.stds[c]
+                };
+                out.push((row[c] - self.means[c]) / s);
             }
         }
         Matrix::new(x.rows, x.cols, out)
@@ -264,5 +269,21 @@ mod tests {
         let out = pipe.transform(&m).unwrap();
         let mean = out.data.iter().sum::<f64>() / out.data.len() as f64;
         assert!(mean.abs() < 1e-12);
+    }
+
+    #[test]
+    fn standard_scaler_only_centers_constant_columns() {
+        for rows in [10, 1000] {
+            let x = Matrix::new(rows, 1, vec![0.1; rows]).unwrap();
+            let fitted = StandardScaler.fit(&x, &()).unwrap();
+            let new = Matrix::new(2, 1, vec![0.1, 0.2]).unwrap();
+            let out = fitted.transform(&new).unwrap().data;
+            assert!(out[0].abs() < 1e-12, "{rows}: {out:?}");
+            assert!((out[1] - 0.1).abs() < 1e-12, "{rows}: {out:?}");
+        }
+        // A small spread that is real still counts.
+        let x = Matrix::new(2, 1, vec![1.0, 1.0 + 1e-9]).unwrap();
+        let out = StandardScaler.fit(&x, &()).unwrap().transform(&x).unwrap();
+        assert!((out.data[1] - 1.0).abs() < 1e-6);
     }
 }

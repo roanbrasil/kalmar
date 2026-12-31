@@ -7,6 +7,8 @@ fn soft_threshold(x: f64, lambda: f64) -> f64 {
         x - lambda
     } else if x < -lambda {
         x + lambda
+    } else if x.is_nan() {
+        x
     } else {
         0.0
     }
@@ -57,7 +59,8 @@ pub struct FittedLinear {
 }
 
 /// Minimizes `||y - Xw - b||^2 / (2n) + l1 * ||w||_1 + l2 / 2 * ||w||^2`, the objective
-/// scikit-learn uses, so `alpha` has the same meaning.
+/// scikit-learn uses, so `alpha` has the same meaning. A learning rate that is too high for the
+/// scale of the features makes the fit diverge, which is an error.
 fn fit_elastic(
     x: &Matrix,
     y: &[f64],
@@ -101,7 +104,34 @@ fn fit_elastic(
         }
         bias -= lr * db / n;
     }
-    Ok(FittedLinear { weights, bias })
+    let model = FittedLinear { weights, bias };
+    let objective = |m: &FittedLinear| -> Result<f64> {
+        let residuals: f64 = m
+            .predict(x)?
+            .iter()
+            .zip(y)
+            .map(|(p, t)| (p - t).powi(2))
+            .sum();
+        let penalty: f64 = m
+            .weights
+            .iter()
+            .map(|w| l1 * w.abs() + l2 / 2.0 * w * w)
+            .sum();
+        Ok(residuals / (2.0 * n) + penalty)
+    };
+    // A fit that converges never ends above the all-zero model it started from.
+    let start = objective(&FittedLinear {
+        weights: vec![0.0; x.cols],
+        bias: 0.0,
+    })?;
+    let end = objective(&model)?;
+    if !end.is_finite() || end > start * (1.0 + 1e-9) + 1e-12 {
+        return Err(KalmarError::InvalidParameter {
+            name: "lr",
+            reason: "the fit diverged; scale the features or use a lower learning rate".into(),
+        });
+    }
+    Ok(model)
 }
 
 impl Estimator<Matrix, Vec<f64>> for Lasso {
@@ -322,5 +352,35 @@ mod tests {
         .fit(&x, &y)
         .unwrap();
         assert!((svm.weights[0] - 1.0).abs() < 0.05, "{:?}", svm.weights);
+    }
+
+    #[test]
+    fn a_fit_that_diverges_is_an_error() {
+        let x = Matrix::new(5, 1, vec![10.0, 20.0, 30.0, 40.0, 50.0]).unwrap();
+        let y: Vec<f64> = x.data.iter().map(|v| 2.0 * v + 1.0).collect();
+        // Few epochs leave huge but finite weights; many end in NaN.
+        for epochs in [5, 1000] {
+            let lasso = Lasso {
+                epochs,
+                ..Lasso::default()
+            };
+            assert!(lasso.fit(&x, &y).is_err(), "{epochs}");
+            let net = ElasticNet {
+                epochs,
+                ..ElasticNet::default()
+            };
+            assert!(net.fit(&x, &y).is_err(), "{epochs}");
+        }
+        // With a suitable rate, the result is the one of scikit-learn.
+        let lasso = Lasso {
+            lr: 1e-3,
+            epochs: 100_000,
+            ..Lasso::default()
+        }
+        .fit(&x, &y)
+        .unwrap();
+        assert!((lasso.weights[0] - 1.9995).abs() < 1e-6);
+        assert!((lasso.bias - 1.015).abs() < 1e-4);
+        assert!(soft_threshold(f64::NAN, 0.1).is_nan());
     }
 }

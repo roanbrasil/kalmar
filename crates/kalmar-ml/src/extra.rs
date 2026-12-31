@@ -292,7 +292,10 @@ impl GaussianMixture {
         let d = x.cols;
         let n = x.rows;
         let mut weights = vec![1.0 / k as f64; k];
-        let mut means: Vec<Vec<f64>> = (0..k).map(|c| x.row(c).to_vec()).collect();
+        let mut means: Vec<Vec<f64>> = crate::first_distinct_rows(x, k)
+            .into_iter()
+            .map(|r| x.row(r).to_vec())
+            .collect();
         let mut vars = vec![vec![1.0_f64; d]; k];
         let mut resp = vec![vec![0.0; k]; n];
 
@@ -542,5 +545,14 @@ mod tests {
         let synth = smote(&minority, 3).unwrap();
         assert_eq!(synth.rows, 3);
         assert!(synth.data.iter().all(|&v| v > 0.0 && v < 10.0));
+    }
+
+    #[test]
+    fn gaussian_mixture_separates_data_that_starts_with_repeated_rows() {
+        let x = Matrix::new(6, 1, vec![0.0, 0.0, 0.1, 10.0, 10.1, 9.9]).unwrap();
+        let labels = GaussianMixture::default().fit_predict(&x).unwrap();
+        assert!(labels[..3].iter().all(|&l| l == labels[0]), "{labels:?}");
+        assert!(labels[3..].iter().all(|&l| l == labels[3]), "{labels:?}");
+        assert_ne!(labels[0], labels[3]);
     }
 }
