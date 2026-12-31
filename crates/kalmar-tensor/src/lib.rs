@@ -6,6 +6,7 @@ mod axes;
 pub mod backend;
 pub mod execution;
 pub mod init;
+pub mod losses;
 pub mod nn;
 pub mod npy;
 pub mod ops;
