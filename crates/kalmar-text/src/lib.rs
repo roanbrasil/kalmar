@@ -5,6 +5,12 @@ use std::collections::HashMap;
 use kalmar_core::{KalmarError, Result};
 
 /// Lowercases and splits text on non-alphanumeric boundaries.
+///
+/// # Examples
+/// ```
+/// use kalmar_text::tokenize;
+/// assert_eq!(tokenize("Hello, Rust!"), vec!["hello", "rust"]);
+/// ```
 pub fn tokenize(text: &str) -> Vec<String> {
     text.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())

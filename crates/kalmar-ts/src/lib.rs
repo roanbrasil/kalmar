@@ -139,6 +139,12 @@ pub fn iqr_anomalies(xs: &[f64], k: f64) -> Result<Vec<usize>> {
 }
 
 /// Simple moving average over a sliding window of length `window`.
+///
+/// # Examples
+/// ```
+/// use kalmar_ts::sma;
+/// assert_eq!(sma(&[1.0, 2.0, 3.0, 4.0], 2).unwrap(), vec![1.5, 2.5, 3.5]);
+/// ```
 pub fn sma(series: &[f64], window: usize) -> Result<Vec<f64>> {
     if window == 0 || window > series.len() {
         return Err(KalmarError::InvalidParameter {

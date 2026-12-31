@@ -436,6 +436,15 @@ mod tests {
 }
 
 /// Scales each feature by its maximum absolute value (`sklearn.preprocessing.MaxAbsScaler`).
+///
+/// # Examples
+/// ```
+/// use kalmar_core::Matrix;
+/// use kalmar_pipeline::preprocess::MaxAbsScaler;
+/// let x = Matrix::new(2, 1, vec![-2.0, 4.0]).unwrap();
+/// let s = MaxAbsScaler::fit(&x).unwrap().transform(&x).unwrap();
+/// assert_eq!(s.data, vec![-0.5, 1.0]);
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct MaxAbsScaler {
     pub max_abs: Vec<f64>,

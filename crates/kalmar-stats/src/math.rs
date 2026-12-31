@@ -225,6 +225,13 @@ pub fn kurtosis(xs: &[f64]) -> Result<f64> {
 }
 
 /// Pearson correlation coefficient between two equal-length slices.
+///
+/// # Examples
+/// ```
+/// use kalmar_stats::math::pearson_corr;
+/// let r = pearson_corr(&[1.0, 2.0, 3.0], &[2.0, 4.0, 6.0]).unwrap();
+/// assert!((r - 1.0).abs() < 1e-12);
+/// ```
 pub fn pearson_corr(x: &[f64], y: &[f64]) -> Result<f64> {
     check_same_non_empty(x, y)?;
     if x.len() < 2 {
