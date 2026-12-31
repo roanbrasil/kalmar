@@ -224,6 +224,48 @@ pub fn kurtosis(xs: &[f64]) -> Result<f64> {
     Ok(m4 - 3.0)
 }
 
+/// Pearson correlation coefficient between two equal-length slices.
+pub fn pearson_corr(x: &[f64], y: &[f64]) -> Result<f64> {
+    check_same_non_empty(x, y)?;
+    if x.len() < 2 {
+        return Err(KalmarError::InvalidParameter {
+            name: "x/y",
+            reason: "pearson correlation requires at least 2 observations".into(),
+        });
+    }
+    let mx = mean(x)?;
+    let my = mean(y)?;
+    let mut num = 0.0;
+    let mut dx2 = 0.0;
+    let mut dy2 = 0.0;
+    for (&a, &b) in x.iter().zip(y.iter()) {
+        let da = a - mx;
+        let db = b - my;
+        num += da * db;
+        dx2 += da * da;
+        dy2 += db * db;
+    }
+    let denom = (dx2 * dy2).sqrt();
+    if denom == 0.0 {
+        return Ok(0.0);
+    }
+    Ok(num / denom)
+}
+
+/// Scales values linearly into `[0, 1]`. Returns all zeros if `min == max`.
+pub fn minmax_normalize(xs: &[f64]) -> Result<Vec<f64>> {
+    if xs.is_empty() {
+        return Err(KalmarError::EmptyInput("xs"));
+    }
+    let min = xs.iter().copied().fold(f64::INFINITY, f64::min);
+    let max = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let span = max - min;
+    if span == 0.0 {
+        return Ok(vec![0.0; xs.len()]);
+    }
+    Ok(xs.iter().map(|&v| (v - min) / span).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,5 +298,13 @@ mod tests {
         assert!((minkowski_distance(&[0.0, 0.0], &[3.0, 4.0], 2.0).unwrap() - 5.0).abs() < 1e-12);
         assert!(skewness(&[1.0, 2.0, 3.0, 4.0, 5.0]).unwrap().abs() < 1e-12);
         assert!(kurtosis(&[1.0, 2.0, 3.0, 4.0, 5.0]).unwrap() < 0.0);
+    }
+
+    #[test]
+    fn pearson_and_minmax() {
+        assert!((pearson_corr(&[1.0, 2.0, 3.0], &[2.0, 4.0, 6.0]).unwrap() - 1.0).abs() < 1e-12);
+        assert!((pearson_corr(&[1.0, 2.0, 3.0], &[6.0, 4.0, 2.0]).unwrap() + 1.0).abs() < 1e-12);
+        let mm = minmax_normalize(&[2.0, 4.0, 6.0]).unwrap();
+        assert_eq!(mm, vec![0.0, 0.5, 1.0]);
     }
 }
