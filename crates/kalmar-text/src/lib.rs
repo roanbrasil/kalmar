@@ -299,6 +299,46 @@ impl TfidfVectorizer {
     }
 }
 
+/// Bag-of-words count vectorizer (`sklearn.feature_extraction.text.CountVectorizer`).
+#[derive(Debug, Clone)]
+pub struct CountVectorizer {
+    pub vocab: HashMap<String, usize>,
+}
+
+impl CountVectorizer {
+    pub fn fit(docs: &[&str]) -> Result<Self> {
+        if docs.is_empty() {
+            return Err(KalmarError::EmptyInput("docs"));
+        }
+        let mut terms: Vec<String> = docs.iter().flat_map(|d| tokenize(d)).collect();
+        terms.sort();
+        terms.dedup();
+        let vocab = terms.into_iter().enumerate().map(|(i, t)| (t, i)).collect();
+        Ok(Self { vocab })
+    }
+
+    pub fn transform(&self, docs: &[&str]) -> Vec<Vec<usize>> {
+        let v = self.vocab.len();
+        docs.iter()
+            .map(|doc| {
+                let mut counts = vec![0usize; v];
+                for tok in tokenize(doc) {
+                    if let Some(&idx) = self.vocab.get(&tok) {
+                        counts[idx] += 1;
+                    }
+                }
+                counts
+            })
+            .collect()
+    }
+
+    pub fn fit_transform(docs: &[&str]) -> Result<(Self, Vec<Vec<usize>>)> {
+        let vectorizer = Self::fit(docs)?;
+        let matrix = vectorizer.transform(docs);
+        Ok((vectorizer, matrix))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,5 +388,10 @@ mod tests {
         assert_eq!(mat.len(), 2);
         let norm0: f64 = mat[0].iter().map(|v| v * v).sum::<f64>().sqrt();
         assert!((norm0 - 1.0).abs() < 1e-12);
+
+        let (cv, counts) = CountVectorizer::fit_transform(&["rust rust ml", "python ml"]).unwrap();
+        assert_eq!(cv.vocab.len(), 3);
+        assert_eq!(counts[0][cv.vocab["rust"]], 2);
+        assert_eq!(counts[1][cv.vocab["python"]], 1);
     }
 }
