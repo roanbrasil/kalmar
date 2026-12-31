@@ -5,6 +5,12 @@ use std::collections::HashMap;
 use kalmar_core::{KalmarError, Result};
 
 /// Lowercases and splits text on non-alphanumeric boundaries.
+///
+/// # Examples
+/// ```
+/// use kalmar_text::tokenize;
+/// assert_eq!(tokenize("Hello, Rust!"), vec!["hello", "rust"]);
+/// ```
 pub fn tokenize(text: &str) -> Vec<String> {
     text.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
@@ -162,6 +168,183 @@ pub fn cosine_top_k(query: &[f64], embeddings: &[&[f64]], k: usize) -> Result<Ve
     Ok(scored)
 }
 
+/// Filters out any token present in `stopwords` (case-insensitive).
+pub fn remove_stopwords(tokens: &[String], stopwords: &[&str]) -> Vec<String> {
+    let lower: Vec<String> = stopwords.iter().map(|s| s.to_lowercase()).collect();
+    tokens
+        .iter()
+        .filter(|t| !lower.contains(&t.to_lowercase()))
+        .cloned()
+        .collect()
+}
+
+/// Builds contiguous `n`-grams joined by a single space.
+pub fn ngrams(tokens: &[String], n: usize) -> Vec<String> {
+    if n == 0 || tokens.len() < n {
+        return Vec::new();
+    }
+    tokens.windows(n).map(|w| w.join(" ")).collect()
+}
+
+/// Splits text into chunks up to `max_chars`, preferring sentence boundaries (`.`, `!`, `?`).
+pub fn sentence_chunker(text: &str, max_chars: usize) -> Result<Vec<String>> {
+    if max_chars == 0 {
+        return Err(KalmarError::InvalidParameter {
+            name: "max_chars",
+            reason: "must be > 0".into(),
+        });
+    }
+    let mut chunks = Vec::new();
+    let mut current = String::new();
+    let mut sentence = String::new();
+
+    for ch in text.chars() {
+        sentence.push(ch);
+        if matches!(ch, '.' | '!' | '?') {
+            let trimmed = sentence.trim();
+            if !trimmed.is_empty() {
+                if current.is_empty() {
+                    current.push_str(trimmed);
+                } else if current.chars().count() + 1 + trimmed.chars().count() <= max_chars {
+                    current.push(' ');
+                    current.push_str(trimmed);
+                } else {
+                    chunks.push(std::mem::take(&mut current));
+                    current.push_str(trimmed);
+                }
+            }
+            sentence.clear();
+        }
+    }
+    let rem = sentence.trim();
+    if !rem.is_empty() {
+        if current.is_empty() {
+            current.push_str(rem);
+        } else if current.chars().count() + 1 + rem.chars().count() <= max_chars {
+            current.push(' ');
+            current.push_str(rem);
+        } else {
+            chunks.push(std::mem::take(&mut current));
+            current.push_str(rem);
+        }
+    }
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+    Ok(chunks)
+}
+
+/// Lightweight TF-IDF vectorizer (`sklearn.feature_extraction.text.TfidfVectorizer`).
+#[derive(Debug, Clone)]
+pub struct TfidfVectorizer {
+    pub vocab: HashMap<String, usize>,
+    pub idf: Vec<f64>,
+}
+
+impl TfidfVectorizer {
+    pub fn fit(docs: &[&str]) -> Result<Self> {
+        if docs.is_empty() {
+            return Err(KalmarError::EmptyInput("docs"));
+        }
+        let mut df_map: HashMap<String, usize> = HashMap::new();
+        for doc in docs {
+            let mut seen = std::collections::HashSet::new();
+            for tok in tokenize(doc) {
+                if seen.insert(tok.clone()) {
+                    *df_map.entry(tok).or_insert(0) += 1;
+                }
+            }
+        }
+        let mut terms: Vec<String> = df_map.keys().cloned().collect();
+        terms.sort();
+        let n = docs.len() as f64;
+        let mut vocab = HashMap::with_capacity(terms.len());
+        let mut idf = Vec::with_capacity(terms.len());
+        for (idx, term) in terms.into_iter().enumerate() {
+            let df = df_map[&term] as f64;
+            vocab.insert(term, idx);
+            // Smooth IDF matching scikit-learn default: ln((1 + n) / (1 + df)) + 1
+            idf.push(((1.0 + n) / (1.0 + df)).ln() + 1.0);
+        }
+        Ok(Self { vocab, idf })
+    }
+
+    /// Transforms documents into L2-normalized TF-IDF dense vectors.
+    pub fn transform(&self, docs: &[&str]) -> Vec<Vec<f64>> {
+        let v = self.vocab.len();
+        docs.iter()
+            .map(|doc| {
+                let mut vec = vec![0.0; v];
+                for tok in tokenize(doc) {
+                    if let Some(&idx) = self.vocab.get(&tok) {
+                        vec[idx] += 1.0;
+                    }
+                }
+                let mut norm_sq = 0.0;
+                for (i, val) in vec.iter_mut().enumerate() {
+                    if *val > 0.0 {
+                        *val *= self.idf[i];
+                        norm_sq += *val * *val;
+                    }
+                }
+                let norm = norm_sq.sqrt();
+                if norm > 0.0 {
+                    for val in &mut vec {
+                        *val /= norm;
+                    }
+                }
+                vec
+            })
+            .collect()
+    }
+
+    pub fn fit_transform(docs: &[&str]) -> Result<(Self, Vec<Vec<f64>>)> {
+        let vectorizer = Self::fit(docs)?;
+        let matrix = vectorizer.transform(docs);
+        Ok((vectorizer, matrix))
+    }
+}
+
+/// Bag-of-words count vectorizer (`sklearn.feature_extraction.text.CountVectorizer`).
+#[derive(Debug, Clone)]
+pub struct CountVectorizer {
+    pub vocab: HashMap<String, usize>,
+}
+
+impl CountVectorizer {
+    pub fn fit(docs: &[&str]) -> Result<Self> {
+        if docs.is_empty() {
+            return Err(KalmarError::EmptyInput("docs"));
+        }
+        let mut terms: Vec<String> = docs.iter().flat_map(|d| tokenize(d)).collect();
+        terms.sort();
+        terms.dedup();
+        let vocab = terms.into_iter().enumerate().map(|(i, t)| (t, i)).collect();
+        Ok(Self { vocab })
+    }
+
+    pub fn transform(&self, docs: &[&str]) -> Vec<Vec<usize>> {
+        let v = self.vocab.len();
+        docs.iter()
+            .map(|doc| {
+                let mut counts = vec![0usize; v];
+                for tok in tokenize(doc) {
+                    if let Some(&idx) = self.vocab.get(&tok) {
+                        counts[idx] += 1;
+                    }
+                }
+                counts
+            })
+            .collect()
+    }
+
+    pub fn fit_transform(docs: &[&str]) -> Result<(Self, Vec<Vec<usize>>)> {
+        let vectorizer = Self::fit(docs)?;
+        let matrix = vectorizer.transform(docs);
+        Ok((vectorizer, matrix))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,5 +376,28 @@ mod tests {
         let top = cosine_top_k(&[1.0, 0.0], &[&[0.0, 1.0], &[1.0, 0.0]], 1).unwrap();
         assert_eq!(top[0].0, 1);
         assert!((top[0].1 - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn tfidf_stopwords_ngrams_and_sentence_chunker() {
+        let toks = tokenize("The quick brown fox");
+        let filtered = remove_stopwords(&toks, &["the"]);
+        assert_eq!(filtered, vec!["quick", "brown", "fox"]);
+        assert_eq!(ngrams(&filtered, 2), vec!["quick brown", "brown fox"]);
+
+        let chunks = sentence_chunker("Hello world. Rust is fast! End.", 20).unwrap();
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[0], "Hello world.");
+
+        let (vec, mat) = TfidfVectorizer::fit_transform(&["rust ml", "python ml"]).unwrap();
+        assert_eq!(vec.vocab.len(), 3);
+        assert_eq!(mat.len(), 2);
+        let norm0: f64 = mat[0].iter().map(|v| v * v).sum::<f64>().sqrt();
+        assert!((norm0 - 1.0).abs() < 1e-12);
+
+        let (cv, counts) = CountVectorizer::fit_transform(&["rust rust ml", "python ml"]).unwrap();
+        assert_eq!(cv.vocab.len(), 3);
+        assert_eq!(counts[0][cv.vocab["rust"]], 2);
+        assert_eq!(counts[1][cv.vocab["python"]], 1);
     }
 }

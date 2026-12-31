@@ -171,6 +171,63 @@ where
         .collect()
 }
 
+/// Computes exact Shapley values for an `instance` against a `baseline` reference vector.
+///
+/// Intended for small feature counts (`m <= 12`, since it evaluates `2^m` coalitions).
+/// For each feature `i`, returns its marginal contribution averaged over all subsets.
+///
+/// # Examples
+/// ```
+/// use kalmar_xai::kernel_shap;
+/// let phi = kernel_shap(&[2.0, 3.0], &[0.0, 0.0], |rows| {
+///     rows.iter().map(|r| 2.0 * r[0] + 5.0 * r[1]).collect()
+/// });
+/// assert!((phi[0] - 4.0).abs() < 1e-10);
+/// assert!((phi[1] - 15.0).abs() < 1e-10);
+/// ```
+pub fn kernel_shap<P>(instance: &[f64], baseline: &[f64], predict_fn: P) -> Vec<f64>
+where
+    P: Fn(&[Vec<f64>]) -> Vec<f64>,
+{
+    let m = instance.len();
+    if m == 0 || baseline.len() != m {
+        return Vec::new();
+    }
+    let n_masks = 1usize << m;
+    let mut coalitions = Vec::with_capacity(n_masks);
+    for mask in 0..n_masks {
+        let mut row = Vec::with_capacity(m);
+        for i in 0..m {
+            if (mask & (1 << i)) != 0 {
+                row.push(instance[i]);
+            } else {
+                row.push(baseline[i]);
+            }
+        }
+        coalitions.push(row);
+    }
+    let preds = predict_fn(&coalitions);
+
+    let mut fact = vec![1.0_f64; m + 1];
+    for i in 1..=m {
+        fact[i] = fact[i - 1] * i as f64;
+    }
+
+    let mut phi = vec![0.0_f64; m];
+    for (i, phi_i) in phi.iter_mut().enumerate().take(m) {
+        let bit = 1usize << i;
+        for mask in 0..n_masks {
+            if (mask & bit) != 0 {
+                continue;
+            }
+            let s = mask.count_ones() as usize;
+            let weight = fact[s] * fact[m - s - 1] / fact[m];
+            *phi_i += weight * (preds[mask | bit] - preds[mask]);
+        }
+    }
+    phi
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,5 +275,15 @@ mod tests {
         assert!((res.pdp[2] - 9.0).abs() < 1e-12);
         // Row 0 ICE: 3*x0 + 2
         assert!((res.ice[0][2] - 8.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn kernel_shap_exact_for_linear_additive_model() {
+        // f(x) = 2*x0 + 5*x1, baseline = [0, 0], instance = [3, 4] -> f = 26
+        let predict = |rows: &[Vec<f64>]| rows.iter().map(|r| 2.0 * r[0] + 5.0 * r[1]).collect();
+        let phi = kernel_shap(&[3.0, 4.0], &[0.0, 0.0], predict);
+        assert_eq!(phi.len(), 2);
+        assert!((phi[0] - 6.0).abs() < 1e-10);
+        assert!((phi[1] - 20.0).abs() < 1e-10);
     }
 }
