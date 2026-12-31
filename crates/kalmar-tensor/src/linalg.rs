@@ -1,0 +1,196 @@
+//! Dense linear algebra helpers (`numpy.linalg` / `scipy.linalg` style):
+//! - [`solve_linear`]: solves `A x = b` via Gaussian elimination with partial pivoting
+//! - [`cholesky`]: Cholesky factorization `A = L L^T` for symmetric positive-definite matrices
+//! - [`det`]: determinant via LU elimination with partial pivoting
+//! - [`frobenius_norm`]: Frobenius norm of a row-major matrix
+
+use kalmar_core::{KalmarError, Result};
+
+/// Computes the Frobenius norm `sqrt(sum(a_ij^2))` of a matrix slice.
+pub fn frobenius_norm(data: &[f64]) -> f64 {
+    data.iter().map(|v| v * v).sum::<f64>().sqrt()
+}
+
+/// Computes the trace (sum of diagonal entries) of an `n x n` row-major matrix.
+pub fn trace(a: &[f64], n: usize) -> Result<f64> {
+    if a.len() != n * n {
+        return Err(KalmarError::LengthMismatch {
+            expected: n * n,
+            got: a.len(),
+        });
+    }
+    Ok((0..n).map(|i| a[i * n + i]).sum())
+}
+
+/// Solves `A x = b` for an `n x n` row-major matrix `A` using partial pivoting.
+pub fn solve_linear(a: &[f64], b: &[f64], n: usize) -> Result<Vec<f64>> {
+    if a.len() != n * n {
+        return Err(KalmarError::LengthMismatch {
+            expected: n * n,
+            got: a.len(),
+        });
+    }
+    if b.len() != n {
+        return Err(KalmarError::LengthMismatch {
+            expected: n,
+            got: b.len(),
+        });
+    }
+    let mut m = a.to_vec();
+    let mut rhs = b.to_vec();
+
+    for col in 0..n {
+        let mut pivot_row = col;
+        let mut max_val = m[col * n + col].abs();
+        for r in (col + 1)..n {
+            let v = m[r * n + col].abs();
+            if v > max_val {
+                max_val = v;
+                pivot_row = r;
+            }
+        }
+        if max_val < 1e-15 {
+            return Err(KalmarError::InvalidParameter {
+                name: "a",
+                reason: "matrix is singular or near-singular".into(),
+            });
+        }
+        if pivot_row != col {
+            for c in col..n {
+                m.swap(col * n + c, pivot_row * n + c);
+            }
+            rhs.swap(col, pivot_row);
+        }
+        let pivot = m[col * n + col];
+        for r in (col + 1)..n {
+            let factor = m[r * n + col] / pivot;
+            m[r * n + col] = 0.0;
+            for c in (col + 1)..n {
+                m[r * n + c] -= factor * m[col * n + c];
+            }
+            rhs[r] -= factor * rhs[col];
+        }
+    }
+
+    let mut x = vec![0.0; n];
+    for i in (0..n).rev() {
+        let mut sum = rhs[i];
+        for j in (i + 1)..n {
+            sum -= m[i * n + j] * x[j];
+        }
+        x[i] = sum / m[i * n + i];
+    }
+    Ok(x)
+}
+
+/// Computes the determinant of an `n x n` row-major matrix via partial-pivot elimination.
+pub fn det(a: &[f64], n: usize) -> Result<f64> {
+    if a.len() != n * n {
+        return Err(KalmarError::LengthMismatch {
+            expected: n * n,
+            got: a.len(),
+        });
+    }
+    if n == 0 {
+        return Ok(1.0);
+    }
+    let mut m = a.to_vec();
+    let mut sign = 1.0_f64;
+
+    for col in 0..n {
+        let mut pivot_row = col;
+        let mut max_val = m[col * n + col].abs();
+        for r in (col + 1)..n {
+            let v = m[r * n + col].abs();
+            if v > max_val {
+                max_val = v;
+                pivot_row = r;
+            }
+        }
+        if max_val < 1e-15 {
+            return Ok(0.0);
+        }
+        if pivot_row != col {
+            for c in col..n {
+                m.swap(col * n + c, pivot_row * n + c);
+            }
+            sign = -sign;
+        }
+        let pivot = m[col * n + col];
+        for r in (col + 1)..n {
+            let factor = m[r * n + col] / pivot;
+            for c in (col + 1)..n {
+                m[r * n + c] -= factor * m[col * n + c];
+            }
+        }
+    }
+    let diag: f64 = (0..n).map(|i| m[i * n + i]).product();
+    Ok(sign * diag)
+}
+
+/// Cholesky decomposition `A = L L^T` for an `n x n` symmetric positive-definite matrix.
+/// Returns lower-triangular matrix `L` in row-major order.
+pub fn cholesky(a: &[f64], n: usize) -> Result<Vec<f64>> {
+    if a.len() != n * n {
+        return Err(KalmarError::LengthMismatch {
+            expected: n * n,
+            got: a.len(),
+        });
+    }
+    let mut l = vec![0.0; n * n];
+    for i in 0..n {
+        for j in 0..=i {
+            let mut sum = a[i * n + j];
+            for k in 0..j {
+                sum -= l[i * n + k] * l[j * n + k];
+            }
+            if i == j {
+                if sum <= 0.0 {
+                    return Err(KalmarError::InvalidParameter {
+                        name: "a",
+                        reason: "matrix is not positive definite".into(),
+                    });
+                }
+                l[i * n + j] = sum.sqrt();
+            } else {
+                l[i * n + j] = sum / l[j * n + j];
+            }
+        }
+    }
+    Ok(l)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn solve_linear_2x2_and_3x3() {
+        // 2x + y = 5, x + 3y = 10 -> x = 1, y = 3
+        let a = [2.0, 1.0, 1.0, 3.0];
+        let b = [5.0, 10.0];
+        let x = solve_linear(&a, &b, 2).unwrap();
+        assert!((x[0] - 1.0).abs() < 1e-12);
+        assert!((x[1] - 3.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn det_and_trace_match_exact() {
+        let a = [1.0, 2.0, 3.0, 4.0];
+        assert!((det(&a, 2).unwrap() - (-2.0)).abs() < 1e-12);
+        assert!((trace(&a, 2).unwrap() - 5.0).abs() < 1e-12);
+        assert!((frobenius_norm(&a) - 30.0_f64.sqrt()).abs() < 1e-12);
+    }
+
+    #[test]
+    fn cholesky_reconstructs_spd_matrix() {
+        // [[4, 12, -16], [12, 37, -43], [-16, -43, 98]]
+        let a = [4.0, 12.0, -16.0, 12.0, 37.0, -43.0, -16.0, -43.0, 98.0];
+        let l = cholesky(&a, 3).unwrap();
+        // L = [[2, 0, 0], [6, 1, 0], [-8, 5, 3]]
+        let expected = [2.0, 0.0, 0.0, 6.0, 1.0, 0.0, -8.0, 5.0, 3.0];
+        for (got, exp) in l.iter().zip(expected.iter()) {
+            assert!((got - exp).abs() < 1e-12);
+        }
+    }
+}
