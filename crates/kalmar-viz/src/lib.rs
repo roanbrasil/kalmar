@@ -167,6 +167,25 @@ pub fn to_standalone_html(title: &str, vega_lite_spec: &str) -> String {
     )
 }
 
+/// Builds a Vega-Lite scatter spec of residuals (`y_true - y_pred`) versus `y_pred`.
+///
+/// # Examples
+/// ```
+/// use kalmar_viz::residual_plot_spec;
+/// let spec = residual_plot_spec(&[1.0, 2.0, 3.0], &[1.1, 1.9, 3.2]).unwrap();
+/// assert!(spec.contains("Residuals"));
+/// ```
+pub fn residual_plot_spec(y_true: &[f64], y_pred: &[f64]) -> Result<String> {
+    if y_true.is_empty() || y_true.len() != y_pred.len() {
+        return Err(KalmarError::LengthMismatch {
+            expected: y_true.len(),
+            got: y_pred.len(),
+        });
+    }
+    let residuals: Vec<f64> = y_true.iter().zip(y_pred).map(|(t, p)| t - p).collect();
+    scatter("Residuals", y_pred, &residuals, "y_pred", "residual")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
