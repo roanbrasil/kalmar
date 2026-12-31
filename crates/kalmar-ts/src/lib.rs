@@ -165,7 +165,10 @@ mod tests {
 
     #[test]
     fn diff_lags_rolling_std_and_iqr_anomalies() {
-        assert_eq!(diff(&[1.0, 3.0, 6.0, 10.0], 1).unwrap(), vec![2.0, 3.0, 4.0]);
+        assert_eq!(
+            diff(&[1.0, 3.0, 6.0, 10.0], 1).unwrap(),
+            vec![2.0, 3.0, 4.0]
+        );
         assert_eq!(
             lag_features(&[10.0, 20.0, 30.0, 40.0], 2).unwrap(),
             vec![vec![20.0, 10.0], vec![30.0, 20.0]]
@@ -173,6 +176,9 @@ mod tests {
         let rs = rolling_std(&[1.0, 1.0, 3.0, 3.0], 2).unwrap();
         assert!((rs[0] - 0.0).abs() < 1e-12);
         assert!((rs[1] - 1.0).abs() < 1e-12);
-        assert_eq!(iqr_anomalies(&[1.0, 2.0, 2.0, 3.0, 2.0, 50.0], 1.5).unwrap(), vec![5]);
+        assert_eq!(
+            iqr_anomalies(&[1.0, 2.0, 2.0, 3.0, 2.0, 50.0], 1.5).unwrap(),
+            vec![5]
+        );
     }
 }

@@ -139,7 +139,10 @@ impl Tensor {
             if t.shape.len() != rank {
                 return Err(KalmarError::InvalidParameter {
                     name: "shape",
-                    reason: format!("rank mismatch in concat: expected {rank}, got {}", t.shape.len()),
+                    reason: format!(
+                        "rank mismatch in concat: expected {rank}, got {}",
+                        t.shape.len()
+                    ),
                 });
             }
             for d in 0..rank {
@@ -967,10 +970,13 @@ impl Tensor {
     pub fn take(&self, indices: &[usize]) -> Result<Self> {
         let mut data = Vec::with_capacity(indices.len());
         for &idx in indices {
-            let &v = self.data.get(idx).ok_or_else(|| KalmarError::InvalidParameter {
-                name: "indices",
-                reason: format!("index {idx} out of bounds for len {}", self.data.len()),
-            })?;
+            let &v = self
+                .data
+                .get(idx)
+                .ok_or_else(|| KalmarError::InvalidParameter {
+                    name: "indices",
+                    reason: format!("index {idx} out of bounds for len {}", self.data.len()),
+                })?;
             data.push(v);
         }
         Ok(Self {
@@ -989,10 +995,12 @@ impl Tensor {
         }
         let mut data = self.data.clone();
         for (&idx, &val) in indices.iter().zip(values) {
-            let slot = data.get_mut(idx).ok_or_else(|| KalmarError::InvalidParameter {
-                name: "indices",
-                reason: format!("index {idx} out of bounds for len {}", self.data.len()),
-            })?;
+            let slot = data
+                .get_mut(idx)
+                .ok_or_else(|| KalmarError::InvalidParameter {
+                    name: "indices",
+                    reason: format!("index {idx} out of bounds for len {}", self.data.len()),
+                })?;
             *slot += val;
         }
         Ok(Self {
@@ -1261,8 +1269,20 @@ mod tests {
         assert_eq!(ls.argmax(), Some(4));
         assert_eq!(ls.argmin(), Some(0));
 
-        assert_eq!(Tensor::from_vec(vec![3], vec![-2.0, 0.5, 5.0]).unwrap().clamp(0.0, 1.0).data(), &[0.0, 0.5, 1.0]);
-        assert_eq!(Tensor::from_vec(vec![2], vec![-3.0, 4.0]).unwrap().abs().data(), &[3.0, 4.0]);
+        assert_eq!(
+            Tensor::from_vec(vec![3], vec![-2.0, 0.5, 5.0])
+                .unwrap()
+                .clamp(0.0, 1.0)
+                .data(),
+            &[0.0, 0.5, 1.0]
+        );
+        assert_eq!(
+            Tensor::from_vec(vec![2], vec![-3.0, 4.0])
+                .unwrap()
+                .abs()
+                .data(),
+            &[3.0, 4.0]
+        );
     }
 
     #[test]
@@ -1282,7 +1302,13 @@ mod tests {
         let x = Tensor::from_vec(vec![2], vec![2.0, -3.0]).unwrap();
         assert_eq!(x.powf(2.0).data(), &[4.0, 9.0]);
         assert_eq!(x.neg().data(), &[-2.0, 3.0]);
-        assert_eq!(Tensor::from_vec(vec![2], vec![1.4, 1.6]).unwrap().round().data(), &[1.0, 2.0]);
+        assert_eq!(
+            Tensor::from_vec(vec![2], vec![1.4, 1.6])
+                .unwrap()
+                .round()
+                .data(),
+            &[1.0, 2.0]
+        );
         assert!(x.tanh().data()[0] > 0.9);
     }
 
@@ -1297,8 +1323,16 @@ mod tests {
         assert_eq!(t.zeros_like().data(), &[0.0, 0.0, 0.0]);
         assert_eq!(t.ones_like().data(), &[1.0, 1.0, 1.0]);
         assert_eq!(Tensor::full(vec![2, 2], 7.0).data(), &[7.0, 7.0, 7.0, 7.0]);
-        assert_eq!(Tensor::from_vec(vec![2], vec![2.0, 4.0]).unwrap().recip().data(), &[0.5, 0.25]);
-        assert!((Tensor::from_vec(vec![1], vec![0.0]).unwrap().cos().data()[0] - 1.0).abs() < 1e-12);
+        assert_eq!(
+            Tensor::from_vec(vec![2], vec![2.0, 4.0])
+                .unwrap()
+                .recip()
+                .data(),
+            &[0.5, 0.25]
+        );
+        assert!(
+            (Tensor::from_vec(vec![1], vec![0.0]).unwrap().cos().data()[0] - 1.0).abs() < 1e-12
+        );
         assert!(Tensor::from_vec(vec![1], vec![0.0]).unwrap().sin().data()[0].abs() < 1e-12);
 
         let a = Tensor::from_vec(vec![3], vec![1.0, 2.0, 3.0]).unwrap();
@@ -1382,7 +1416,11 @@ mod tests {
         assert!((v.norm() - 5.0).abs() < 1e-12);
         let clipped = v.clip_norm(2.5).unwrap();
         assert!((clipped.norm() - 2.5).abs() < 1e-12);
-        assert!(v.allclose(&Tensor::from_vec(vec![2], vec![3.0, 4.0001]).unwrap(), 1e-3, 1e-3));
+        assert!(v.allclose(
+            &Tensor::from_vec(vec![2], vec![3.0, 4.0001]).unwrap(),
+            1e-3,
+            1e-3
+        ));
     }
 
     #[test]
@@ -1405,7 +1443,8 @@ mod tests {
         let y = Tensor::from_vec(vec![2], vec![10.0, 11.0]).unwrap();
         assert_eq!(x.lerp(&y, 0.5).unwrap().data(), &[5.0, 6.0]);
 
-        let messy = Tensor::from_vec(vec![3], vec![f64::NAN, f64::INFINITY, f64::NEG_INFINITY]).unwrap();
+        let messy =
+            Tensor::from_vec(vec![3], vec![f64::NAN, f64::INFINITY, f64::NEG_INFINITY]).unwrap();
         assert!(messy.any_nan());
         assert!(messy.any_inf());
         assert_eq!(messy.nan_to_num(0.0, 9.0, -9.0).data(), &[0.0, 9.0, -9.0]);

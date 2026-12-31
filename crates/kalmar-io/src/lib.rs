@@ -79,7 +79,10 @@ pub fn read_delimited_str(
     let mut lines = input.lines().filter(|l| !l.trim().is_empty());
     let headers = if has_header {
         let first = lines.next().ok_or(KalmarError::EmptyInput("delimited"))?;
-        first.split(delimiter).map(|s| s.trim().to_string()).collect()
+        first
+            .split(delimiter)
+            .map(|s| s.trim().to_string())
+            .collect()
     } else {
         Vec::new()
     };

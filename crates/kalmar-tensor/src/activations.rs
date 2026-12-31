@@ -7,7 +7,11 @@ pub fn relu(x: f64) -> f64 {
 
 /// Derivative of ReLU.
 pub fn relu_grad(x: f64) -> f64 {
-    if x > 0.0 { 1.0 } else { 0.0 }
+    if x > 0.0 {
+        1.0
+    } else {
+        0.0
+    }
 }
 
 /// ReLU6: `clamp(x, 0, 6)`.
@@ -17,12 +21,20 @@ pub fn relu6(x: f64) -> f64 {
 
 /// LeakyReLU: `x` if `x >= 0`, else `negative_slope * x`.
 pub fn leaky_relu(x: f64, negative_slope: f64) -> f64 {
-    if x >= 0.0 { x } else { negative_slope * x }
+    if x >= 0.0 {
+        x
+    } else {
+        negative_slope * x
+    }
 }
 
 /// ELU: `x` if `x > 0`, else `alpha * (exp(x) - 1)`.
 pub fn elu(x: f64, alpha: f64) -> f64 {
-    if x > 0.0 { x } else { alpha * x.exp_m1() }
+    if x > 0.0 {
+        x
+    } else {
+        alpha * x.exp_m1()
+    }
 }
 
 /// CELU: `max(0, x) + min(0, alpha * (exp(x / alpha) - 1))`.
@@ -95,7 +107,11 @@ pub fn tanhshrink(x: f64) -> f64 {
 
 /// Thresholded ReLU: `x` if `x > theta`, else `0.0`.
 pub fn thresholded_relu(x: f64, theta: f64) -> f64 {
-    if x > theta { x } else { 0.0 }
+    if x > theta {
+        x
+    } else {
+        0.0
+    }
 }
 
 /// Swish / SiLU with scaling factor `beta`: `x * sigmoid(beta * x)`.

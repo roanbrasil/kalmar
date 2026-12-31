@@ -95,7 +95,12 @@ pub fn confusion_matrix_spec(tp: usize, fp: usize, tn: usize, fn_: usize) -> Str
 }
 
 /// Generates a Vega-Lite v5 line chart specification for a learning curve (step vs metric).
-pub fn learning_curve_spec(title: &str, steps: &[f64], values: &[f64], y_label: &str) -> Result<String> {
+pub fn learning_curve_spec(
+    title: &str,
+    steps: &[f64],
+    values: &[f64],
+    y_label: &str,
+) -> Result<String> {
     if steps.is_empty() {
         return Err(KalmarError::EmptyInput("steps"));
     }

@@ -260,7 +260,10 @@ mod tests {
 
         let cmp = tracker.compare_runs(&r1, &r2).unwrap();
         assert!((cmp.metric_deltas["auc"] - 0.07).abs() < 1e-12);
-        assert_eq!(cmp.param_diffs["lr"], (Some("0.01".into()), Some("0.005".into())));
+        assert_eq!(
+            cmp.param_diffs["lr"],
+            (Some("0.01".into()), Some("0.005".into()))
+        );
         assert_eq!(cmp.param_diffs["wd"], (None, Some("0.01".into())));
     }
 }
