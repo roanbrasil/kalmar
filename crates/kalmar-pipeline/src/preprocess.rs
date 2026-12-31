@@ -424,6 +424,14 @@ mod tests {
             assert_eq!(train.len(), 4);
             assert!(test.iter().all(|t| !train.contains(t)));
         }
+
+        let le = LabelEncoder::fit(&["cat", "dog", "bird", "cat"]).unwrap();
+        let encoded = le.transform(&["dog", "bird", "cat"]).unwrap();
+        assert_eq!(encoded, vec![2, 0, 1]);
+        assert_eq!(
+            le.inverse_transform(&encoded).unwrap(),
+            vec!["dog", "bird", "cat"]
+        );
     }
 }
 
@@ -492,6 +500,54 @@ impl FrequencyEncoder {
         labels
             .iter()
             .map(|lbl| *self.frequencies.get(lbl).unwrap_or(&0.0))
+            .collect()
+    }
+}
+
+/// Encodes string class labels as contiguous integers `0..n_classes`
+/// (`sklearn.preprocessing.LabelEncoder`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabelEncoder {
+    pub classes: Vec<String>,
+}
+
+impl LabelEncoder {
+    pub fn fit(labels: &[&str]) -> Result<Self> {
+        if labels.is_empty() {
+            return Err(KalmarError::EmptyInput("labels"));
+        }
+        let mut classes: Vec<String> = labels.iter().map(|s| (*s).to_string()).collect();
+        classes.sort();
+        classes.dedup();
+        Ok(Self { classes })
+    }
+
+    pub fn transform(&self, labels: &[&str]) -> Result<Vec<usize>> {
+        labels
+            .iter()
+            .map(|lbl| {
+                self.classes.iter().position(|c| c == lbl).ok_or_else(|| {
+                    KalmarError::InvalidParameter {
+                        name: "labels",
+                        reason: format!("unseen label: {lbl}"),
+                    }
+                })
+            })
+            .collect()
+    }
+
+    pub fn inverse_transform(&self, indices: &[usize]) -> Result<Vec<String>> {
+        indices
+            .iter()
+            .map(|&idx| {
+                self.classes
+                    .get(idx)
+                    .cloned()
+                    .ok_or_else(|| KalmarError::InvalidParameter {
+                        name: "indices",
+                        reason: format!("label index out of bounds: {idx}"),
+                    })
+            })
             .collect()
     }
 }
