@@ -160,6 +160,44 @@ pub fn cholesky(a: &[f64], n: usize) -> Result<Vec<f64>> {
     Ok(l)
 }
 
+/// Returns `true` if an `n x n` row-major matrix is symmetric within `tol`.
+pub fn is_symmetric(a: &[f64], n: usize, tol: f64) -> Result<bool> {
+    if a.len() != n * n {
+        return Err(KalmarError::LengthMismatch {
+            expected: n * n,
+            got: a.len(),
+        });
+    }
+    for i in 0..n {
+        for j in (i + 1)..n {
+            if (a[i * n + j] - a[j * n + i]).abs() > tol {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// Inverts an `n x n` row-major matrix by solving `A x_j = e_j` for each column.
+pub fn inv(a: &[f64], n: usize) -> Result<Vec<f64>> {
+    if a.len() != n * n {
+        return Err(KalmarError::LengthMismatch {
+            expected: n * n,
+            got: a.len(),
+        });
+    }
+    let mut out = vec![0.0; n * n];
+    for j in 0..n {
+        let mut e = vec![0.0; n];
+        e[j] = 1.0;
+        let col = solve_linear(a, &e, n)?;
+        for i in 0..n {
+            out[i * n + j] = col[i];
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,5 +230,18 @@ mod tests {
         for (got, exp) in l.iter().zip(expected.iter()) {
             assert!((got - exp).abs() < 1e-12);
         }
+    }
+
+    #[test]
+    fn inv_and_is_symmetric() {
+        let a = [4.0, 7.0, 2.0, 6.0];
+        let a_inv = inv(&a, 2).unwrap();
+        // [[0.6, -0.7], [-0.2, 0.4]]
+        assert!((a_inv[0] - 0.6).abs() < 1e-12);
+        assert!((a_inv[1] + 0.7).abs() < 1e-12);
+        assert!((a_inv[2] + 0.2).abs() < 1e-12);
+        assert!((a_inv[3] - 0.4).abs() < 1e-12);
+        assert!(!is_symmetric(&a, 2, 1e-12).unwrap());
+        assert!(is_symmetric(&[1.0, 2.0, 2.0, 3.0], 2, 1e-12).unwrap());
     }
 }
