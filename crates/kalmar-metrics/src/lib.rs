@@ -480,6 +480,40 @@ pub fn ndcg_at_k(relevances: &[f64], k: usize) -> Result<f64> {
     Ok(if ideal == 0.0 { 0.0 } else { actual / ideal })
 }
 
+/// Mean Reciprocal Rank (MRR) across a batch of binary relevance lists.
+pub fn mean_reciprocal_rank(queries: &[&[bool]]) -> Result<f64> {
+    if queries.is_empty() {
+        return Err(KalmarError::EmptyInput("queries"));
+    }
+    let total: f64 = queries
+        .iter()
+        .map(|hits| {
+            hits.iter()
+                .position(|&h| h)
+                .map_or(0.0, |idx| 1.0 / (idx + 1) as f64)
+        })
+        .sum();
+    Ok(total / queries.len() as f64)
+}
+
+/// Fraction of queries that have at least one relevant item in the top `k`.
+pub fn hit_rate_at_k(queries: &[&[bool]], k: usize) -> Result<f64> {
+    if queries.is_empty() {
+        return Err(KalmarError::EmptyInput("queries"));
+    }
+    if k == 0 {
+        return Err(KalmarError::InvalidParameter {
+            name: "k",
+            reason: "must be >= 1".into(),
+        });
+    }
+    let hits = queries
+        .iter()
+        .filter(|q| q.iter().take(k).any(|&h| h))
+        .count();
+    Ok(hits as f64 / queries.len() as f64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -577,5 +611,18 @@ mod tests {
         assert!(mape(&y, &p, 1e-12).unwrap().abs() < 1e-12);
         assert!(smape(&y, &p, 1e-12).unwrap().abs() < 1e-12);
         assert!((explained_variance(&y, &p).unwrap() - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn mrr_and_hit_rate() {
+        let q1: &[bool] = &[false, true, false];
+        let q2: &[bool] = &[true, false, false];
+        let q3: &[bool] = &[false, false, false];
+        let mrr = mean_reciprocal_rank(&[q1, q2, q3]).unwrap();
+        assert!((mrr - 0.5).abs() < 1e-12);
+        let hr1 = hit_rate_at_k(&[q1, q2, q3], 1).unwrap();
+        assert!((hr1 - (1.0 / 3.0)).abs() < 1e-12);
+        let hr2 = hit_rate_at_k(&[q1, q2, q3], 2).unwrap();
+        assert!((hr2 - (2.0 / 3.0)).abs() < 1e-12);
     }
 }
