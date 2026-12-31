@@ -6,6 +6,35 @@
 
 use kalmar_core::{KalmarError, Result};
 
+/// Multiplies a row-major `rows x cols` matrix `a` by vector `x` of length `cols`.
+///
+/// # Examples
+/// ```
+/// use kalmar_tensor::linalg::mat_vec_mul;
+/// let y = mat_vec_mul(&[1.0, 2.0, 3.0, 4.0], 2, 2, &[1.0, 1.0]).unwrap();
+/// assert_eq!(y, vec![3.0, 7.0]);
+/// ```
+pub fn mat_vec_mul(a: &[f64], rows: usize, cols: usize, x: &[f64]) -> Result<Vec<f64>> {
+    if a.len() != rows * cols {
+        return Err(KalmarError::LengthMismatch {
+            expected: rows * cols,
+            got: a.len(),
+        });
+    }
+    if x.len() != cols {
+        return Err(KalmarError::LengthMismatch {
+            expected: cols,
+            got: x.len(),
+        });
+    }
+    let mut out = vec![0.0; rows];
+    for (r, out_r) in out.iter_mut().enumerate() {
+        let row = &a[r * cols..(r + 1) * cols];
+        *out_r = row.iter().zip(x.iter()).map(|(ai, xi)| ai * xi).sum();
+    }
+    Ok(out)
+}
+
 /// Computes the Frobenius norm `sqrt(sum(a_ij^2))` of a matrix slice.
 pub fn frobenius_norm(data: &[f64]) -> f64 {
     data.iter().map(|v| v * v).sum::<f64>().sqrt()
