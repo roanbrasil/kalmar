@@ -482,11 +482,22 @@ pub fn ndcg_at_k(relevances: &[f64], k: usize) -> Result<f64> {
             reason: "must be >= 1".into(),
         });
     }
+    if relevances.iter().any(|r| !r.is_finite() || *r < 0.0) {
+        return Err(KalmarError::InvalidParameter {
+            name: "relevances",
+            reason: "grades must be finite and nonnegative".into(),
+        });
+    }
+    // Scale both gains by 2^(-max) to avoid overflow without changing their ratio.
+    let max_grade = relevances.iter().copied().fold(0.0, f64::max);
     let dcg = |vals: &[f64]| -> f64 {
         vals.iter()
             .take(k)
             .enumerate()
-            .map(|(i, &rel)| (2.0_f64.powf(rel) - 1.0) / (i as f64 + 2.0).log2())
+            .map(|(i, &rel)| {
+                ((rel - max_grade).exp2() * -(-rel * std::f64::consts::LN_2).exp_m1())
+                    / (i as f64 + 2.0).log2()
+            })
             .sum()
     };
     let actual = dcg(relevances);
@@ -579,6 +590,17 @@ mod tests {
             assert_eq!(roc_auc(&labels, &scores).is_ok(), p.is_finite());
             assert_eq!(average_precision(&labels, &scores).is_ok(), p.is_finite());
         }
+    }
+
+    #[test]
+    fn ndcg_handles_extreme_grades() {
+        for grade in [1024.0, f64::MAX, 3.0] {
+            assert_eq!(ndcg_at_k(&[grade], 1).unwrap(), 1.0);
+        }
+        for grade in [f64::NAN, f64::INFINITY, -1.0] {
+            assert!(ndcg_at_k(&[grade], 1).is_err());
+        }
+        assert_eq!(ndcg_at_k(&[0.0], 1).unwrap(), 0.0);
     }
 
     #[test]
