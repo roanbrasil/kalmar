@@ -514,6 +514,28 @@ pub fn hit_rate_at_k(queries: &[&[bool]], k: usize) -> Result<f64> {
     Ok(hits as f64 / queries.len() as f64)
 }
 
+/// Adjusted R² accounting for `n_features` predictors (`1 - (1 - r2) * (n - 1) / (n - p - 1)`).
+///
+/// # Examples
+/// ```
+/// use kalmar_metrics::adjusted_r2;
+/// let ar2 = adjusted_r2(&[1.0, 2.0, 3.0, 4.0], &[1.0, 2.0, 3.0, 4.0], 1).unwrap();
+/// assert!((ar2 - 1.0).abs() < 1e-12);
+/// ```
+pub fn adjusted_r2(y_true: &[f64], y_pred: &[f64], n_features: usize) -> Result<f64> {
+    let n = y_true.len();
+    if n <= n_features + 1 {
+        return Err(KalmarError::InvalidParameter {
+            name: "n_features",
+            reason: "requires y_true.len() > n_features + 1".into(),
+        });
+    }
+    let r2_val = r2_score(y_true, y_pred)?;
+    let num = (1.0 - r2_val) * (n - 1) as f64;
+    let den = (n - n_features - 1) as f64;
+    Ok(1.0 - num / den)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

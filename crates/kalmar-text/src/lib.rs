@@ -345,6 +345,25 @@ impl CountVectorizer {
     }
 }
 
+/// Computes Jaccard similarity `|A ∩ B| / |A ∪ B|` between the unique tokens of two texts.
+///
+/// # Examples
+/// ```
+/// use kalmar_text::jaccard_similarity;
+/// let sim = jaccard_similarity("rust ml toolkit", "rust toolkit");
+/// assert!((sim - 2.0 / 3.0).abs() < 1e-12);
+/// ```
+pub fn jaccard_similarity(a: &str, b: &str) -> f64 {
+    let set_a: std::collections::HashSet<String> = tokenize(a).into_iter().collect();
+    let set_b: std::collections::HashSet<String> = tokenize(b).into_iter().collect();
+    if set_a.is_empty() && set_b.is_empty() {
+        return 1.0;
+    }
+    let inter = set_a.intersection(&set_b).count();
+    let union = set_a.union(&set_b).count();
+    inter as f64 / union as f64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
