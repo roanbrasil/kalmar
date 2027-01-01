@@ -347,6 +347,17 @@ pub fn outer(u: &[f64], v: &[f64]) -> Vec<f64> {
     out
 }
 
+/// Computes the rank-1 matrix approximation `sigma * u * v^T` in row-major order.
+///
+/// # Examples
+/// ```
+/// use kalmar_tensor::linalg::rank_approx_1;
+/// assert_eq!(rank_approx_1(2.0, &[1.0, 2.0], &[3.0, 4.0]), vec![6.0, 8.0, 12.0, 16.0]);
+/// ```
+pub fn rank_approx_1(sigma: f64, u: &[f64], v: &[f64]) -> Vec<f64> {
+    outer(u, v).into_iter().map(|val| sigma * val).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
