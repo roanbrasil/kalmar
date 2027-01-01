@@ -73,7 +73,29 @@ fn sq_dist(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b.iter()).map(|(x, y)| (x - y).powi(2)).sum()
 }
 
-/// K-Means clustering with deterministic first-`k` centroid initialization.
+/// Indices of the first `k` distinct rows. Repeated rows fill the rest when there are fewer.
+pub(crate) fn first_distinct_rows(x: &Matrix, k: usize) -> Vec<usize> {
+    let mut picked: Vec<usize> = Vec::with_capacity(k);
+    for r in 0..x.rows {
+        if picked.len() == k {
+            break;
+        }
+        if picked.iter().all(|&p| x.row(p) != x.row(r)) {
+            picked.push(r);
+        }
+    }
+    for r in 0..x.rows {
+        if picked.len() == k {
+            break;
+        }
+        if !picked.contains(&r) {
+            picked.push(r);
+        }
+    }
+    picked
+}
+
+/// K-Means clustering that starts from the first `k` distinct rows, so it is deterministic.
 #[derive(Debug, Clone, Copy)]
 pub struct KMeans {
     pub k: usize,
@@ -95,8 +117,12 @@ impl Estimator<Matrix, ()> for KMeans {
                 reason: "must be in 1..=x.rows".into(),
             });
         }
-        let mut centroids = x.data[..self.k * x.cols].to_vec();
-        let mut labels = vec![0usize; x.rows];
+        let mut centroids: Vec<f64> = first_distinct_rows(x, self.k)
+            .into_iter()
+            .flat_map(|r| x.row(r).to_vec())
+            .collect();
+        // No row has a cluster yet, so the first pass always leads to an update.
+        let mut labels = vec![usize::MAX; x.rows];
         for _ in 0..self.max_iters {
             let mut changed = false;
             for (r, label) in labels.iter_mut().enumerate().take(x.rows) {
@@ -242,5 +268,22 @@ mod tests {
         assert_eq!(labels[0], labels[1]);
         assert_eq!(labels[2], labels[3]);
         assert_ne!(labels[0], labels[2]);
+    }
+
+    fn kmeans(k: usize, data: &[f64]) -> Vec<f64> {
+        let x = Matrix::new(data.len(), 1, data.to_vec()).unwrap();
+        KMeans { k, max_iters: 20 }
+            .fit(&x, &())
+            .unwrap()
+            .centroids
+            .data
+    }
+
+    #[test]
+    fn kmeans_updates_centroids_before_it_converges() {
+        assert_eq!(kmeans(1, &[0.0, 10.0, 20.0]), [10.0]);
+        assert_eq!(kmeans(2, &[0.0, 0.0, 10.0, 10.0]), [0.0, 10.0]);
+        // Fewer distinct rows than clusters still gives `k` centroids.
+        assert_eq!(kmeans(3, &[1.0, 1.0, 2.0]), [1.0, 2.0, 1.0]);
     }
 }

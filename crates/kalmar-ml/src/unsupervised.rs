@@ -79,10 +79,76 @@ impl DBSCAN {
     }
 }
 
-/// Principal Component Analysis (`sklearn.decomposition.PCA`) using power iteration.
+/// Eigenvalues and unit eigenvectors of a symmetric `d x d` matrix, by the cyclic Jacobi method.
+/// `None` when it does not converge in `max_sweeps` or the matrix is not finite.
+fn symmetric_eigen(mut a: Vec<f64>, d: usize, max_sweeps: usize) -> Option<Vec<(f64, Vec<f64>)>> {
+    // Scaling keeps the squares below from overflowing or vanishing.
+    let scale = a.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+    if a.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    if scale > 0.0 {
+        a.iter_mut().for_each(|v| *v /= scale);
+    }
+    // Row `i` of `vectors` becomes the eigenvector of the eigenvalue at `(i, i)`.
+    let mut vectors = vec![0.0; d * d];
+    for i in 0..d {
+        vectors[i * d + i] = 1.0;
+    }
+    let total: f64 = a.iter().map(|v| v * v).sum();
+    let limit = total * (f64::EPSILON * d as f64).powi(2);
+    let mut sweeps = 0;
+    loop {
+        let off: f64 = (0..d)
+            .flat_map(|i| (0..d).filter(move |&j| j != i).map(move |j| (i, j)))
+            .map(|(i, j)| a[i * d + j].powi(2))
+            .sum();
+        if off <= limit {
+            break;
+        }
+        if sweeps == max_sweeps {
+            return None;
+        }
+        sweeps += 1;
+        for p in 0..d {
+            for q in p + 1..d {
+                let apq = a[p * d + q];
+                if apq == 0.0 {
+                    continue;
+                }
+                let theta = (a[q * d + q] - a[p * d + p]) / (2.0 * apq);
+                let t = theta.signum() / (theta.abs() + theta.hypot(1.0));
+                let c = 1.0 / t.hypot(1.0);
+                let s = t * c;
+                for k in 0..d {
+                    let (x, y) = (a[k * d + p], a[k * d + q]);
+                    a[k * d + p] = c * x - s * y;
+                    a[k * d + q] = s * x + c * y;
+                }
+                for m in [&mut a, &mut vectors] {
+                    for k in 0..d {
+                        let (x, y) = (m[p * d + k], m[q * d + k]);
+                        m[p * d + k] = c * x - s * y;
+                        m[q * d + k] = s * x + c * y;
+                    }
+                }
+            }
+        }
+    }
+    Some(
+        (0..d)
+            .map(|i| (a[i * d + i] * scale, vectors[i * d..(i + 1) * d].to_vec()))
+            .collect(),
+    )
+}
+
+/// Principal Component Analysis (`sklearn.decomposition.PCA`) from the eigenvectors of the
+/// covariance matrix. Components are orthonormal and ordered by explained variance, and the entry
+/// with the largest magnitude is positive in each one.
 #[derive(Debug, Clone, Copy)]
 pub struct PCA {
     pub n_components: usize,
+    /// Limit for the sweeps of the eigenvalue solver. It usually needs fewer than 15.
     pub max_iters: usize,
 }
 
@@ -144,47 +210,29 @@ impl Estimator<Matrix, ()> for PCA {
             *v /= denom;
         }
 
-        let mut components = Vec::with_capacity(self.n_components);
-        for comp_idx in 0..self.n_components {
-            let mut v: Vec<f64> = (0..d)
-                .map(|i| if i == comp_idx % d { 1.0 } else { 0.1 })
-                .collect();
-            let norm = v.iter().map(|a| a * a).sum::<f64>().sqrt();
-            for a in &mut v {
-                *a /= norm;
+        let mut pairs = symmetric_eigen(cov, d, self.max_iters).ok_or_else(|| {
+            KalmarError::InvalidParameter {
+                name: "x",
+                reason: format!(
+                    "the covariance is not finite, or the solver needs more than {} sweeps",
+                    self.max_iters
+                ),
             }
-            for _ in 0..self.max_iters {
-                let mut nv = vec![0.0; d];
-                for i in 0..d {
-                    for j in 0..d {
-                        nv[i] += cov[i * d + j] * v[j];
-                    }
+        })?;
+        pairs.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let components = pairs
+            .into_iter()
+            .take(self.n_components)
+            .map(|(_, mut v)| {
+                let largest = v
+                    .iter()
+                    .fold(0.0_f64, |m, &a| if a.abs() > m.abs() { a } else { m });
+                if largest < 0.0 {
+                    v.iter_mut().for_each(|a| *a = -*a);
                 }
-                let nnorm = nv.iter().map(|a| a * a).sum::<f64>().sqrt();
-                if nnorm == 0.0 {
-                    break;
-                }
-                for a in &mut nv {
-                    *a /= nnorm;
-                }
-                v = nv;
-            }
-            // Deflate covariance matrix by eigenvalue * v * v^T.
-            let mut lambda = 0.0;
-            for i in 0..d {
-                let mut row_dot = 0.0;
-                for j in 0..d {
-                    row_dot += cov[i * d + j] * v[j];
-                }
-                lambda += v[i] * row_dot;
-            }
-            for i in 0..d {
-                for j in 0..d {
-                    cov[i * d + j] -= lambda * v[i] * v[j];
-                }
-            }
-            components.push(v);
-        }
+                v
+            })
+            .collect();
 
         Ok(FittedPCA { mean, components })
     }
@@ -245,5 +293,86 @@ mod tests {
         let projected = pca.transform(&x).unwrap();
         assert_eq!(projected.rows, 4);
         assert_eq!(projected.cols, 1);
+    }
+
+    fn dot(a: &[f64], b: &[f64]) -> f64 {
+        a.iter().zip(b).map(|(x, y)| x * y).sum()
+    }
+
+    /// Fits all components, checks that they are orthonormal and that the variances fall.
+    fn check_pca(x: &Matrix) -> FittedPCA {
+        let pca = PCA::new(x.cols).fit(x, &()).unwrap();
+        for (i, a) in pca.components.iter().enumerate() {
+            for (j, b) in pca.components.iter().enumerate() {
+                let expected = f64::from(u8::from(i == j));
+                assert!((dot(a, b) - expected).abs() < 1e-8, "{i} {j}");
+            }
+        }
+        let scores = pca.transform(x).unwrap();
+        let variances: Vec<f64> = (0..x.cols)
+            .map(|c| (0..x.rows).map(|r| scores.row(r)[c].powi(2)).sum())
+            .collect();
+        for w in variances.windows(2) {
+            assert!(w[0] >= w[1] - 1e-9 * variances[0], "{variances:?}");
+        }
+        pca
+    }
+
+    #[test]
+    fn pca_components_are_orthonormal_for_data_of_rank_one() {
+        let x = Matrix::new(4, 2, vec![1.0, 2.0, 2.0, 4.0, 3.0, 6.0, 4.0, 8.0]).unwrap();
+        let pca = check_pca(&x);
+        // scikit-learn: [0.4472136, 0.89442719] and [0.89442719, -0.4472136], up to sign.
+        assert!((pca.components[0][1] - 0.8944271909999159).abs() < 1e-12);
+        assert!((pca.components[1][0] - 0.8944271909999159).abs() < 1e-12);
+        assert!((pca.components[1][1] + 0.4472135954999579).abs() < 1e-12);
+        let scores = pca.transform(&x).unwrap();
+        assert!((0..4).all(|r| scores.row(r)[1].abs() < 1e-12));
+    }
+
+    #[test]
+    fn pca_finds_the_dominant_direction_among_one_hot_columns() {
+        let mut data = Vec::new();
+        for i in 0..8 {
+            data.push(if i % 2 == 0 { -0.1 } else { 0.1 });
+            data.extend(if i / 2 % 2 == 0 {
+                [0.0, 1.0]
+            } else {
+                [1.0, 0.0]
+            });
+        }
+        let first = &check_pca(&Matrix::new(8, 3, data).unwrap()).components[0];
+        assert!(first[0].abs() < 1e-12);
+        assert!((first[1].abs() - 0.5_f64.sqrt()).abs() < 1e-12);
+        assert!((first[1] + first[2]).abs() < 1e-12);
+    }
+
+    #[test]
+    fn pca_handles_many_features_and_rejects_what_it_cannot_solve() {
+        let mut seed = 7_u64;
+        let mut next = || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 33) as f64 / f64::from(1_u32 << 31) - 0.5
+        };
+        let data: Vec<f64> = (0..40 * 25)
+            .map(|i| next() * f64::from(i % 25 + 1))
+            .collect();
+        let x = Matrix::new(40, 25, data).unwrap();
+        check_pca(&x);
+        // Values whose squares almost underflow.
+        let tiny: Vec<f64> = x.data.iter().map(|v| v * 1e-120).collect();
+        PCA::new(3)
+            .fit(&Matrix::new(40, 25, tiny).unwrap(), &())
+            .unwrap();
+        // A constant matrix has no variance at all.
+        check_pca(&Matrix::new(3, 2, vec![1.0; 6]).unwrap());
+
+        let hasty = PCA {
+            n_components: 1,
+            max_iters: 1,
+        };
+        assert!(hasty.fit(&x, &()).is_err());
+        let bad = Matrix::new(2, 1, vec![1.0, f64::NAN]).unwrap();
+        assert!(PCA::new(1).fit(&bad, &()).is_err());
     }
 }

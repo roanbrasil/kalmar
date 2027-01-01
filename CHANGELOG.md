@@ -4,6 +4,14 @@ All crates in this repository share one version number.
 
 ## Unreleased
 
+- `KMeans` updates its centroids before it can stop, and `KMeans` and `GaussianMixture` start from the first distinct rows. Data that begins with repeated rows, or `k = 1`, gave wrong clusters.
+- `PCA` uses a direct symmetric eigenvalue solver. Components are orthonormal and ordered by variance, and the largest entry of each one is positive, so signs can differ from earlier versions. `max_iters` now limits the sweeps of the solver.
+- `Lasso` and `ElasticNet` return an error when the fit diverges instead of a model that predicts `NaN`.
+- `from_npy_bytes` loads arrays in Fortran order correctly. The values were in the wrong places before.
+- `StratifiedKFold` balances the sizes of the folds and returns an error when every class has fewer rows than folds. **Fold assignments change** for the same labels.
+- `StandardScaler` and `RobustScaler` only center a column without spread. New values in such a column are no longer 0 or huge.
+- `Tracker::best_run` ignores runs whose metric is `NaN`, and `Tracker::leaderboard` lists them last.
+
 - Optional CUDA 13 support in kalmar-llm keeps FP32 projection weights on one GPU and runs linear layers with cuBLAS.
 
 - Rustbook streams local dense Llama, Qwen2 and Qwen3 completions with a Rust CPU decoder, incremental SafeTensors reads and cancellation.

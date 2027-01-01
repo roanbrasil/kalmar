@@ -35,7 +35,23 @@ pub fn to_npy_bytes(tensor: &Tensor) -> Vec<u8> {
     out
 }
 
-/// Deserializes a C-contiguous `f64` (`<f8`) NumPy `.npy` v1.0 byte slice into a [`Tensor`].
+/// Moves values stored in Fortran order (first index fastest) to C order (last index fastest).
+fn fortran_to_c(shape: &[usize], data: &[f64]) -> Vec<f64> {
+    (0..data.len())
+        .map(|i| {
+            let (mut rest, mut source, mut stride) = (i, 0, data.len());
+            for &dim in shape.iter().rev() {
+                stride /= dim;
+                source += rest % dim * stride;
+                rest /= dim;
+            }
+            data[source]
+        })
+        .collect()
+}
+
+/// Deserializes an `f64` (`<f8`) NumPy `.npy` v1.0 byte slice into a [`Tensor`]. Arrays in Fortran
+/// order are converted to C order.
 pub fn from_npy_bytes(bytes: &[u8]) -> Result<Tensor> {
     if bytes.len() < 10 || &bytes[..6] != NPY_MAGIC {
         return Err(KalmarError::InvalidParameter {
@@ -68,6 +84,16 @@ pub fn from_npy_bytes(bytes: &[u8]) -> Result<Tensor> {
             reason: "only little-endian f64 ('<f8') is currently supported".into(),
         });
     }
+    let fortran_order = match header.split_once("'fortran_order':") {
+        Some((_, v)) if v.trim_start().starts_with("True") => true,
+        Some((_, v)) if v.trim_start().starts_with("False") => false,
+        _ => {
+            return Err(KalmarError::InvalidParameter {
+                name: "npy",
+                reason: "missing or invalid 'fortran_order' field in header".into(),
+            });
+        }
+    };
     let shape_key = header
         .find("'shape':")
         .ok_or_else(|| KalmarError::InvalidParameter {
@@ -115,7 +141,12 @@ pub fn from_npy_bytes(bytes: &[u8]) -> Result<Tensor> {
         .iter()
         .map(|&c| f64::from_le_bytes(c))
         .collect();
-    Tensor::from_vec(shape, data)
+    let tensor = Tensor::from_vec(shape, data)?;
+    if fortran_order {
+        let data = fortran_to_c(tensor.shape(), tensor.data());
+        return Tensor::from_vec(tensor.shape().to_vec(), data);
+    }
+    Ok(tensor)
 }
 
 #[cfg(test)]
@@ -129,5 +160,32 @@ mod tests {
         assert_eq!(&bytes[..6], NPY_MAGIC);
         let back = from_npy_bytes(&bytes).unwrap();
         assert_eq!(back, t);
+    }
+
+    /// Files written by `np.save`, in Fortran order (`f_*`) and in C order (`c_*`).
+    #[test]
+    fn npy_files_from_numpy_load_in_both_orders() {
+        let expected = Tensor::from_vec(vec![2, 3], vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();
+        let f2 = include_bytes!("../tests/data/f_2d.npy");
+        assert_eq!(from_npy_bytes(f2).unwrap(), expected);
+        let c2 = include_bytes!("../tests/data/c_2d.npy");
+        assert_eq!(from_npy_bytes(c2).unwrap(), expected);
+        let f3 = from_npy_bytes(include_bytes!("../tests/data/f_3d.npy")).unwrap();
+        let counted = (0..24).map(f64::from).collect();
+        assert_eq!(f3, Tensor::from_vec(vec![2, 3, 4], counted).unwrap());
+    }
+
+    #[test]
+    fn npy_requires_a_valid_fortran_order() {
+        let good = to_npy_bytes(&Tensor::zeros(vec![2]));
+        for (from, to) in [("False", "Maybe"), ("fortran_order", "fortran_ardor")] {
+            let at = good
+                .windows(from.len())
+                .position(|w| w == from.as_bytes())
+                .unwrap();
+            let mut bad = good.clone();
+            bad[at..at + to.len()].copy_from_slice(to.as_bytes());
+            assert!(from_npy_bytes(&bad).is_err(), "{to}");
+        }
     }
 }

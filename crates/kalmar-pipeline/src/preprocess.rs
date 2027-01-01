@@ -80,7 +80,8 @@ impl OneHotEncoder {
     }
 }
 
-/// Stratified K-Fold splitter preserving class proportions across folds.
+/// Stratified K-Fold splitter preserving class proportions across folds. The sizes of the test folds
+/// differ by at most one row, and so do the rows of each class in them.
 #[derive(Debug, Clone, Copy)]
 pub struct StratifiedKFold {
     pub n_splits: usize,
@@ -108,11 +109,16 @@ impl StratifiedKFold {
         for (i, &cls) in y.iter().enumerate() {
             by_class.entry(cls).or_default().push(i);
         }
+        if by_class.values().all(|rows| rows.len() < self.n_splits) {
+            return Err(KalmarError::InvalidParameter {
+                name: "y",
+                reason: "at least one class must have n_splits samples".into(),
+            });
+        }
+        // Each class goes on at the fold where the previous one stopped.
         let mut test_folds: Vec<Vec<usize>> = vec![Vec::new(); self.n_splits];
-        for indices in by_class.values() {
-            for (pos, &idx) in indices.iter().enumerate() {
-                test_folds[pos % self.n_splits].push(idx);
-            }
+        for (pos, &idx) in by_class.values().flatten().enumerate() {
+            test_folds[pos % self.n_splits].push(idx);
         }
         let mut out = Vec::with_capacity(self.n_splits);
         for test in test_folds {
@@ -132,6 +138,7 @@ fn percentile_sorted(sorted: &[f64], q: f64) -> f64 {
 }
 
 /// Scales features using the median and interquartile range (`sklearn.preprocessing.RobustScaler`).
+/// A column whose range is 0 is only centered.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RobustScaler {
     pub medians: Vec<f64>,
@@ -169,11 +176,8 @@ impl RobustScaler {
             let row = x.row(r);
             for c in 0..x.cols {
                 let scale = self.iqrs[c];
-                data.push(if scale == 0.0 {
-                    0.0
-                } else {
-                    (row[c] - self.medians[c]) / scale
-                });
+                let scale = if scale == 0.0 { 1.0 } else { scale };
+                data.push((row[c] - self.medians[c]) / scale);
             }
         }
         Matrix::new(x.rows, x.cols, data)
@@ -400,6 +404,38 @@ mod tests {
         assert_eq!(train.len(), 8);
         assert_eq!(test.len(), 2);
         assert_eq!(train.len() + test.len(), 10);
+    }
+
+    #[test]
+    fn stratified_kfold_balances_folds_and_rejects_small_classes() {
+        let labels = |classes: usize, rows: usize| -> Vec<usize> {
+            (0..classes * rows).map(|i| i % classes).collect()
+        };
+        assert!(StratifiedKFold::new(2)
+            .unwrap()
+            .split(&labels(4, 1))
+            .is_err());
+        assert!(StratifiedKFold::new(5)
+            .unwrap()
+            .split(&labels(10, 3))
+            .is_err());
+
+        let y = labels(10, 6);
+        for (train, test) in StratifiedKFold::new(5).unwrap().split(&y).unwrap() {
+            assert_eq!((train.len(), test.len()), (48, 12));
+            for class in 0..10 {
+                let n = test.iter().filter(|&&i| y[i] == class).count();
+                assert!((1..=2).contains(&n), "class {class}: {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn robust_scaler_keeps_a_column_with_one_dominant_value() {
+        let data = vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 5.0, 100.0];
+        let x = Matrix::new(10, 1, data.clone()).unwrap();
+        let scaled = RobustScaler::fit(&x).unwrap().transform(&x).unwrap();
+        assert_eq!(scaled.data, data);
     }
 
     #[test]

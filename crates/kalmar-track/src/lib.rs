@@ -77,16 +77,17 @@ impl Tracker {
         self.runs.iter().find(|r| r.id == run_id)
     }
 
-    /// Return the run in `experiment` with the highest value for `metric`.
+    /// Return the run in `experiment` with the highest value for `metric`. Runs whose value is `NaN`
+    /// are ignored, infinities count as ordinary values and the latest run wins a tie.
     pub fn best_run(&self, experiment: &str, metric: &str) -> Option<&Run> {
         self.runs
             .iter()
-            .filter(|r| r.experiment == experiment && r.metrics.contains_key(metric))
-            .max_by(|a, b| {
-                a.metrics[metric]
-                    .partial_cmp(&b.metrics[metric])
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            })
+            .filter(|r| r.experiment == experiment)
+            .filter_map(|r| Some((r, *r.metrics.get(metric)?)))
+            .filter(|(_, value)| !value.is_nan())
+            // Adding 0.0 turns -0.0 into 0.0, so both zeros tie.
+            .max_by(|(_, a), (_, b)| (a + 0.0).total_cmp(&(b + 0.0)))
+            .map(|(r, _)| r)
     }
 
     /// Register a model version pointing at `run_id`.
@@ -245,12 +246,13 @@ impl Tracker {
             .filter(|r| r.experiment == experiment && r.metrics.contains_key(metric))
             .collect();
         ranked.sort_by(|a, b| {
-            let ord = a.metrics[metric].total_cmp(&b.metrics[metric]);
-            if descending {
-                ord.reverse()
+            let (a, b) = (a.metrics[metric], b.metrics[metric]);
+            let ord = if descending {
+                b.total_cmp(&a)
             } else {
-                ord
-            }
+                a.total_cmp(&b)
+            };
+            a.is_nan().cmp(&b.is_nan()).then(ord)
         });
         ranked
     }
@@ -384,6 +386,28 @@ mod tests {
     }
 
     #[test]
+    fn best_run_ignores_nan_wherever_it_is() {
+        let best = |values: &[f64]| {
+            let mut tracker = Tracker::new();
+            for &v in values {
+                let id = tracker.start_run("e");
+                tracker.log_metric(&id, "auc", v);
+            }
+            tracker.best_run("e", "auc").map(|r| r.metrics["auc"])
+        };
+        let nan = f64::NAN;
+        for values in [[nan, 0.9, 0.1], [0.9, nan, 0.1], [0.1, 0.9, nan]] {
+            assert_eq!(best(&values), Some(0.9), "{values:?}");
+        }
+        assert_eq!(best(&[0.9, 0.5, -nan]), Some(0.9));
+        assert_eq!(best(&[nan]), None);
+        assert_eq!(
+            best(&[f64::NEG_INFINITY, 0.5, f64::INFINITY]),
+            Some(f64::INFINITY)
+        );
+    }
+
+    #[test]
     fn leaderboard_sorts_runs_by_metric() {
         let mut tracker = Tracker::new();
         let r1 = tracker.start_run("exp");
@@ -399,5 +423,15 @@ mod tests {
 
         let desc = tracker.leaderboard("exp", "loss", true);
         assert_eq!(desc[0].id, r3);
+
+        let r4 = tracker.start_run("exp");
+        tracker.log_metric(&r4, "loss", f64::NAN);
+        let r5 = tracker.start_run("exp");
+        tracker.log_metric(&r5, "loss", -f64::NAN);
+        for descending in [false, true] {
+            let ranked = tracker.leaderboard("exp", "loss", descending);
+            assert_eq!(ranked.len(), 5);
+            assert!(ranked[3..].iter().all(|r| r.metrics["loss"].is_nan()));
+        }
     }
 }
