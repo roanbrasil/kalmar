@@ -273,6 +273,29 @@ pub fn minmax_normalize(xs: &[f64]) -> Result<Vec<f64>> {
     Ok(xs.iter().map(|&v| (v - min) / span).collect())
 }
 
+/// Standardizes values to zero mean and unit population standard deviation.
+/// Returns all zeros if the standard deviation is zero.
+///
+/// # Examples
+/// ```
+/// use kalmar_stats::math::z_normalize;
+/// let z = z_normalize(&[1.0, 2.0, 3.0]).unwrap();
+/// assert!((z[1]).abs() < 1e-12);
+/// assert!((z[0] + z[2]).abs() < 1e-12);
+/// ```
+pub fn z_normalize(xs: &[f64]) -> Result<Vec<f64>> {
+    if xs.is_empty() {
+        return Err(KalmarError::EmptyInput("xs"));
+    }
+    let m = mean(xs)?;
+    let var = xs.iter().map(|&v| (v - m).powi(2)).sum::<f64>() / xs.len() as f64;
+    let std = var.sqrt();
+    if std == 0.0 {
+        return Ok(vec![0.0; xs.len()]);
+    }
+    Ok(xs.iter().map(|&v| (v - m) / std).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
