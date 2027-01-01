@@ -289,6 +289,47 @@ pub fn qr_decompose(a: &[f64], m: usize, n: usize) -> Result<(Vec<f64>, Vec<f64>
     Ok((q, r))
 }
 
+/// Estimates the dominant eigenvalue and unit eigenvector of an `n x n` row-major matrix
+/// using power iteration.
+///
+/// # Examples
+/// ```
+/// use kalmar_tensor::linalg::power_iteration;
+/// let (val, vec) = power_iteration(&[2.0, 0.0, 0.0, 5.0], 2, 50).unwrap();
+/// assert!((val - 5.0).abs() < 1e-6);
+/// assert!(vec[1].abs() > 0.999);
+/// ```
+pub fn power_iteration(a: &[f64], n: usize, max_iters: usize) -> Result<(f64, Vec<f64>)> {
+    if a.len() != n * n {
+        return Err(KalmarError::LengthMismatch {
+            expected: n * n,
+            got: a.len(),
+        });
+    }
+    if n == 0 || max_iters == 0 {
+        return Err(KalmarError::InvalidParameter {
+            name: "n/max_iters",
+            reason: "must be >= 1".into(),
+        });
+    }
+    let mut v: Vec<f64> = (0..n).map(|i| 1.0 + i as f64 * 0.1).collect();
+    let norm0 = frobenius_norm(&v);
+    for vi in &mut v {
+        *vi /= norm0;
+    }
+    let mut eigenvalue = 0.0;
+    for _ in 0..max_iters {
+        let w = mat_vec_mul(a, n, n, &v)?;
+        let norm = frobenius_norm(&w);
+        if norm < 1e-15 {
+            return Ok((0.0, v));
+        }
+        eigenvalue = v.iter().zip(w.iter()).map(|(vi, wi)| vi * wi).sum();
+        v = w.into_iter().map(|wi| wi / norm).collect();
+    }
+    Ok((eigenvalue, v))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
