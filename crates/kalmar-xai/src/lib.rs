@@ -228,6 +228,58 @@ where
     phi
 }
 
+/// Approximates Shapley values using deterministic random permutation sampling.
+///
+/// Scales linearly with `n_samples * m`, making it practical when `m > 12`
+/// (where exact [`kernel_shap`] becomes intractable).
+///
+/// # Examples
+/// ```
+/// use kalmar_xai::kernel_shap_sampled;
+/// let phi = kernel_shap_sampled(&[2.0, 3.0], &[0.0, 0.0], 64, 42, |rows| {
+///     rows.iter().map(|r| 2.0 * r[0] + 5.0 * r[1]).collect()
+/// });
+/// assert!((phi[0] - 4.0).abs() < 1e-10);
+/// assert!((phi[1] - 15.0).abs() < 1e-10);
+/// ```
+pub fn kernel_shap_sampled<P>(
+    instance: &[f64],
+    baseline: &[f64],
+    n_samples: usize,
+    seed: u64,
+    predict_fn: P,
+) -> Vec<f64>
+where
+    P: Fn(&[Vec<f64>]) -> Vec<f64>,
+{
+    let m = instance.len();
+    if m == 0 || baseline.len() != m || n_samples == 0 {
+        return Vec::new();
+    }
+    let mut rng = Rng::new(seed);
+    let mut order: Vec<usize> = (0..m).collect();
+    let mut phi = vec![0.0_f64; m];
+
+    for _ in 0..n_samples {
+        rng.shuffle(&mut order);
+        let mut batch = Vec::with_capacity(m + 1);
+        let mut current = baseline.to_vec();
+        batch.push(current.clone());
+        for &feat in &order {
+            current[feat] = instance[feat];
+            batch.push(current.clone());
+        }
+        let preds = predict_fn(&batch);
+        for (step, &feat) in order.iter().enumerate() {
+            phi[feat] += preds[step + 1] - preds[step];
+        }
+    }
+    for v in &mut phi {
+        *v /= n_samples as f64;
+    }
+    phi
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

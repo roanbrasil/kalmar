@@ -273,6 +273,64 @@ pub fn minmax_normalize(xs: &[f64]) -> Result<Vec<f64>> {
     Ok(xs.iter().map(|&v| (v - min) / span).collect())
 }
 
+/// Standardizes values to zero mean and unit population standard deviation.
+/// Returns all zeros if the standard deviation is zero.
+///
+/// # Examples
+/// ```
+/// use kalmar_stats::math::z_normalize;
+/// let z = z_normalize(&[1.0, 2.0, 3.0]).unwrap();
+/// assert!((z[1]).abs() < 1e-12);
+/// assert!((z[0] + z[2]).abs() < 1e-12);
+/// ```
+pub fn z_normalize(xs: &[f64]) -> Result<Vec<f64>> {
+    if xs.is_empty() {
+        return Err(KalmarError::EmptyInput("xs"));
+    }
+    let m = mean(xs)?;
+    let var = xs.iter().map(|&v| (v - m).powi(2)).sum::<f64>() / xs.len() as f64;
+    let std = var.sqrt();
+    if std == 0.0 {
+        return Ok(vec![0.0; xs.len()]);
+    }
+    Ok(xs.iter().map(|&v| (v - m) / std).collect())
+}
+
+/// Computes Spearman's rank correlation coefficient (average ranks for ties).
+///
+/// # Examples
+/// ```
+/// use kalmar_stats::math::spearman_corr;
+/// let r = spearman_corr(&[1.0, 2.0, 10.0], &[3.0, 5.0, 99.0]).unwrap();
+/// assert!((r - 1.0).abs() < 1e-12);
+/// ```
+pub fn spearman_corr(x: &[f64], y: &[f64]) -> Result<f64> {
+    check_same_non_empty(x, y)?;
+    let rx = average_ranks(x);
+    let ry = average_ranks(y);
+    pearson_corr(&rx, &ry)
+}
+
+fn average_ranks(xs: &[f64]) -> Vec<f64> {
+    let n = xs.len();
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&a, &b| xs[a].total_cmp(&xs[b]));
+    let mut ranks = vec![0.0; n];
+    let mut i = 0;
+    while i < n {
+        let mut j = i + 1;
+        while j < n && (xs[order[j]] - xs[order[i]]).abs() == 0.0 {
+            j += 1;
+        }
+        let avg = (i + 1 + j) as f64 / 2.0;
+        for &idx in &order[i..j] {
+            ranks[idx] = avg;
+        }
+        i = j;
+    }
+    ranks
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

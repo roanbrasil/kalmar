@@ -199,6 +199,27 @@ pub fn pct_change(series: &[f64]) -> Result<Vec<f64>> {
     Ok(out)
 }
 
+/// Computes the seasonal difference `x[t] - x[t - period]` for `t >= period`.
+///
+/// # Examples
+/// ```
+/// use kalmar_ts::seasonal_diff;
+/// assert_eq!(seasonal_diff(&[10.0, 20.0, 12.0, 25.0], 2).unwrap(), vec![2.0, 5.0]);
+/// ```
+pub fn seasonal_diff(series: &[f64], period: usize) -> Result<Vec<f64>> {
+    if period == 0 || period >= series.len() {
+        return Err(KalmarError::InvalidParameter {
+            name: "period",
+            reason: "must be in 1..series.len()".into(),
+        });
+    }
+    Ok(series[period..]
+        .iter()
+        .zip(series.iter())
+        .map(|(curr, prev)| curr - prev)
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

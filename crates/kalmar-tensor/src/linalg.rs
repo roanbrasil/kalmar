@@ -227,6 +227,137 @@ pub fn inv(a: &[f64], n: usize) -> Result<Vec<f64>> {
     Ok(out)
 }
 
+/// Computes the thin QR decomposition `A = Q R` of an `m x n` (`m >= n`) row-major matrix
+/// using Modified Gram-Schmidt. Returns `(q, r)` with shapes `m x n` and `n x n`.
+///
+/// # Examples
+/// ```
+/// use kalmar_tensor::linalg::qr_decompose;
+/// let (q, r) = qr_decompose(&[1.0, 0.0, 0.0, 2.0], 2, 2).unwrap();
+/// assert!((q[0] - 1.0).abs() < 1e-12);
+/// assert!((r[3] - 2.0).abs() < 1e-12);
+/// ```
+pub fn qr_decompose(a: &[f64], m: usize, n: usize) -> Result<(Vec<f64>, Vec<f64>)> {
+    if a.len() != m * n {
+        return Err(KalmarError::LengthMismatch {
+            expected: m * n,
+            got: a.len(),
+        });
+    }
+    if m < n {
+        return Err(KalmarError::InvalidParameter {
+            name: "m/n",
+            reason: "thin QR requires rows >= cols".into(),
+        });
+    }
+    let mut q = vec![0.0; m * n];
+    let mut r = vec![0.0; n * n];
+    // Copy columns of A into Q
+    for i in 0..m {
+        for j in 0..n {
+            q[i * n + j] = a[i * n + j];
+        }
+    }
+    for j in 0..n {
+        let mut norm_sq = 0.0;
+        for i in 0..m {
+            let v = q[i * n + j];
+            norm_sq += v * v;
+        }
+        let norm = norm_sq.sqrt();
+        if norm < 1e-15 {
+            return Err(KalmarError::InvalidParameter {
+                name: "a",
+                reason: "matrix has linearly dependent columns".into(),
+            });
+        }
+        r[j * n + j] = norm;
+        for i in 0..m {
+            q[i * n + j] /= norm;
+        }
+        for k in (j + 1)..n {
+            let mut dot = 0.0;
+            for i in 0..m {
+                dot += q[i * n + j] * q[i * n + k];
+            }
+            r[j * n + k] = dot;
+            for i in 0..m {
+                q[i * n + k] -= dot * q[i * n + j];
+            }
+        }
+    }
+    Ok((q, r))
+}
+
+/// Estimates the dominant eigenvalue and unit eigenvector of an `n x n` row-major matrix
+/// using power iteration.
+///
+/// # Examples
+/// ```
+/// use kalmar_tensor::linalg::power_iteration;
+/// let (val, vec) = power_iteration(&[2.0, 0.0, 0.0, 5.0], 2, 50).unwrap();
+/// assert!((val - 5.0).abs() < 1e-6);
+/// assert!(vec[1].abs() > 0.999);
+/// ```
+pub fn power_iteration(a: &[f64], n: usize, max_iters: usize) -> Result<(f64, Vec<f64>)> {
+    if a.len() != n * n {
+        return Err(KalmarError::LengthMismatch {
+            expected: n * n,
+            got: a.len(),
+        });
+    }
+    if n == 0 || max_iters == 0 {
+        return Err(KalmarError::InvalidParameter {
+            name: "n/max_iters",
+            reason: "must be >= 1".into(),
+        });
+    }
+    let mut v: Vec<f64> = (0..n).map(|i| 1.0 + i as f64 * 0.1).collect();
+    let norm0 = frobenius_norm(&v);
+    for vi in &mut v {
+        *vi /= norm0;
+    }
+    let mut eigenvalue = 0.0;
+    for _ in 0..max_iters {
+        let w = mat_vec_mul(a, n, n, &v)?;
+        let norm = frobenius_norm(&w);
+        if norm < 1e-15 {
+            return Ok((0.0, v));
+        }
+        eigenvalue = v.iter().zip(w.iter()).map(|(vi, wi)| vi * wi).sum();
+        v = w.into_iter().map(|wi| wi / norm).collect();
+    }
+    Ok((eigenvalue, v))
+}
+
+/// Computes the outer product `u * v^T` as a row-major `u.len() x v.len()` matrix.
+///
+/// # Examples
+/// ```
+/// use kalmar_tensor::linalg::outer;
+/// assert_eq!(outer(&[1.0, 2.0], &[3.0, 4.0]), vec![3.0, 4.0, 6.0, 8.0]);
+/// ```
+pub fn outer(u: &[f64], v: &[f64]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(u.len() * v.len());
+    for &ui in u {
+        for &vj in v {
+            out.push(ui * vj);
+        }
+    }
+    out
+}
+
+/// Computes the rank-1 matrix approximation `sigma * u * v^T` in row-major order.
+///
+/// # Examples
+/// ```
+/// use kalmar_tensor::linalg::rank_approx_1;
+/// assert_eq!(rank_approx_1(2.0, &[1.0, 2.0], &[3.0, 4.0]), vec![6.0, 8.0, 12.0, 16.0]);
+/// ```
+pub fn rank_approx_1(sigma: f64, u: &[f64], v: &[f64]) -> Vec<f64> {
+    outer(u, v).into_iter().map(|val| sigma * val).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

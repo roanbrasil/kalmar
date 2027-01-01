@@ -186,6 +186,28 @@ pub fn residual_plot_spec(y_true: &[f64], y_pred: &[f64]) -> Result<String> {
     scatter("Residuals", y_pred, &residuals, "y_pred", "residual")
 }
 
+/// Builds a Vega-Lite boxplot spec for a single numeric distribution.
+///
+/// # Examples
+/// ```
+/// use kalmar_viz::boxplot_spec;
+/// let spec = boxplot_spec("Scores", &[1.0, 2.0, 3.0, 4.0, 5.0], "score").unwrap();
+/// assert!(spec.contains("boxplot"));
+/// ```
+pub fn boxplot_spec(title: &str, values: &[f64], field: &str) -> Result<String> {
+    if values.is_empty() {
+        return Err(KalmarError::EmptyInput("values"));
+    }
+    let rows: Vec<String> = values
+        .iter()
+        .map(|v| format!(r#"{{"{field}":{v}}}"#))
+        .collect();
+    Ok(format!(
+        r#"{{"$schema":"https://vega.github.io/schema/vega-lite/v5.json","title":"{title}","data":{{"values":[{}]}},"mark":{{"type":"boxplot"}},"encoding":{{"x":{{"field":"{field}","type":"quantitative"}}}}}}"#,
+        rows.join(","),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

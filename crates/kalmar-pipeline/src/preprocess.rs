@@ -341,6 +341,54 @@ pub fn train_test_split(
     Ok((train, test))
 }
 
+/// Applies column-wise linear transforms to selected subsets of columns
+/// (`sklearn.compose.ColumnTransformer` style).
+///
+/// # Examples
+/// ```
+/// use kalmar_core::Matrix;
+/// use kalmar_pipeline::preprocess::ColumnTransformer;
+/// let x = Matrix::new(2, 2, vec![2.0, 10.0, 4.0, 20.0]).unwrap();
+/// let ct = ColumnTransformer::new()
+///     .add_scale(&[0], 0.5)
+///     .add_scale(&[1], 0.1);
+/// let out = ct.transform(&x).unwrap();
+/// assert_eq!(out.data, vec![1.0, 1.0, 2.0, 2.0]);
+/// ```
+#[derive(Debug, Clone, Default)]
+pub struct ColumnTransformer {
+    steps: Vec<(Vec<usize>, f64)>,
+}
+
+impl ColumnTransformer {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn add_scale(mut self, cols: &[usize], factor: f64) -> Self {
+        self.steps.push((cols.to_vec(), factor));
+        self
+    }
+
+    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
+        let mut data = x.data.clone();
+        for (cols, factor) in &self.steps {
+            for &c in cols {
+                if c >= x.cols {
+                    return Err(KalmarError::InvalidParameter {
+                        name: "cols",
+                        reason: format!("column index {c} out of bounds for {} cols", x.cols),
+                    });
+                }
+                for r in 0..x.rows {
+                    data[r * x.cols + c] *= factor;
+                }
+            }
+        }
+        Matrix::new(x.rows, x.cols, data)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
