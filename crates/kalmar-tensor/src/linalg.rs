@@ -330,6 +330,23 @@ pub fn power_iteration(a: &[f64], n: usize, max_iters: usize) -> Result<(f64, Ve
     Ok((eigenvalue, v))
 }
 
+/// Computes the outer product `u * v^T` as a row-major `u.len() x v.len()` matrix.
+///
+/// # Examples
+/// ```
+/// use kalmar_tensor::linalg::outer;
+/// assert_eq!(outer(&[1.0, 2.0], &[3.0, 4.0]), vec![3.0, 4.0, 6.0, 8.0]);
+/// ```
+pub fn outer(u: &[f64], v: &[f64]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(u.len() * v.len());
+    for &ui in u {
+        for &vj in v {
+            out.push(ui * vj);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
