@@ -147,9 +147,31 @@ pub fn explained_variance(y_true: &[f64], y_pred: &[f64]) -> Result<f64> {
     Ok(1.0 - var_res / var_y)
 }
 
+fn validate_probabilities(y_true: &[bool], y_prob: &[f64]) -> Result<()> {
+    check_same_non_empty(y_true, y_prob)?;
+    if y_prob.iter().any(|p| !(0.0..=1.0).contains(p)) {
+        return Err(KalmarError::InvalidParameter {
+            name: "y_prob",
+            reason: "probabilities must be in 0.0..=1.0".into(),
+        });
+    }
+    Ok(())
+}
+
+fn validate_scores(y_true: &[bool], y_score: &[f64]) -> Result<()> {
+    check_same_non_empty(y_true, y_score)?;
+    if y_score.iter().any(|s| !s.is_finite()) {
+        return Err(KalmarError::InvalidParameter {
+            name: "y_score",
+            reason: "ranking scores must be finite".into(),
+        });
+    }
+    Ok(())
+}
+
 /// Binary cross-entropy / log-loss with probability clipping.
 pub fn log_loss(y_true: &[bool], y_prob: &[f64]) -> Result<f64> {
-    check_same_non_empty(y_true, y_prob)?;
+    validate_probabilities(y_true, y_prob)?;
     let eps = 1e-15;
     let total: f64 = y_true
         .iter()
@@ -168,7 +190,7 @@ pub fn log_loss(y_true: &[bool], y_prob: &[f64]) -> Result<f64> {
 
 /// Brier score for binary probability calibration (lower is better).
 pub fn brier_score(y_true: &[bool], y_prob: &[f64]) -> Result<f64> {
-    check_same_non_empty(y_true, y_prob)?;
+    validate_probabilities(y_true, y_prob)?;
     let total: f64 = y_true
         .iter()
         .zip(y_prob.iter())
@@ -182,7 +204,7 @@ pub fn brier_score(y_true: &[bool], y_prob: &[f64]) -> Result<f64> {
 
 /// Binary ROC-AUC computed via rank-based Mann-Whitney U statistic.
 pub fn roc_auc(y_true: &[bool], y_score: &[f64]) -> Result<f64> {
-    check_same_non_empty(y_true, y_score)?;
+    validate_scores(y_true, y_score)?;
     let mut pairs: Vec<(f64, bool)> = y_score
         .iter()
         .copied()
@@ -223,7 +245,7 @@ pub fn roc_auc(y_true: &[bool], y_score: &[f64]) -> Result<f64> {
 ///
 /// Unlike trapezoidal PR-AUC, it does not interpolate between points, which would be optimistic.
 pub fn average_precision(y_true: &[bool], y_score: &[f64]) -> Result<f64> {
-    check_same_non_empty(y_true, y_score)?;
+    validate_scores(y_true, y_score)?;
     let n_pos = y_true.iter().filter(|&&t| t).count();
     if n_pos == 0 {
         return Err(KalmarError::InvalidParameter {
@@ -250,17 +272,11 @@ pub fn average_precision(y_true: &[bool], y_score: &[f64]) -> Result<f64> {
 
 /// Expected Calibration Error with `n_bins` equal-width bins over the positive-class probability.
 pub fn expected_calibration_error(y_true: &[bool], y_prob: &[f64], n_bins: usize) -> Result<f64> {
-    check_same_non_empty(y_true, y_prob)?;
+    validate_probabilities(y_true, y_prob)?;
     if n_bins == 0 {
         return Err(KalmarError::InvalidParameter {
             name: "n_bins",
             reason: "must be >= 1".into(),
-        });
-    }
-    if y_prob.iter().any(|p| !(0.0..=1.0).contains(p)) {
-        return Err(KalmarError::InvalidParameter {
-            name: "y_prob",
-            reason: "probabilities must be in 0.0..=1.0".into(),
         });
     }
     // Sum of (outcome - probability) per bin; the bin sizes cancel out in the weighted average.
@@ -517,6 +533,31 @@ pub fn hit_rate_at_k(queries: &[&[bool]], k: usize) -> Result<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn probability_and_ranking_domains() {
+        let labels = [false, true];
+        for p in [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            -0.1,
+            2.0,
+            0.0,
+            1.0,
+        ] {
+            let scores = [0.0, p];
+            let valid = (0.0..=1.0).contains(&p);
+            assert_eq!(log_loss(&labels, &scores).is_ok(), valid);
+            assert_eq!(brier_score(&labels, &scores).is_ok(), valid);
+            assert_eq!(
+                expected_calibration_error(&labels, &scores, 2).is_ok(),
+                valid
+            );
+            assert_eq!(roc_auc(&labels, &scores).is_ok(), p.is_finite());
+            assert_eq!(average_precision(&labels, &scores).is_ok(), p.is_finite());
+        }
+    }
 
     #[test]
     fn classification_basics() {
